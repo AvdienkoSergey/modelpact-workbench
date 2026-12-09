@@ -1,0 +1,63 @@
+/**
+ * Тесты базы знаний: куски, хранилище SQLite и поиск.
+ *
+ * Зачем: если сломается, поиск потеряет текст или смешает конспекты с книгами.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { chunkText } from "../src/kb/chunk.js";
+import { KnowledgeStore } from "../src/kb/store.js";
+import { normalize, parseChatTiming } from "../src/ollama.js";
+
+test("chunkText cuts by paragraphs and loses no text", () => {
+  const paragraphs = Array.from({ length: 30 }, (_, i) => `Абзац ${i}. ${"слово ".repeat(20)}`);
+  const chunks = chunkText(paragraphs.join("\n\n"), 400, 50);
+  assert.ok(chunks.length > 1);
+  for (const chunk of chunks) assert.ok(chunk.length <= 400 + 60, `слишком длинный: ${chunk.length}`);
+  for (let i = 0; i < 30; i++) assert.ok(chunks.some((c) => c.includes(`Абзац ${i}.`)));
+  assert.deepEqual(chunkText("  \n ", 100, 10), []);
+});
+
+test("chunkText cuts a very long paragraph", () => {
+  const chunks = chunkText("а".repeat(2500), 1000, 0);
+  assert.equal(chunks.join("").length, 2500);
+});
+
+test("KnowledgeStore: replace, search, delete", () => {
+  const store = new KnowledgeStore(":memory:");
+  const meta = { mtime: 1, size: 10, model: "m", format: 1 };
+  store.replace("library/a.md", meta, [
+    { page: null, text: "резистор", vec: normalize([1, 0, 0]), service: false },
+    { page: null, text: "конденсатор", vec: normalize([0, 1, 0]), service: false },
+  ]);
+  store.replace("library/b.pdf", meta, [{ page: 3, text: "транзистор", vec: normalize([0.9, 0.1, 0]), service: false }]);
+  assert.ok(store.isFresh("library/a.md", meta));
+  assert.ok(!store.isFresh("library/a.md", { ...meta, mtime: 2 }));
+  const hits = store.search(normalize([1, 0, 0]), 2);
+  assert.deepEqual(hits.map((h) => h.text), ["резистор", "транзистор"]);
+  assert.equal(hits[1]!.page, 3);
+  assert.equal(store.search(normalize([0, 0, 1]), 5, 0.5).length, 0);
+  store.remove("library/a.md");
+  assert.deepEqual(store.paths(), ["library/b.pdf"]);
+  assert.deepEqual(store.stats(), { docs: 1, chunks: 1 });
+  store.close();
+});
+
+test("notes differ from books by their path", async () => {
+  const { isNote } = await import("../src/kb/search.js");
+  assert.ok(isNote("journal/2026-12-07-svetodiody.md"));
+  assert.ok(isNote("projects/relay/notes/2026-12-07-draft-1.md"));
+  assert.ok(!isNote("library/platt.pdf"));
+  assert.ok(!isNote("projects/relay/README.md"));
+});
+
+test("parseChatTiming: Ollama counters in seconds, a missing one is zero", () => {
+  assert.deepEqual(parseChatTiming({ load_duration: 6_300_000_000, prompt_eval_count: 3217, prompt_eval_duration: 15_800_000_000 }), {
+    loadSeconds: 6.3,
+    promptTokens: 3217,
+    promptSeconds: 15.8,
+  });
+  assert.deepEqual(parseChatTiming({}), { loadSeconds: 0, promptTokens: 0, promptSeconds: 0 });
+  assert.deepEqual(parseChatTiming(null), { loadSeconds: 0, promptTokens: 0, promptSeconds: 0 });
+});

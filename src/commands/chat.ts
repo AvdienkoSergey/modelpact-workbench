@@ -1,0 +1,462 @@
+/**
+ * Слэш-команды чата: `/имя аргументы`.
+ *
+ * Зачем: команда видит только `ChatContext`, а не весь чат, поэтому команды не зависят от того,
+ * как устроен цикл чата (chat/repl.ts) внутри.
+ */
+import { mkdir, stat } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { type DocumentAttachment, expandPath, splitWords } from "../chat/attachments.js";
+import type { ChatScreen } from "../chat/screen.js";
+import type { Workbench } from "../chat/workbench.js";
+import { config, HOME } from "../config.js";
+import { paint, preview } from "../console.js";
+import * as diagrams from "../diagrams/index.js";
+import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
+import { indexFile, indexProjectReadme } from "../kb/ingest.js";
+import { cite } from "../kb/search.js";
+import type { Hit, KnowledgeStore } from "../kb/store.js";
+import {
+  backupNote,
+  blockLabel,
+  blocksForPrompt,
+  type Block as NoteBlock,
+  createNote,
+  formatSpan,
+  formatTurns,
+  formatWhen,
+  isSelected,
+  listNotes,
+  parseSelection,
+  readNote,
+  replaceWithSummary,
+  titleFromFirstQuestion,
+  verdictMark,
+  toHistory,
+  fitNote,
+  type FittedNote,
+  type Note,
+  writeNote,
+} from "../notes.js";
+import { runCommand } from "../platform/command.js";
+import { type CaptureKind, describeEmptyClipboard, planCapture } from "../platform/capture.js";
+import { detectOs, findProgram } from "../platform/system.js";
+import { reviewNote } from "../review-note.js";
+import { describeSplitOutcome, openSplit } from "../side.js";
+import { estimateTokens } from "../skills.js";
+import { tokens as contextTokens } from "../ui/context.js";
+import { createProject, listProjects, slugify } from "../tools/workspace.js";
+import {
+  accent,
+  attachmentLine,
+  bad,
+  clampCount,
+  extra,
+  good,
+  HELP,
+  helpView,
+  type HelpSection,
+  labelOr,
+  muted,
+  nonEmpty,
+  notesList,
+  plain,
+  plural,
+  skillsList,
+  strong,
+  warn,
+  type Part,
+  type Line,
+  type Snapshot,
+} from "../ui/index.js";
+import { describeError } from "../errors.js";
+import { libraryOf, placeholderGoal } from "../subject.js";
+import { graphCommand, indexLibrary, planCommand, searchLibrary } from "./library.js";
+
+/** Что командам нужно от чата: модель, библиотека, экран и действия чата. */
+export interface ChatContext {
+  readonly bench: Workbench;
+  readonly store: KnowledgeStore;
+  readonly screen: ChatScreen;
+  readonly render: diagrams.Renderer;
+  readonly diagramDeps: diagrams.DiagramDeps;
+  readonly diagramSession: () => diagrams.DiagramSession;
+  readonly snapshot: () => Promise<Snapshot>;
+  readonly status: () => Promise<void>;
+  readonly attach: (paths: readonly string[]) => Promise<void>;
+  readonly saveUnsaved: () => Promise<void>;
+  readonly saveIfUnsaved: () => Promise<void>;
+  /** Перед сменой разговора: дописать в конспект или спросить, сохранить ли. */
+  readonly keepUnsaved: () => Promise<void>;
+  /** Облачная проверка одной строкой: какая цепочка и сколько бюджета сессии ушло. */
+  readonly describeCloud: () => string;
+  /** Проверить последний ответ (/review); «again» — заново, даже если он уже проверен. */
+  readonly review: (arg: string) => Promise<void>;
+  /** Задать модели вопрос, как будто его набрал человек. */
+  readonly ask: (question: string) => Promise<void>;
+  /** Команды предмета (/kicad) и их раздел в /help. */
+  readonly subjectCommands: Readonly<Record<string, ChatCommand>>;
+  readonly subjectHelp: readonly HelpSection[];
+}
+
+export type ChatCommand = (arg: string) => Promise<void> | void;
+
+/** Переключатель из аргумента команды: on/вкл/1/да, off/выкл/0/нет; остальное даёт null. */
+function parseSwitch(word: string): "on" | "off" | null {
+  if (/^(on|вкл|1|да)$/i.test(word)) return "on";
+  if (/^(off|выкл|0|нет)$/i.test(word)) return "off";
+  return null;
+}
+
+/** Текст для одной строки /note: без разметки ** и ### и без пометок вложений. */
+const previewText = (text: string): string => text.replace(/\[вложение:[^\]]*\]/g, "").replace(/[#*]+/g, "").replace(/\s+/g, " ").trim();
+
+/** Строка одного блока конспекта в /note: номер и время хода или номер выжимки и что она охватывает. */
+function noteBlockLabel(block: NoteBlock): Line {
+  if (block.kind === "turn") return [strong(`[${block.n}]`), plain(" "), muted(formatWhen(block.at))];
+  return [extra(`[s${block.id}]`), plain(" "), muted(`выжимка ходов ${formatTurns(block.turns)} · ${formatSpan(block.from, block.to)}`)];
+}
+
+async function captureImage(kind: CaptureKind): Promise<string> {
+  const os = detectOs();
+  const dir = resolve(config.paths.data, "shots");
+  await mkdir(dir, { recursive: true });
+  const file = resolve(dir, `${kind}-${new Date().toISOString().replace(/[:.]/g, "-")}.png`);
+  const plan = planCapture(kind, os, file, (name) => findProgram(name, os) !== null);
+  if (plan.kind === "unsupported") throw new Error(plan.hint);
+  try {
+    await runCommand(plan.command);
+  } catch (error) {
+    if (kind === "paste") throw new Error(describeEmptyClipboard(os));
+    throw error;
+  }
+  // Отменённый выбор не оставляет файла (или оставляет пустой): так и говорим, а не прикладываем пустоту.
+  const size = await stat(file).then((info) => info.size, () => 0);
+  if (size === 0) throw new Error(kind === "paste" ? describeEmptyClipboard(os) : "скриншот отменён");
+  return file;
+}
+
+
+
+/** Конспект открыт в чате: сколько сообщений взято и влез ли он целиком; problem — сессия не открылась. */
+interface OpenedNote {
+  readonly problem: string | null;
+  readonly loaded: number;
+  readonly fitted: FittedNote;
+}
+
+/** Строка о том, что конспект не влез в окно целиком. */
+const describeCut = (fitted: FittedNote & { kind: "cut" }): Part[] => [
+  warn(`! в окно ${contextTokens(config.contextWindow)} влезли ходы с ${fitted.firstKept} — ${plural(fitted.dropped, ["ранний блок", "ранних блока", "ранних блоков"])} только в файле`),
+  muted(" — /squeeze сожмёт их в выжимку"),
+];
+
+export function createChatCommands(ctx: ChatContext): Readonly<Record<string, ChatCommand>> {
+  const { bench, store, screen } = ctx;
+  const { line, ask } = screen;
+  /** Результаты последнего /search — для /use. */
+  let lastHits: Hit[] = [];
+
+  /** Конспект для /review-note: пусто — текущий, число — номер из /notes, остальное — путь (с ~). */
+  const findReviewPath = async (arg: string): Promise<string | undefined> => {
+    if (arg === "") return bench.note?.path;
+    if (/^\d+$/.test(arg)) {
+      const notes = await listNotes(bench.project);
+      return notes[Number(arg) - 1]?.path;
+    }
+    return resolve(expandPath(arg));
+  };
+  const showNotes = async (): Promise<void> => {
+    const snapshot = await ctx.snapshot();
+    screen.show(notesList(snapshot, formatWhen));
+  };
+  /**
+   * Имя конспекта: заданное человеком, иначе первые слова первого несохранённого вопроса. Не моделью:
+   * granite4:350m давала «Конспект по вида-питанию с помощью терمологии» — с арабской буквой внутри.
+   */
+  const titleOrFirstQuestion = (given: string): string => {
+    if (given !== "") return given;
+    return titleFromFirstQuestion(bench.unsaved().messages) || "Разговор";
+  };
+
+  /** /diagram без аргумента: ход «Нужна схема» к последнему ответу — обычный ход рисует и чинит схему. */
+  const requestDiagram = async (): Promise<void> => {
+    if (bench.lastFacts() === null) {
+      line(muted("рисовать пока не к чему — сначала задайте вопрос"));
+      return;
+    }
+    await ctx.ask("Нужна схема к твоему последнему ответу.");
+  };
+
+  /** /save: привязать чат к конспекту (в первый раз спросит, к какому) и дописать новые ходы. */
+  const save = async (arg: string): Promise<void> => {
+    const words = arg.trim();
+    const notes = await listNotes(bench.project);
+    const creating = /^(new|новый)(\s+|$)/i.exec(words);
+    if (creating !== null) {
+      const title = titleOrFirstQuestion(words.slice(creating[0].length).trim());
+      const path = await createNote(bench.project, title);
+      bench.linkNote(path);
+    } else if (/^\d+$/.test(words)) {
+      const picked = notes[Number(words) - 1];
+      if (picked === undefined) return line(bad(`✗ нет конспекта №${words}`), muted(" — /notes"));
+      bench.linkNote(picked.path);
+    } else if (words !== "") {
+      const existing = notes.find((n) => n.title.toLowerCase() === words.toLowerCase());
+      const path = existing === undefined ? await createNote(bench.project, words) : existing.path;
+      bench.linkNote(path);
+    } else if (bench.note === null) {
+      if (notes.length > 0) await showNotes();
+      const reply = await ask(accent("номер конспекта, имя нового или Enter (имя — по первому вопросу): "));
+      const answer = (reply ?? "").trim();
+      if (/^\d+$/.test(answer)) {
+        const picked = notes[Number(answer) - 1];
+        if (picked === undefined) return line(bad(`✗ нет конспекта №${answer}`));
+        bench.linkNote(picked.path);
+      } else {
+        const title = titleOrFirstQuestion(answer);
+        const path = await createNote(bench.project, title);
+        bench.linkNote(path);
+      }
+    }
+    await ctx.saveUnsaved();
+  };
+
+  /** Начать чат с конспекта: в историю идёт столько последних ходов, сколько влезает в окно модели. */
+  const openNote = async (path: string, note: Note): Promise<OpenedNote> => {
+    const fitted = fitNote(note, bench.historyBudget(), estimateTokens);
+    const { messages, times } = toHistory(fitted.note);
+    const problem = await bench.start(messages, times);
+    bench.linkNote(path, messages.length);
+    return { problem, loaded: messages.length, fitted };
+  };
+
+  /** Другой проект — другой разговор: ходы этого сохраняются, чат начинается заново. null — без проекта (journal/). */
+  const switchProject = async (slug: string | null): Promise<void> => {
+    await ctx.keepUnsaved();
+    bench.linkNote(null);
+    const problem = await bench.setProject(slug);
+    if (problem !== null) return line(bad(`✗ ${problem}`));
+    await indexProjectReadme(store, slug);
+    const { project, notes } = await ctx.snapshot();
+    const where = project.kind === "none" ? "без проекта, конспекты в journal/" : `проект ${project.name}`;
+    line(good(`✓ ${where} · ${plural(notes.items.length, ["конспект", "конспекта", "конспектов"])} · разговор начат заново`));
+  };
+
+  return {
+    ...ctx.subjectCommands,
+    help: () => screen.show(helpView([...HELP, ...ctx.subjectHelp])),
+    diagram: (arg) => diagrams.runDiagramCommand(ctx.diagramSession(), arg, { ...ctx.diagramDeps, requestDiagram }),
+    side: async () => {
+      const outcome = await openSplit();
+      line(...describeSplitOutcome(outcome));
+    },
+    ghostty: async () => {
+      const outcome = await openInGhostty();
+      line(...describeGhosttyOutcome(outcome, "продолжайте там, а здесь /quit"));
+    },
+    ctx: async () => {
+      await ctx.status();
+      const history = bench.history();
+      line(muted(`  сообщений в истории: ${history.length}, символов: ${history.reduce((n, m) => n + m.content.length, 0)}`));
+      const cost = bench.rulesCost();
+      const { all, active } = bench.skills();
+      line(muted(`  agent.md: ≈${cost.agent} ток. · каталог навыков (${all.length - active.size}): ≈${cost.catalog} · включённые навыки (${[...active].join(", ") || "нет"}): ≈${cost.active}`));
+      line(muted(`  инструменты: ${bench.toolsEnabled ? "включены" : "выключены (модель их не поддерживает)"}; автопоиск по библиотеке: ${bench.sourcesOn ? "вкл" : "выкл"}`));
+      line(muted(`  ${ctx.describeCloud()}`));
+    },
+    new: async () => {
+      await ctx.keepUnsaved();
+      bench.linkNote(null);
+      const problem = await bench.start();
+      line(problem === null ? good("✓ новый разговор (конспект отвязан)") : bad(`✗ ${problem}`));
+    },
+    compact: async () => {
+      // Без конспекта исходные ходы живут только в памяти: сжатие их потеряет.
+      if (bench.note === null && bench.history().length > 0) {
+        const reply = await ask(warn("разговор не сохранён в конспект — после сжатия исходные ходы пропадут. Сохранить сначала? [Y/n] "));
+        if (!/^(n|no|н|нет)$/i.test((reply ?? "").trim())) await save("");
+      }
+      await ctx.saveIfUnsaved();
+      line(muted("сжимаю разговор в памяти модели…"));
+      const problem = await bench.compact();
+      line(problem === null ? good("✓ контекст освобождён; конспект на диске не изменился") : bad(`✗ ${problem}`));
+    },
+    skill: async (arg) => {
+      const words = arg.trim().normalize("NFC");
+      const { all, active } = bench.skills();
+      if (words === "") {
+        if (all.length === 0) return line(muted("навыков нет — создайте skills/<имя>.md (см. README)"));
+        const rows = nonEmpty(all.map((sk) => ({ name: labelOr(sk.name, "навык"), description: sk.description, tokens: clampCount(estimateTokens(sk.body)), active: active.has(sk.name) })));
+        if (rows !== null) screen.show(skillsList(rows));
+        return;
+      }
+      const off = /^(off|выкл)\s+/i.exec(words);
+      const name = off === null ? words : words.slice(off[0].length).trim();
+      if (!all.some((s) => s.name === name)) return line(bad(`✗ нет навыка ${name}`), muted(" — /skill покажет список"));
+      const problem = await bench.toggleSkill(name, off === null);
+      line(problem === null ? good(`✓ навык «${name}» ${off === null ? "включён" : "выключен"}`) : bad(`✗ ${problem}`));
+    },
+    notes: showNotes,
+    save: (arg) => save(arg),
+    open: async (arg) => {
+      const notes = await listNotes(bench.project);
+      const picked = notes[Number(arg.trim()) - 1];
+      if (picked === undefined) return line(bad(`✗ нет конспекта №${arg.trim()}`), muted(notes.length === 0 ? " — конспектов пока нет, /save создаст" : ` — есть 1–${notes.length}, список: /notes`));
+      await ctx.keepUnsaved();
+      const note = await readNote(picked.path);
+      const opened = await openNote(picked.path, note);
+      if (opened.problem !== null) {
+        line(bad(`✗ ${opened.problem}`));
+        return;
+      }
+      line(good(`✓ открыт «${picked.title}»: ${plural(opened.loaded, ["сообщение", "сообщения", "сообщений"])} в контексте, /save будет дописывать сюда`));
+      if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
+    },
+    note: async () => {
+      if (bench.note === null) return line(muted("разговор не привязан к конспекту — /save или /open"));
+      const note = await readNote(bench.note.path);
+      line(strong(/^#\s+(.+)$/m.exec(note.header)?.[1] ?? bench.note.path));
+      for (const block of note.blocks) {
+        if (block.kind === "turn" && block.role === "assistant") continue;
+        const answer = block.kind === "turn" ? note.blocks.find((b) => b.kind === "turn" && b.role === "assistant" && b.n === block.n) : undefined;
+        const mark = answer === undefined ? "" : verdictMark(answer.text);
+        line("  ", noteBlockLabel(block), `  ${preview(previewText(block.text), 70)}`, ...(mark === "" ? [] : [muted(`  ${mark}`)]));
+      }
+      const pending = bench.unsavedTurns();
+      if (pending > 0) line(warn(`  ещё не сохранено: ${plural(pending, ["ход", "хода", "ходов"])} — /save`));
+      line(muted("сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7), /squeeze s1 12 (выжимка и ход), /squeeze (всё)"));
+    },
+    squeeze: async (arg) => {
+      if (bench.note === null) return line(muted("сначала откройте конспект: /open <номер> или /save"));
+      await ctx.saveIfUnsaved();
+      const path = bench.note.path;
+      const note = await readNote(path);
+      const selection = parseSelection(arg, note);
+      const selected = note.blocks.filter((b) => isSelected(b, selection));
+      if (selected.length === 0) return line(bad("✗ таких ходов в конспекте нет"), muted(" — /note покажет номера"));
+      line(muted(`сжимаю моделью: ${plural(selected.length, ["блок", "блока", "блоков"])}…`));
+      const nextId = note.blocks.reduce((max, b) => (b.kind === "summary" ? Math.max(max, b.id) : max), 0) + 1;
+      // Модель не пересказывает схемы: переносим их из сжатых ходов как есть, с картинками.
+      const summarized = await bench.summarize(blocksForPrompt(selected));
+      const kept = diagrams.appendMissingDiagrams(
+        summarized,
+        selected.map((b) => ({ label: b.kind === "turn" ? { kind: "turn", n: b.n } : { kind: "summary", id: b.id }, text: b.text })),
+      );
+      const { text: summary } = await diagrams.addImageLinks(kept, { kind: "summary", id: nextId }, path, ctx.render);
+      const backup = await backupNote(path);
+      const updated = replaceWithSummary(note, selected, summary);
+      await writeNote(path, updated);
+      await indexFile(store, path).catch(() => "skipped");
+      const isOldSummary = (id: number): boolean => note.blocks.some((o) => o.kind === "summary" && o.id === id);
+      const made = updated.blocks.find((b) => b.kind === "summary" && !isOldSummary(b.id));
+      // Перезагрузить чат из конспекта: сжатые ходы освобождают контекст.
+      const { problem } = await openNote(path, updated);
+      line(good(`✓ ${made === undefined ? "сжато" : blockLabel(made)}`));
+      line(muted(`  оригинал: ${backup.slice(HOME.length + 1)}`));
+      if (problem !== null) line(bad(`✗ ${problem}`));
+      await ctx.status();
+    },
+    attach: async (arg) => {
+      const paths = splitWords(arg).map((p) => resolve(expandPath(p)));
+      if (paths.length === 0) return line(muted("укажите путь: /attach ~/Desktop/схема.png"));
+      await ctx.attach(paths);
+    },
+    shot: async () => {
+      line(muted("выделите область экрана (Esc — отмена)…"));
+      try {
+        const file = await captureImage("shot");
+        await ctx.attach([file]);
+      } catch (error) {
+        line(bad(`✗ ${describeError(error)}`));
+      }
+    },
+    paste: async () => {
+      try {
+        await ctx.attach([await captureImage("paste")]);
+      } catch (error) {
+        line(bad(`✗ ${describeError(error)}`));
+      }
+    },
+    drop: () => {
+      bench.clearPending();
+      line(muted("вложения убраны"));
+    },
+    index: async () => {
+      await indexLibrary(store);
+    },
+    library: () => {
+      const docs = store.docs();
+      if (docs.length === 0) return line(muted("библиотека пуста: положите PDF/MD/TXT в library/ и выполните /index"));
+      for (const doc of docs) line(`  ${doc.path} `, muted(`(${doc.chunks})`));
+    },
+    search: async (arg) => {
+      if (arg.trim() === "") return line(muted("/search <запрос> — в книгах и документах; /search notes <запрос> — в конспектах"));
+      lastHits = await searchLibrary(store, arg, true);
+      if (lastHits.length > 0) line(muted("отправить модели вместе со следующим вопросом: /use 1 3 (номера) или /use (все)"));
+    },
+    use: (arg) => {
+      if (lastHits.length === 0) return line(muted("сначала найдите что-нибудь: /search <запрос>"));
+      const numbers = arg.trim() === "" ? lastHits.map((_, i) => i + 1) : arg.split(/[\s,]+/).filter(Boolean).map(Number);
+      for (const n of numbers) {
+        const hit = lastHits[n - 1];
+        if (!Number.isInteger(n) || hit === undefined) {
+          line(bad(`  ✗ нет результата №${n}`), muted(` (есть 1–${lastHits.length})`));
+          continue;
+        }
+        const fragment: DocumentAttachment = { kind: "text", path: cite(hit), text: hit.text, origin: { kind: "hit", n } };
+        bench.attach(fragment);
+        line(attachmentLine(fragment));
+      }
+      line(muted("теперь задайте вопрос — фрагменты уйдут вместе с ним"));
+    },
+    think: (arg) => {
+      const word = arg.trim().toLowerCase();
+      const mode = /^(auto|авто)$/.test(word) ? "auto" : parseSwitch(word);
+      if (mode !== null) bench.thinkMode = mode;
+      else if (word !== "") return line(muted("/think on | off | auto"));
+      const what = { on: "на каждом ходе (медленнее, для сложной отладки)", off: "только по «Подумай» в вопросе", auto: "по «Подумай», ключевым словам (не работает, греется, что выбрать…) и длинным вопросам" };
+      line(muted(`рассуждения: ${what[bench.thinkMode]}`));
+    },
+    "review-note": async (arg) => {
+      const path = await findReviewPath(arg.trim());
+      if (path === undefined) return line(muted("/review-note [номер из /notes | путь] — без аргумента проверяется текущий конспект"));
+      if (bench.note?.path === path) await ctx.saveIfUnsaved();
+      const fixed = await reviewNote(path, { ...screen.report, color: paint.color, store, reviewer: bench.subject.reviewer });
+      if (fixed > 0 && bench.note?.path === path) line(muted("этот конспект открыт: /open, чтобы продолжить разговор с исправленным текстом"));
+    },
+    graph: async (arg) => graphCommand(arg, store, screen.report, libraryOf(bench.subject)),
+    plan: async (arg) => planCommand(arg, line, libraryOf(bench.subject)),
+    review: (arg) => ctx.review(arg),
+    sources: (arg) => {
+      const word = arg.trim();
+      bench.sourcesOn = word === "" ? !bench.sourcesOn : parseSwitch(word) === "on";
+      line(muted(`автопоиск по библиотеке: ${bench.sourcesOn ? "вкл" : "выкл"}`));
+    },
+    project: async (arg) => {
+      const projects = await listProjects();
+      const trimmed = arg.trim();
+      if (trimmed === "" && projects.length === 0) return line(muted("проектов нет — создайте: /project new <имя>"));
+      if (trimmed === "") {
+        const current = bench.project === null ? "" : ` · текущий: ${bench.project}`;
+        return line(`проекты: ${projects.join(", ")}${current}`);
+      }
+      if (/^(off|-|выкл|нет)$/i.test(trimmed)) return switchProject(null);
+      const creating = /^(new|новый|создать)\s+/i.exec(trimmed);
+      if (creating !== null) {
+        const name = trimmed.slice(creating[0].length).trim();
+        if (name === "") return line(muted(`/project new <имя>, например /project new ${bench.subject.project.example}`));
+        const reply = await ask(muted("цель проекта (Enter — пропустить): "));
+        const goal = (reply ?? "").trim();
+        const { project } = bench.subject;
+        const slug = await createProject(name, goal === "" ? placeholderGoal(project.noun) : goal, project.template);
+        line(good(`✓ создан projects/${slug}/README.md`));
+        return switchProject(slug);
+      }
+      const slug = projects.includes(trimmed) ? trimmed : slugify(trimmed);
+      if (!projects.includes(slug)) return line(bad(`✗ нет проекта ${slug}`), muted(` — создать: /project new ${trimmed}; выйти из проекта: /project off`));
+      await switchProject(slug);
+    },
+  };
+}

@@ -1,0 +1,66 @@
+{
+  "name": "modelpact-workbench",
+  "version": "0.1.0",
+  "description": "A terminal workbench on a local Ollama model: chat, a book library with search, notes, projects and answer checks. The subject (electronics, chemistry, music) plugs in.",
+  "keywords": [
+    "llm",
+    "ollama",
+    "modelpact",
+    "terminal",
+    "cli",
+    "rag",
+    "tutor",
+    "local-first"
+  ],
+  "license": "MIT",
+  "author": "Sergey Avdienko",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AvdienkoSergey/modelpact-workbench.git"
+  },
+  "homepage": "https://github.com/AvdienkoSergey/modelpact-workbench#readme",
+  "bugs": {
+    "url": "https://github.com/AvdienkoSergey/modelpact-workbench/issues"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./quality": {
+      "types": "./dist/quality/schema.d.ts",
+      "import": "./dist/quality/schema.js"
+    },
+    "./side-panel": {
+      "types": "./dist/ui/panel-schema.d.ts",
+      "import": "./dist/ui/panel-schema.js"
+    },
+    "./*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "modelpact": "^2.3.0",
+    "modelpact-orchestrator": "^1.3.2",
+    "modelpact-providers": "^1.3.0",
+    "modelpact-tools": "^1.3.0",
+    "tsx": "^4.23.0",
+    "unpdf": "^2.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^7.0.0"
+  }
+}
