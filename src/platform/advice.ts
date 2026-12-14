@@ -32,7 +32,8 @@ export function describeOllamaStart(os: Os): string {
 
 /** Как поставить mermaid-cli, который рисует схемы. */
 export function describeMermaidInstall(os: Os): string {
-  if (os === "macos") return "brew install mermaid-cli (или npm i -g @mermaid-js/mermaid-cli)";
+  if (os === "macos")
+    return "brew install mermaid-cli (или npm i -g @mermaid-js/mermaid-cli)";
   return "npm i -g @mermaid-js/mermaid-cli";
 }
 

@@ -11,21 +11,33 @@
  */
 
 /** Все формы метки; этот список используют и чистка целого текста, и фильтр потока. */
-const MARKERS = ["<channel|>", "<|channel>", "<channel>", "<|channel|>"] as const;
+const MARKERS = [
+  "<channel|>",
+  "<|channel>",
+  "<channel>",
+  "<|channel|>",
+] as const;
 const THOUGHT = "thought";
 
-const escapeRegExp = (text: string): string => text.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&");
+const escapeRegExp = (text: string): string =>
+  text.replace(/[|\\{}()[\]^$+*?.]/g, "\\$&");
 const MARKER_PATTERN = MARKERS.map(escapeRegExp).join("|");
 const MARKER_RE = new RegExp(MARKER_PATTERN, "g");
-const THOUGHT_BEFORE_MARKER_RE = new RegExp(`(^|\\n)[ \\t]*${THOUGHT}[ \\t]*\\n(?=[ \\t]*(?:${MARKER_PATTERN}))`, "g");
+const THOUGHT_BEFORE_MARKER_RE = new RegExp(
+  `(^|\\n)[ \\t]*${THOUGHT}[ \\t]*\\n(?=[ \\t]*(?:${MARKER_PATTERN}))`,
+  "g",
+);
 
 const removeMarkers = (text: string): string => text.replace(MARKER_RE, "");
 
 /** Текст целиком без просочившихся меток и строки «thought» перед ними. */
-export const stripLeaks = (text: string): string => removeMarkers(text.replace(THOUGHT_BEFORE_MARKER_RE, "$1"));
+export const stripLeaks = (text: string): string =>
+  removeMarkers(text.replace(THOUGHT_BEFORE_MARKER_RE, "$1"));
 
-const startsWithMarker = (text: string): string | undefined => MARKERS.find((m) => text.startsWith(m));
-const mayBecomeMarker = (text: string): boolean => MARKERS.some((m) => m.startsWith(text));
+const startsWithMarker = (text: string): string | undefined =>
+  MARKERS.find((m) => text.startsWith(m));
+const mayBecomeMarker = (text: string): boolean =>
+  MARKERS.some((m) => m.startsWith(text));
 
 export interface LeakFilter {
   readonly push: (delta: string) => void;
@@ -34,14 +46,19 @@ export interface LeakFilter {
 }
 
 /** Что делать с началом строки: выпустить, ждать продолжения или выкинуть утечку. */
-type LineStart = { readonly kind: "emit" } | { readonly kind: "wait" } | { readonly kind: "drop"; readonly rest: string };
+type LineStart =
+  | { readonly kind: "emit" }
+  | { readonly kind: "wait" }
+  | { readonly kind: "drop"; readonly rest: string };
 
 /** `text` начинает строку; `final` — больше текста не будет. */
 function judgeLineStart(text: string, final: boolean): LineStart {
   const trimmed = text.trimStart();
   const marker = startsWithMarker(trimmed);
-  if (marker !== undefined) return { kind: "drop", rest: trimmed.slice(marker.length) };
-  if (!final && (mayBecomeMarker(trimmed) || THOUGHT.startsWith(trimmed))) return { kind: "wait" };
+  if (marker !== undefined)
+    return { kind: "drop", rest: trimmed.slice(marker.length) };
+  if (!final && (mayBecomeMarker(trimmed) || THOUGHT.startsWith(trimmed)))
+    return { kind: "wait" };
   if (!trimmed.startsWith(THOUGHT)) return { kind: "emit" };
 
   const after = trimmed.slice(THOUGHT.length);
@@ -50,7 +67,8 @@ function judgeLineStart(text: string, final: boolean): LineStart {
   if (restOfLine.trim() !== "") return { kind: "emit" };
   if (newline < 0) return final ? { kind: "emit" } : { kind: "wait" };
   const next = after.slice(newline + 1);
-  if (startsWithMarker(next.trimStart()) !== undefined) return { kind: "drop", rest: next };
+  if (startsWithMarker(next.trimStart()) !== undefined)
+    return { kind: "drop", rest: next };
   if (!final && mayBecomeMarker(next.trimStart())) return { kind: "wait" };
   return { kind: "emit" };
 }

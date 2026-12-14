@@ -42,7 +42,12 @@ export interface CloudRequest {
 }
 
 export type CloudAnswer =
-  | { readonly kind: "answered"; readonly side: string; readonly text: string; readonly costUsd: number }
+  | {
+      readonly kind: "answered";
+      readonly side: string;
+      readonly text: string;
+      readonly costUsd: number;
+    }
   /** Ничего не отправлено или ничего годного не вернулось; `reason` — для человека. */
   | { readonly kind: "unavailable"; readonly reason: string };
 
@@ -54,7 +59,9 @@ export interface Cloud {
 
 const CLAUDE_ALIASES = new Set(["haiku", "sonnet", "opus"]);
 
-type LinkParse = { readonly ok: true; readonly link: CloudLink } | { readonly ok: false; readonly problem: string };
+type LinkParse =
+  | { readonly ok: true; readonly link: CloudLink }
+  | { readonly ok: false; readonly problem: string };
 
 const link = (value: CloudLink): LinkParse => ({ ok: true, link: value });
 const problem = (text: string): LinkParse => ({ ok: false, problem: text });
@@ -63,15 +70,27 @@ const problem = (text: string): LinkParse => ({ ok: false, problem: text });
 function parseLink(word: string): LinkParse {
   const [prefix, ...rest] = word.split(":");
   const model = rest.join(":");
-  if (rest.length === 0) return CLAUDE_ALIASES.has(word) ? link({ kind: "claude", model: word }) : problem(`«${word}»: ожидалось haiku, sonnet, opus, claude:<id>, openai:<модель> или ollama:<модель>`);
+  if (rest.length === 0)
+    return CLAUDE_ALIASES.has(word)
+      ? link({ kind: "claude", model: word })
+      : problem(
+          `«${word}»: ожидалось haiku, sonnet, opus, claude:<id>, openai:<модель> или ollama:<модель>`,
+        );
   if (model === "") return problem(`«${word}»: не указана модель`);
-  if (prefix === "claude" || prefix === "openai" || prefix === "ollama") return link({ kind: prefix, model });
+  if (prefix === "claude" || prefix === "openai" || prefix === "ollama")
+    return link({ kind: prefix, model });
   return problem(`«${word}»: неизвестный вид «${prefix}»`);
 }
 
 /** WB_CLOUD_CHAIN → звенья по порядку и что не удалось прочитать. */
-export function parseCloudChain(text: string): { readonly links: readonly CloudLink[]; readonly problems: readonly string[] } {
-  const words = text.split(",").map((w) => w.trim()).filter((w) => w !== "");
+export function parseCloudChain(text: string): {
+  readonly links: readonly CloudLink[];
+  readonly problems: readonly string[];
+} {
+  const words = text
+    .split(",")
+    .map((w) => w.trim())
+    .filter((w) => w !== "");
   const parsed = words.map(parseLink);
   return {
     links: parsed.flatMap((p) => (p.ok ? [p.link] : [])),
@@ -80,14 +99,32 @@ export function parseCloudChain(text: string): { readonly links: readonly CloudL
 }
 
 /** Имя, под которым отвечает звено: `sonnet`, `openai:gpt-4o-mini`. */
-export const describeLink = (link: CloudLink): string => (link.kind === "claude" && CLAUDE_ALIASES.has(link.model) ? link.model : `${link.kind}:${link.model}`);
+export const describeLink = (link: CloudLink): string =>
+  link.kind === "claude" && CLAUDE_ALIASES.has(link.model)
+    ? link.model
+    : `${link.kind}:${link.model}`;
 
 /** Каждому звену — свой транспорт; claude сообщает цену каждого вызова. */
-function makeProvider(link: CloudLink, settings: CloudSettings, onCost: (usd: number) => void): AiProvider {
+function makeProvider(
+  link: CloudLink,
+  settings: CloudSettings,
+  onCost: (usd: number) => void,
+): AiProvider {
   if (link.kind === "claude")
-    return makeClaudeCliProvider({ model: link.model, maxBudgetUsd: settings.maxUsdPerCall, command: settings.claudeBin, onTurn: (turn) => onCost(turn.costUsd) });
+    return makeClaudeCliProvider({
+      model: link.model,
+      maxBudgetUsd: settings.maxUsdPerCall,
+      command: settings.claudeBin,
+      onTurn: (turn) => onCost(turn.costUsd),
+    });
   if (link.kind === "openai")
-    return makeOpenAiProvider({ model: link.model, baseUrl: settings.openaiUrl, ...(settings.openaiKey === undefined ? {} : { apiKey: settings.openaiKey }) });
+    return makeOpenAiProvider({
+      model: link.model,
+      baseUrl: settings.openaiUrl,
+      ...(settings.openaiKey === undefined
+        ? {}
+        : { apiKey: settings.openaiKey }),
+    });
   return makeOllamaProvider({ model: link.model, host: settings.ollamaHost });
 }
 
@@ -104,23 +141,32 @@ interface LinkFailure {
  * отвечает. Говорим, что поставить или как выключить облако, а не «unsupported».
  */
 function describeUnreachable(link: CloudLink, settings: CloudSettings): string {
-  if (link.kind === "claude") return `программа ${settings.claudeBin} не найдена — поставьте Claude Code (https://claude.com/claude-code) или выключите облако: WB_CLOUD=off`;
+  if (link.kind === "claude")
+    return `программа ${settings.claudeBin} не найдена — поставьте Claude Code (https://claude.com/claude-code) или выключите облако: WB_CLOUD=off`;
   if (link.kind === "openai") return `сервер ${settings.openaiUrl} не отвечает`;
   return `Ollama на ${settings.ollamaHost} не отвечает`;
 }
 
 /** Отказ звена словами для человека: `sonnet: программа claude не найдена…`. */
-export function describeLinkFailure(link: CloudLink | undefined, failure: LinkFailure, settings: CloudSettings): string {
+export function describeLinkFailure(
+  link: CloudLink | undefined,
+  failure: LinkFailure,
+  settings: CloudSettings,
+): string {
   const name = link === undefined ? "" : `${describeLink(link)}: `;
-  if (failure.kind === "unsupported" && link !== undefined) return name + describeUnreachable(link, settings);
+  if (failure.kind === "unsupported" && link !== undefined)
+    return name + describeUnreachable(link, settings);
   const reason = typeof failure.reason === "string" ? failure.reason : "";
   const detail = failure.detail ?? reason;
-  const words = detail === "" ? failure.kind : `${failure.kind}: ${detail.slice(0, 200)}`;
+  const words =
+    detail === "" ? failure.kind : `${failure.kind}: ${detail.slice(0, 200)}`;
   return name + words;
 }
 
 /** Строка оркестратора `sonnet failed: unsupported` → звено и вид отказа, или null — это не отказ. */
-function parseRouteFailure(reason: string): { readonly side: string; readonly kind: string } | null {
+function parseRouteFailure(
+  reason: string,
+): { readonly side: string; readonly kind: string } | null {
   const failed = /^(.+) failed: (.+)$/.exec(reason);
   if (failed === null) return null;
   return { side: failed[1]!, kind: failed[2]! };
@@ -131,7 +177,9 @@ function whenAborted(signal: AbortSignal | undefined): Promise<never> {
   return new Promise((_, reject) => {
     if (signal === undefined) return;
     if (signal.aborted) reject(new Error("прервано"));
-    signal.addEventListener("abort", () => reject(new Error("прервано")), { once: true });
+    signal.addEventListener("abort", () => reject(new Error("прервано")), {
+      once: true,
+    });
   });
 }
 
@@ -139,14 +187,21 @@ function whenAborted(signal: AbortSignal | undefined): Promise<never> {
  * Облако одной сессии wb: цепочка из настроек и уже потраченные деньги.
  * `makeLinkProvider` — для тестов: поддельный транспорт вместо claude или сервера.
  */
-export function createCloud(settings: CloudSettings, makeLinkProvider: typeof makeProvider = makeProvider): Cloud {
+export function createCloud(
+  settings: CloudSettings,
+  makeLinkProvider: typeof makeProvider = makeProvider,
+): Cloud {
   const { links, problems } = parseCloudChain(settings.chain);
   const linkByName = new Map(links.map((l) => [describeLink(l), l]));
   /** Оркестратор пишет про упавшее звено `sonnet failed: unsupported` — переводим на слова. */
   const describeRoute = (reason: string): string => {
     const failure = parseRouteFailure(reason);
     if (failure === null) return reason;
-    return describeLinkFailure(linkByName.get(failure.side), { kind: failure.kind }, settings);
+    return describeLinkFailure(
+      linkByName.get(failure.side),
+      { kind: failure.kind },
+      settings,
+    );
   };
   let spentUsd = 0;
   const addCost = (usd: number): void => {
@@ -155,35 +210,69 @@ export function createCloud(settings: CloudSettings, makeLinkProvider: typeof ma
 
   const unavailableReason = (): string | null => {
     if (!settings.enabled) return "облако выключено (WB_CLOUD=off)";
-    if (links.length === 0) return problems.length > 0 ? `WB_CLOUD_CHAIN: ${problems.join("; ")}` : "WB_CLOUD_CHAIN пуст";
-    if (spentUsd >= settings.budgetUsd) return `бюджет сессии исчерпан ($${spentUsd.toFixed(2)} из $${settings.budgetUsd})`;
+    if (links.length === 0)
+      return problems.length > 0
+        ? `WB_CLOUD_CHAIN: ${problems.join("; ")}`
+        : "WB_CLOUD_CHAIN пуст";
+    if (spentUsd >= settings.budgetUsd)
+      return `бюджет сессии исчерпан ($${spentUsd.toFixed(2)} из $${settings.budgetUsd})`;
     return null;
   };
 
   const ask = async (request: CloudRequest): Promise<CloudAnswer> => {
     const blocked = unavailableReason();
     if (blocked !== null) return { kind: "unavailable", reason: blocked };
-    const sides = Object.fromEntries(links.map((link) => [describeLink(link), makeLinkProvider(link, settings, addCost)]));
+    const sides = Object.fromEntries(
+      links.map((link) => [
+        describeLink(link),
+        makeLinkProvider(link, settings, addCost),
+      ]),
+    );
     const failures: string[] = [];
     const chat = orchestrate({
       sides,
       system: request.system,
       policy: { kind: "escalate", accept: (answer) => request.accept(answer) },
       onRoute: (_side, reason) => {
-        if (reason !== "accepted" && reason !== "only side") failures.push(describeRoute(reason));
+        if (reason !== "accepted" && reason !== "only side")
+          failures.push(describeRoute(reason));
       },
     });
     const before = spentUsd;
     try {
-      const result = await Promise.race([chat.ask(request.prompt, { schema: request.schema }), whenAborted(request.signal)]);
+      const result = await Promise.race([
+        chat.ask(request.prompt, { schema: request.schema }),
+        whenAborted(request.signal),
+      ]);
       if (!result.ok) {
-        const lastFailure = describeLinkFailure(links.at(-1), result.error, settings);
-        return { kind: "unavailable", reason: [...failures, lastFailure].join("; ") };
+        const lastFailure = describeLinkFailure(
+          links.at(-1),
+          result.error,
+          settings,
+        );
+        return {
+          kind: "unavailable",
+          reason: [...failures, lastFailure].join("; "),
+        };
       }
-      if (!request.accept(result.value.text)) return { kind: "unavailable", reason: [...failures, `${result.value.side}: ответ не по схеме`].join("; ") };
-      return { kind: "answered", side: result.value.side, text: result.value.text, costUsd: spentUsd - before };
+      if (!request.accept(result.value.text))
+        return {
+          kind: "unavailable",
+          reason: [...failures, `${result.value.side}: ответ не по схеме`].join(
+            "; ",
+          ),
+        };
+      return {
+        kind: "answered",
+        side: result.value.side,
+        text: result.value.text,
+        costUsd: spentUsd - before,
+      };
     } catch (error) {
-      return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      return {
+        kind: "unavailable",
+        reason: error instanceof Error ? error.message : String(error),
+      };
     } finally {
       chat.close();
     }

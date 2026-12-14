@@ -54,13 +54,19 @@ type SqlRow = Record<string, unknown>;
 // Строки SQLite разбираются по полям: схема наша, но файл на диске может быть от старой версии.
 function readText(row: SqlRow, field: string): string {
   const value = row[field];
-  if (typeof value !== "string") throw new Error(`kb.sqlite: поле ${field} — ожидалась строка, получено ${typeof value}`);
+  if (typeof value !== "string")
+    throw new Error(
+      `kb.sqlite: поле ${field} — ожидалась строка, получено ${typeof value}`,
+    );
   return value;
 }
 
 function readNumber(row: SqlRow, field: string): number {
   const value = row[field];
-  if (typeof value !== "number") throw new Error(`kb.sqlite: поле ${field} — ожидалось число, получено ${typeof value}`);
+  if (typeof value !== "number")
+    throw new Error(
+      `kb.sqlite: поле ${field} — ожидалось число, получено ${typeof value}`,
+    );
   return value;
 }
 
@@ -70,7 +76,8 @@ function readOptionalNumber(row: SqlRow, field: string): number | null {
 
 function readBlob(row: SqlRow, field: string): Uint8Array {
   const value = row[field];
-  if (!(value instanceof Uint8Array)) throw new Error(`kb.sqlite: поле ${field} — ожидался BLOB`);
+  if (!(value instanceof Uint8Array))
+    throw new Error(`kb.sqlite: поле ${field} — ожидался BLOB`);
   return value;
 }
 
@@ -89,16 +96,21 @@ const parseStoredChunk = (row: SqlRow): StoredChunk => ({
   service: readNumber(row, "service") !== 0,
 });
 
-const parseDocInfo = (row: SqlRow): DocInfo => ({ path: readText(row, "path"), chunks: readNumber(row, "chunks") });
+const parseDocInfo = (row: SqlRow): DocInfo => ({
+  path: readText(row, "path"),
+  chunks: readNumber(row, "chunks"),
+});
 
 const toBlob = (vector: Float32Array): Uint8Array =>
   new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
 
 /** Копия, а не вид: смещение BLOB в памяти может не делиться на 4. */
-const fromBlob = (blob: Uint8Array): Float32Array => new Float32Array(blob.slice().buffer);
+const fromBlob = (blob: Uint8Array): Float32Array =>
+  new Float32Array(blob.slice().buffer);
 
 /** Ключ фрагмента внутри одного файла: одинаковые страница и текст — один и тот же вектор. */
-export const chunkKey = (page: number | null, text: string): string => `${page ?? ""}\u0000${text}`;
+export const chunkKey = (page: number | null, text: string): string =>
+  `${page ?? ""}\u0000${text}`;
 
 /** Скалярное произведение; для нормированных векторов это косинусная похожесть. */
 function dotProduct(a: Float32Array, b: Float32Array): number {
@@ -112,7 +124,8 @@ export class KnowledgeStore {
   #cache: readonly StoredChunk[] | null = null;
 
   constructor(file = resolve(config.paths.data, "kb.sqlite")) {
-    if (file !== ":memory:") mkdirSync(resolve(file, ".."), { recursive: true });
+    if (file !== ":memory:")
+      mkdirSync(resolve(file, ".."), { recursive: true });
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS docs (
@@ -136,16 +149,27 @@ export class KnowledgeStore {
 
   /** Миграция базы от старой версии: недостающая колонка добавляется со значением по умолчанию. */
   #addColumn(table: string, column: string, definition: string): void {
-    const columns = this.#db.prepare(`PRAGMA table_info(${table})`).all().map((row) => readText(row, "name"));
-    if (!columns.includes(column)) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    const columns = this.#db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((row) => readText(row, "name"));
+    if (!columns.includes(column))
+      this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 
   /** true, если файл уже проиндексирован в этом виде и этой моделью. */
   isFresh(path: string, meta: DocMeta): boolean {
-    const row = this.#db.prepare("SELECT mtime, size, model, format FROM docs WHERE path = ?").get(path);
+    const row = this.#db
+      .prepare("SELECT mtime, size, model, format FROM docs WHERE path = ?")
+      .get(path);
     if (row === undefined) return false;
     const stored = parseDocMeta(row);
-    return stored.mtime === meta.mtime && stored.size === meta.size && stored.model === meta.model && stored.format === meta.format;
+    return (
+      stored.mtime === meta.mtime &&
+      stored.size === meta.size &&
+      stored.model === meta.model &&
+      stored.format === meta.format
+    );
   }
 
   replace(path: string, meta: DocMeta, chunks: readonly Chunk[]): void {
@@ -155,7 +179,14 @@ export class KnowledgeStore {
       const insert = this.#db.prepare(
         "INSERT INTO chunks (path, page, text, vec, service) VALUES (?, ?, ?, ?, ?)",
       );
-      for (const chunk of chunks) insert.run(path, chunk.page, chunk.text, toBlob(chunk.vec), chunk.service ? 1 : 0);
+      for (const chunk of chunks)
+        insert.run(
+          path,
+          chunk.page,
+          chunk.text,
+          toBlob(chunk.vec),
+          chunk.service ? 1 : 0,
+        );
       this.#db
         .prepare(
           "INSERT INTO docs (path, mtime, size, model, format) VALUES (?, ?, ?, ?, ?) " +
@@ -168,7 +199,11 @@ export class KnowledgeStore {
       throw error;
     }
     // Кэш правится на месте: после /save следующий вопрос не перечитывает весь индекс с диска.
-    if (this.#cache !== null) this.#cache = [...this.#withoutPath(path), ...chunks.map((chunk) => ({ path, ...chunk }))];
+    if (this.#cache !== null)
+      this.#cache = [
+        ...this.#withoutPath(path),
+        ...chunks.map((chunk) => ({ path, ...chunk })),
+      ];
   }
 
   remove(path: string): void {
@@ -179,7 +214,9 @@ export class KnowledgeStore {
 
   /** Какой моделью эмбеддингов проиндексирован файл; undefined — его нет в индексе. */
   modelOf(path: string): string | undefined {
-    const row = this.#db.prepare("SELECT model FROM docs WHERE path = ?").get(path);
+    const row = this.#db
+      .prepare("SELECT model FROM docs WHERE path = ?")
+      .get(path);
     return row === undefined ? undefined : readText(row, "model");
   }
 
@@ -188,9 +225,15 @@ export class KnowledgeStore {
    * конспекта эмбеддинги нужны только новым фрагментам, а не всему файлу.
    */
   vectorsOf(path: string): Map<string, Float32Array> {
-    const rows = this.#db.prepare("SELECT page, text, vec FROM chunks WHERE path = ?").all(path);
+    const rows = this.#db
+      .prepare("SELECT page, text, vec FROM chunks WHERE path = ?")
+      .all(path);
     const vectors = new Map<string, Float32Array>();
-    for (const row of rows) vectors.set(chunkKey(readOptionalNumber(row, "page"), readText(row, "text")), fromBlob(readBlob(row, "vec")));
+    for (const row of rows)
+      vectors.set(
+        chunkKey(readOptionalNumber(row, "page"), readText(row, "text")),
+        fromBlob(readBlob(row, "vec")),
+      );
     return vectors;
   }
 
@@ -201,7 +244,11 @@ export class KnowledgeStore {
 
   /** Текст страницы (все её фрагменты по порядку) — чтобы читать книгу по оглавлению, а не по похожести. */
   pageText(path: string, page: number): string {
-    const rows = this.#db.prepare("SELECT text FROM chunks WHERE path = ? AND page = ? ORDER BY id").all(path, page);
+    const rows = this.#db
+      .prepare(
+        "SELECT text FROM chunks WHERE path = ? AND page = ? ORDER BY id",
+      )
+      .all(path, page);
     return rows.map((row) => readText(row, "text")).join("\n");
   }
 
@@ -218,7 +265,10 @@ export class KnowledgeStore {
   stats(): { docs: number; chunks: number } {
     const docs = this.#db.prepare("SELECT COUNT(*) AS n FROM docs").get();
     const chunks = this.#db.prepare("SELECT COUNT(*) AS n FROM chunks").get();
-    return { docs: readNumber(docs ?? {}, "n"), chunks: readNumber(chunks ?? {}, "n") };
+    return {
+      docs: readNumber(docs ?? {}, "n"),
+      chunks: readNumber(chunks ?? {}, "n"),
+    };
   }
 
   /**
@@ -232,8 +282,15 @@ export class KnowledgeStore {
     keep: (chunk: ChunkView) => boolean = () => true,
     weight: (chunk: ChunkView) => number = () => 1,
   ): Hit[] {
-    const candidates = this.#readChunks().filter((chunk) => chunk.vec.length === query.length && keep(chunk));
-    const scored = candidates.map((chunk) => ({ path: chunk.path, page: chunk.page, text: chunk.text, score: dotProduct(query, chunk.vec) * weight(chunk) }));
+    const candidates = this.#readChunks().filter(
+      (chunk) => chunk.vec.length === query.length && keep(chunk),
+    );
+    const scored = candidates.map((chunk) => ({
+      path: chunk.path,
+      page: chunk.page,
+      text: chunk.text,
+      score: dotProduct(query, chunk.vec) * weight(chunk),
+    }));
     const similar = scored.filter((hit) => hit.score >= minScore);
     return similar.sort((a, b) => b.score - a.score).slice(0, topK);
   }
@@ -249,7 +306,9 @@ export class KnowledgeStore {
   /** Все фрагменты с векторами; читаются из базы один раз, дальше кэш правится при записи. */
   #readChunks(): readonly StoredChunk[] {
     if (this.#cache === null) {
-      const rows = this.#db.prepare("SELECT path, page, text, vec, service FROM chunks").all();
+      const rows = this.#db
+        .prepare("SELECT path, page, text, vec, service FROM chunks")
+        .all();
       this.#cache = rows.map(parseStoredChunk);
     }
     return this.#cache;

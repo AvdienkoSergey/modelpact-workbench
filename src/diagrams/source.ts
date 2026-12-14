@@ -11,15 +11,36 @@
 import { createHash } from "node:crypto";
 
 export type Brand<T, B extends string> = T & { readonly __brand: B };
-export type Result<T, E> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: E };
+export type Result<T, E> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
 export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
 export const fail = <E>(error: E): Result<never, E> => ({ ok: false, error });
 
 /** Типы схем, которые понимает Mermaid 11, — по первому слову. */
 export const DIAGRAM_KINDS = [
-  "flowchart", "graph", "sequenceDiagram", "stateDiagram-v2", "stateDiagram", "classDiagram", "erDiagram",
-  "gantt", "pie", "mindmap", "timeline", "journey", "gitGraph", "quadrantChart", "block-beta", "xychart-beta",
-  "sankey-beta", "requirementDiagram", "C4Context", "packet-beta", "architecture-beta", "kanban",
+  "flowchart",
+  "graph",
+  "sequenceDiagram",
+  "stateDiagram-v2",
+  "stateDiagram",
+  "classDiagram",
+  "erDiagram",
+  "gantt",
+  "pie",
+  "mindmap",
+  "timeline",
+  "journey",
+  "gitGraph",
+  "quadrantChart",
+  "block-beta",
+  "xychart-beta",
+  "sankey-beta",
+  "requirementDiagram",
+  "C4Context",
+  "packet-beta",
+  "architecture-beta",
+  "kanban",
 ] as const;
 export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
 
@@ -38,10 +59,15 @@ export type MermaidSourceError =
   | { readonly kind: "unknown-type"; readonly firstLine: string };
 
 const cacheKeyFor = (text: string): CacheKey =>
-  createHash("sha1").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 12) as CacheKey;
+  createHash("sha1")
+    .update(text.replace(/\s+/g, " ").trim())
+    .digest("hex")
+    .slice(0, 12) as CacheKey;
 
 /** Сырой текст → схема. Комментарии `%%` и шапка `---…---` тип не прячут. */
-export function parseMermaidSource(raw: string): Result<MermaidSource, MermaidSourceError> {
+export function parseMermaidSource(
+  raw: string,
+): Result<MermaidSource, MermaidSourceError> {
   const text = normalizeText(raw);
   if (text === "") return fail({ kind: "empty" });
   const lines = text.split("\n");
@@ -50,18 +76,22 @@ export function parseMermaidSource(raw: string): Result<MermaidSource, MermaidSo
   if (firstLine === undefined) return fail({ kind: "empty" });
   const firstWord = readFirstWord(firstLine);
   const kind = DIAGRAM_KINDS.find((k) => k === firstWord);
-  if (kind === undefined) return fail({ kind: "unknown-type", firstLine: firstLine.slice(0, 80) });
+  if (kind === undefined)
+    return fail({ kind: "unknown-type", firstLine: firstLine.slice(0, 80) });
   const key = cacheKeyFor(text);
   return ok({ text, kind, key } as MermaidSource);
 }
 
 /** Переносы строк как `\n`, без пробелов по краям. */
-const normalizeText = (raw: string): string => raw.replace(/\r\n/g, "\n").trim();
+const normalizeText = (raw: string): string =>
+  raw.replace(/\r\n/g, "\n").trim();
 
 /** Строки после шапки `---…---`, если она есть. */
 function skipFrontMatter(lines: readonly string[]): readonly string[] {
   if (lines[0]?.trim() !== "---") return lines;
-  const closeIndex = lines.findIndex((line, k) => k > 0 && line.trim() === "---");
+  const closeIndex = lines.findIndex(
+    (line, k) => k > 0 && line.trim() === "---",
+  );
   if (closeIndex < 0) return [];
   return lines.slice(closeIndex + 1);
 }
@@ -82,11 +112,13 @@ export const describeSourceError = (error: MermaidSourceError): string =>
 // ── Блоки в тексте ──────────────────────────────────────────────────────────
 
 /** ```mermaid … ``` — принимаем и ~~~, и пробелы после слова mermaid. */
-const FENCE = /^([ \t]*)(`{3,}|~{3,})[ \t]*mermaid[ \t]*\n([\s\S]*?)\n[ \t]*\2[ \t]*$/gm;
+const FENCE =
+  /^([ \t]*)(`{3,}|~{3,})[ \t]*mermaid[ \t]*\n([\s\S]*?)\n[ \t]*\2[ \t]*$/gm;
 const IMAGE_LINE = /^[ \t]*!\[([^\]]*)\]\(([^)]*)\)[ \t]*$/;
 
 /** Начинает ли строка блок mermaid — для вывода в терминал, который идёт по строкам. */
-export const isMermaidFenceStart = (line: string): boolean => /^\s*(`{3,}|~{3,})\s*mermaid\b/i.test(line);
+export const isMermaidFenceStart = (line: string): boolean =>
+  /^\s*(`{3,}|~{3,})\s*mermaid\b/i.test(line);
 
 /** Ссылка на картинку под блоком: `![Схема 7.1](assets/…png)`. */
 export interface ImageLink {
@@ -127,7 +159,9 @@ export function findMermaidBlocks(text: string): MermaidBlock[] {
 }
 
 /** Ссылка на картинку сразу под блоком и сколько знаков она занимает вместе с промежутком. */
-function findImageBelow(textAfter: string): { readonly image: ImageLink; readonly length: number } | null {
+function findImageBelow(
+  textAfter: string,
+): { readonly image: ImageLink; readonly length: number } | null {
   const lineAfter = LINE_AFTER_BLOCK.exec(textAfter);
   if (lineAfter === null) return null;
   const image = parseImageLink(lineAfter[1]!);
@@ -149,7 +183,11 @@ export const parseMermaidSourcesIn = (text: string): MermaidSource[] =>
   });
 
 /** Поставить новый текст схемы на место блока с текстом `raw`; ограда и всё вокруг остаются. */
-export function replaceMermaidBlock(text: string, raw: string, next: MermaidSource): string {
+export function replaceMermaidBlock(
+  text: string,
+  raw: string,
+  next: MermaidSource,
+): string {
   const block = findMermaidBlocks(text).find((b) => b.raw === raw);
   if (block === undefined) return text;
   const before = text.slice(0, block.start);

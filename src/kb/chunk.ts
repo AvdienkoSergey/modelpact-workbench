@@ -8,8 +8,15 @@
  * У страниц PDF абзацев нет (cleanPdfText склеил строки) — их режем сразу по предложениям.
  * Соседние фрагменты немного перекрываются.
  */
-export function chunkText(text: string, maxChars: number, overlapChars: number): string[] {
-  const clean = text.replace(/\r\n/g, "\n").replace(/[ \t]+\n/g, "\n").trim();
+export function chunkText(
+  text: string,
+  maxChars: number,
+  overlapChars: number,
+): string[] {
+  const clean = text
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
   if (clean === "") return [];
   const pieces = splitIntoPieces(clean, maxChars);
   return packPieces(pieces, maxChars, overlapChars, "\n\n");
@@ -25,7 +32,11 @@ const SENTENCE_BREAK = /(?<=[.!?…])\s+(?=[А-ЯЁA-Z§«(])/u;
  * Режет текст без абзацев (страница PDF после cleanPdfText) по предложениям: фрагмент — сколько
  * целых предложений влезает в maxChars, соседние перекрываются на overlapChars.
  */
-export function chunkSentences(text: string, maxChars: number, overlapChars: number): string[] {
+export function chunkSentences(
+  text: string,
+  maxChars: number,
+  overlapChars: number,
+): string[] {
   const clean = text.trim();
   if (clean === "") return [];
   const sentences = clean.split(SENTENCE_BREAK);
@@ -36,7 +47,8 @@ export function chunkSentences(text: string, maxChars: number, overlapChars: num
 /** Предложение длиннее maxChars — кусками по maxChars знаков. */
 function cutLong(sentence: string, maxChars: number): string[] {
   const parts: string[] = [];
-  for (let start = 0; start < sentence.length; start += maxChars) parts.push(sentence.slice(start, start + maxChars));
+  for (let start = 0; start < sentence.length; start += maxChars)
+    parts.push(sentence.slice(start, start + maxChars));
   return parts;
 }
 
@@ -50,17 +62,25 @@ function splitIntoPieces(text: string, maxChars: number): string[] {
       pieces.push(trimmed);
       continue;
     }
-    for (const sentence of trimmed.split(/(?<=[.!?…])\s+/)) pieces.push(...cutLong(sentence, maxChars));
+    for (const sentence of trimmed.split(/(?<=[.!?…])\s+/))
+      pieces.push(...cutLong(sentence, maxChars));
   }
   return pieces;
 }
 
 /** Склеивает куски через separator во фрагменты до maxChars; новый фрагмент начинается с конца предыдущего. */
-function packPieces(pieces: readonly string[], maxChars: number, overlapChars: number, separator: string): string[] {
+function packPieces(
+  pieces: readonly string[],
+  maxChars: number,
+  overlapChars: number,
+  separator: string,
+): string[] {
   const chunks: string[] = [];
   let current = "";
   for (const piece of pieces) {
-    const overflows = current !== "" && current.length + piece.length + separator.length > maxChars;
+    const overflows =
+      current !== "" &&
+      current.length + piece.length + separator.length > maxChars;
     if (overflows) {
       chunks.push(current);
       current = overlapTail(current, overlapChars);

@@ -21,7 +21,11 @@ export interface Command {
   readonly verbatim: boolean;
 }
 
-export const command = (program: string, args: readonly string[]): Command => ({ program, args, verbatim: false });
+export const command = (program: string, args: readonly string[]): Command => ({
+  program,
+  args,
+  verbatim: false,
+});
 
 /** Читает текстовый файл или возвращает null. */
 export type TextReader = (path: string) => string | null;
@@ -37,7 +41,10 @@ const readTextOrNull: TextReader = (path) => {
 const NODE_SHIM_TARGET = /"%~?dp0%\\([^"]+?\.[cm]?js)"/i;
 
 /** JS-файл, который запускает npm-обёртка `.cmd`, или null, если это не такая обёртка. */
-export function parseNodeShim(shimText: string, shimPath: string): string | null {
+export function parseNodeShim(
+  shimText: string,
+  shimPath: string,
+): string | null {
   const match = NODE_SHIM_TARGET.exec(shimText);
   if (match === null) return null;
   return win32.resolve(win32.dirname(shimPath), match[1]!);
@@ -45,7 +52,9 @@ export function parseNodeShim(shimText: string, shimPath: string): string | null
 
 /** Один аргумент для cmd.exe: кавычки по правилам C runtime, затем спецсимволы cmd экранируются ^. */
 export function quoteForCmd(arg: string): string {
-  const backslashesDoubled = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1");
+  const backslashesDoubled = arg
+    .replace(/(\\*)"/g, '$1$1\\"')
+    .replace(/(\\*)$/, "$1$1");
   return `"${backslashesDoubled}"`.replace(/[()%!^"<>&|;, ]/g, "^$&");
 }
 
@@ -59,13 +68,22 @@ export interface CommandPlace {
 }
 
 /** Как запустить `executable` (полный путь) с `args` на этой ОС. */
-export function planCommand(executable: string, args: readonly string[], place: CommandPlace): Command {
-  if (place.os !== "windows" || !isBatchFile(executable)) return command(executable, args);
+export function planCommand(
+  executable: string,
+  args: readonly string[],
+  place: CommandPlace,
+): Command {
+  if (place.os !== "windows" || !isBatchFile(executable))
+    return command(executable, args);
   const shim = place.readText(executable);
   const script = shim === null ? null : parseNodeShim(shim, executable);
   if (script !== null) return command(place.nodePath, [script, ...args]);
   const line = [executable, ...args].map(quoteForCmd).join(" ");
-  return { program: place.comSpec, args: ["/d", "/s", "/c", `"${line}"`], verbatim: true };
+  return {
+    program: place.comSpec,
+    args: ["/d", "/s", "/c", `"${line}"`],
+    verbatim: true,
+  };
 }
 
 /** Место этого процесса: ОС, node, cmd.exe. */
@@ -77,7 +95,12 @@ export const hostPlace = (os: Os): CommandPlace => ({
 });
 
 /** Находит программу по имени или пути и готовит запуск; null — не установлена. */
-export function findCommand(name: string, args: readonly string[], os: Os, env: NodeJS.ProcessEnv = process.env): Command | null {
+export function findCommand(
+  name: string,
+  args: readonly string[],
+  os: Os,
+  env: NodeJS.ProcessEnv = process.env,
+): Command | null {
   const executable = findProgram(name, os, env);
   if (executable === null) return null;
   return planCommand(executable, args, hostPlace(os));
@@ -89,9 +112,16 @@ export interface CommandOutput {
 }
 
 /** Запускает команду до конца. Ненулевой код выхода — ошибка со stdout и stderr, как у execFile. */
-export function runCommand(cmd: Command, options: ExecFileOptions = {}): Promise<CommandOutput> {
+export function runCommand(
+  cmd: Command,
+  options: ExecFileOptions = {},
+): Promise<CommandOutput> {
   return new Promise((done, fail) => {
-    const settings: ExecFileOptions = { ...options, windowsVerbatimArguments: cmd.verbatim, encoding: "utf8" };
+    const settings: ExecFileOptions = {
+      ...options,
+      windowsVerbatimArguments: cmd.verbatim,
+      encoding: "utf8",
+    };
     execFile(cmd.program, [...cmd.args], settings, (error, stdout, stderr) => {
       const output = { stdout: String(stdout), stderr: String(stderr) };
       if (error === null) done(output);

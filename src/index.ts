@@ -11,7 +11,11 @@ import { resolve } from "node:path";
 import { splitHomeOption } from "./home-option.js";
 import type { Subject } from "./subject.js";
 
-export type { QuantityRules, UnitSpelling, KnownQuantity } from "./chat/check.js";
+export type {
+  QuantityRules,
+  UnitSpelling,
+  KnownQuantity,
+} from "./chat/check.js";
 export type { ReviewerBrief } from "./chat/review.js";
 export type { BookRole, KnownBook, SubjectLibrary } from "./kb/catalog.js";
 export type { ModelCheckSet } from "./model-check/cases.js";

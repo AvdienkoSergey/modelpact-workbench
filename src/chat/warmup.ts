@@ -22,18 +22,31 @@ interface WarmUpStep {
 /** Модель загрузилась быстрее — значит, уже была в памяти. */
 const LOADED_BEFORE_SECONDS = 0.5;
 
-const formatSeconds = (seconds: number): string => `${seconds.toFixed(1).replace(".", ",")} с`;
+const formatSeconds = (seconds: number): string =>
+  `${seconds.toFixed(1).replace(".", ",")} с`;
 
-const formatTokens = (tokens: number): string => (tokens < 1000 ? `${tokens}` : `${(tokens / 1000).toFixed(1).replace(".", ",")}k`);
+const formatTokens = (tokens: number): string =>
+  tokens < 1000
+    ? `${tokens}`
+    : `${(tokens / 1000).toFixed(1).replace(".", ",")}k`;
 
 /** Какие шаги нужны: поиск — только если он включён и библиотека не пуста. */
-export function planWarmUp(bench: Workbench, store: KnowledgeStore): readonly WarmUpStep[] {
+export function planWarmUp(
+  bench: Workbench,
+  store: KnowledgeStore,
+): readonly WarmUpStep[] {
   const steps: WarmUpStep[] = [
     {
       label: `модель ${config.models.main}`,
       run: async (signal) => {
-        const timing = await loadModel(config.models.main, config.contextWindow, signal);
-        return timing.loadSeconds > LOADED_BEFORE_SECONDS ? "загружена в память" : "уже в памяти";
+        const timing = await loadModel(
+          config.models.main,
+          config.contextWindow,
+          signal,
+        );
+        return timing.loadSeconds > LOADED_BEFORE_SECONDS
+          ? "загружена в память"
+          : "уже в памяти";
       },
     },
   ];
@@ -57,15 +70,24 @@ export function planWarmUp(bench: Workbench, store: KnowledgeStore): readonly Wa
   return steps;
 }
 
-const runningLine = (label: string) => (seconds: number): Line => [muted(`${label}… ${formatSeconds(seconds)}`)];
+const runningLine =
+  (label: string) =>
+  (seconds: number): Line => [muted(`${label}… ${formatSeconds(seconds)}`)];
 
 /** Шаги по очереди со строкой прогресса; ошибка шага — предупреждение, Ctrl+C пропускает остальное. */
-export async function runWarmUp(steps: readonly WarmUpStep[], screen: ChatScreen, signal: AbortSignal): Promise<void> {
+export async function runWarmUp(
+  steps: readonly WarmUpStep[],
+  screen: ChatScreen,
+  signal: AbortSignal,
+): Promise<void> {
   for (const step of steps) {
     const progress = screen.progress(runningLine(step.label));
     try {
       const result = await step.run(signal);
-      progress.finish((seconds) => [good("✓ "), muted(`${step.label}: ${result} · ${formatSeconds(seconds)}`)]);
+      progress.finish((seconds) => [
+        good("✓ "),
+        muted(`${step.label}: ${result} · ${formatSeconds(seconds)}`),
+      ]);
     } catch (error) {
       const why = signal.aborted ? "пропущено (Ctrl+C)" : describeError(error);
       progress.finish(() => [warn(`! ${step.label}: ${why}`)]);

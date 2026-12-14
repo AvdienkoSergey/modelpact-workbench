@@ -53,8 +53,17 @@ export const chemistry = defineSubject({
     files: "notes, measurements",
     sampleFile: "measurements.csv",
   },
-  quantities: { units: [], argUnit: () => undefined, definitions: () => [], known: [], unsummable: [] },
-  reviewer: { topic: "chemistry", rules: ["Flag any mixing of acids and bleach."] },
+  quantities: {
+    units: [],
+    argUnit: () => undefined,
+    definitions: () => [],
+    known: [],
+    unsummable: [],
+  },
+  reviewer: {
+    topic: "chemistry",
+    rules: ["Flag any mixing of acids and bleach."],
+  },
   tools: () => [],
 });
 ```
@@ -84,15 +93,15 @@ A full example is the electronics workshop the core was extracted from.
 
 ## Subject
 
-| Field | What it gives the core |
-| --- | --- |
-| `persona`, `summaryFocus` | The subject part of the system prompt and of `/squeeze`. |
-| `project` | How a project is named, its README template and sample files. |
-| `quantities` | Units and known numbers for the answer check. |
-| `reviewer` | The topic and the rules for the second-model review. |
-| `tools` | Your own tools (calculators); the core adds search, notes and project files. |
-| `library` | Known books and their roles in the knowledge graph. |
-| `diagramRules`, `reviewWords` | How to draw the subject's diagrams; words that send an answer to the cloud check. |
+| Field                                      | What it gives the core                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                           |
+| `project`                                  | How a project is named, its README template and sample files.                                      |
+| `quantities`                               | Units and known numbers for the answer check.                                                      |
+| `reviewer`                                 | The topic and the rules for the second-model review.                                               |
+| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                       |
+| `library`                                  | Known books and their roles in the knowledge graph.                                                |
+| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                  |
 | `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models`, slash commands, a `/help` section, `wb doctor` sections. |
 
 ## Settings files

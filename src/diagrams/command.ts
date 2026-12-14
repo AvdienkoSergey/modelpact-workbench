@@ -11,7 +11,9 @@ export type DiagramNumber = Brand<number, "DiagramNumber">;
 export const parseDiagramNumber = (value: number): DiagramNumber | null =>
   Number.isInteger(value) && value >= 1 ? (value as DiagramNumber) : null;
 
-export type DiagramTarget = { readonly kind: "last" } | { readonly kind: "number"; readonly n: DiagramNumber };
+export type DiagramTarget =
+  | { readonly kind: "last" }
+  | { readonly kind: "number"; readonly n: DiagramNumber };
 
 /** Где показать схему. */
 export type DiagramPlace = "terminal" | "browser";
@@ -19,10 +21,16 @@ export type DiagramPlace = "terminal" | "browser";
 export type DiagramCommand =
   | { readonly kind: "draw" }
   | { readonly kind: "list" }
-  | { readonly kind: "show"; readonly target: DiagramTarget; readonly where: DiagramPlace };
+  | {
+      readonly kind: "show";
+      readonly target: DiagramTarget;
+      readonly where: DiagramPlace;
+    };
 
 /** `/diagram` рисует схему к последнему ответу; `/diagram 2`, `/diagram open`, `/diagram 2 open`, `/diagram list` — показывают. */
-export function parseDiagramCommand(arg: string): Result<DiagramCommand, string> {
+export function parseDiagramCommand(
+  arg: string,
+): Result<DiagramCommand, string> {
   const words = splitWords(arg);
   if (words.length === 0) return ok({ kind: "draw" });
   if (isListCommand(words)) return ok({ kind: "list" });
@@ -43,11 +51,14 @@ export function parseDiagramCommand(arg: string): Result<DiagramCommand, string>
   return ok({ kind: "show", target, where });
 }
 
-const splitWords = (text: string): string[] => text.trim().split(/\s+/).filter(Boolean);
+const splitWords = (text: string): string[] =>
+  text.trim().split(/\s+/).filter(Boolean);
 
-const isBrowserWord = (word: string): boolean => /^(open|браузер|b)$/i.test(word);
+const isBrowserWord = (word: string): boolean =>
+  /^(open|браузер|b)$/i.test(word);
 
-const isListCommand = (words: readonly string[]): boolean => words.length === 1 && /^(list|список)$/i.test(words[0]!);
+const isListCommand = (words: readonly string[]): boolean =>
+  words.length === 1 && /^(list|список)$/i.test(words[0]!);
 
 function parseNumberWord(word: string): DiagramNumber | null {
   if (!/^\d+$/.test(word)) return null;

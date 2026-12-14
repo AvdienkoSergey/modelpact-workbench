@@ -6,12 +6,28 @@
  */
 import { readFile } from "node:fs/promises";
 
-import { encodeKittyImage, fitImageColumns, type ImageSize } from "../ui/image.js";
+import {
+  encodeKittyImage,
+  fitImageColumns,
+  type ImageSize,
+} from "../ui/image.js";
 import type { PngPath } from "./render.js";
 
-export { describeImageSupport, detectImageSupport, encodeKittyImage, fitImageColumns, readPngWidth, type ImageSize, type ImageSupport } from "../ui/image.js";
+export {
+  describeImageSupport,
+  detectImageSupport,
+  encodeKittyImage,
+  fitImageColumns,
+  readPngWidth,
+  type ImageSize,
+  type ImageSupport,
+} from "../ui/image.js";
 
-export async function readImageForTerminal(path: PngPath, terminalColumns: number, size: ImageSize): Promise<string> {
+export async function readImageForTerminal(
+  path: PngPath,
+  terminalColumns: number,
+  size: ImageSize,
+): Promise<string> {
   const png = await readFile(path);
   const columns = fitImageColumns(png, terminalColumns, size);
   const escape = encodeKittyImage(png, columns);

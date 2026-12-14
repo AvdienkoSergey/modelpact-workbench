@@ -36,7 +36,8 @@ export type RenderFailure =
   | { readonly kind: "syntax"; readonly problem: SyntaxProblem }
   | { readonly kind: "unavailable"; readonly problem: SetupProblem };
 
-export type RenderOutcome = { readonly kind: "drawn"; readonly png: PngPath } | RenderFailure;
+export type RenderOutcome =
+  { readonly kind: "drawn"; readonly png: PngPath } | RenderFailure;
 
 /** Порт рисования: тесты подставляют подделку, приложение — makeMermaidCliRenderer. */
 export type Renderer = (source: MermaidSource) => Promise<RenderOutcome>;
@@ -57,10 +58,15 @@ export function describeSetupProblem(problem: SetupProblem): string {
 }
 
 export const describeRenderFailure = (failure: RenderFailure): string =>
-  failure.kind === "syntax" ? `схема не нарисовалась: ${failure.problem.message}` : describeSetupProblem(failure.problem);
+  failure.kind === "syntax"
+    ? `схема не нарисовалась: ${failure.problem.message}`
+    : describeSetupProblem(failure.problem);
 
 /** Ошибка, найденная до рисования (при разборе текста): одна строка и для человека, и для модели. */
-export const toSyntaxFailure = (message: string): RenderFailure => ({ kind: "syntax", problem: { message, detail: message } });
+export const toSyntaxFailure = (message: string): RenderFailure => ({
+  kind: "syntax",
+  problem: { message, detail: message },
+});
 
 // ── mermaid-cli ─────────────────────────────────────────────────────────────
 
@@ -85,11 +91,22 @@ const LINUX_BROWSERS = [
 ] as const;
 
 /** Браузеры, которыми может рисовать mermaid-cli, по ОС. В Windows они лежат в Program Files или в AppData пользователя. */
-export function findLocalBrowserPaths(os: Os, env: NodeJS.ProcessEnv): string[] {
+export function findLocalBrowserPaths(
+  os: Os,
+  env: NodeJS.ProcessEnv,
+): string[] {
   if (os === "macos") return [...LOCAL_BROWSERS];
   if (os === "linux") return [...LINUX_BROWSERS];
-  const roots = definedPaths([env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA]);
-  const apps = ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe"];
+  const roots = definedPaths([
+    env.PROGRAMFILES,
+    env["PROGRAMFILES(X86)"],
+    env.LOCALAPPDATA,
+  ]);
+  const apps = [
+    "Google\\Chrome\\Application\\chrome.exe",
+    "Microsoft\\Edge\\Application\\msedge.exe",
+    "BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+  ];
   return roots.flatMap((root) => apps.map((app) => `${root}\\${app}`));
 }
 
@@ -108,22 +125,36 @@ export interface MermaidCliOptions {
 type MermaidCliState =
   | { readonly kind: "unknown" }
   | { readonly kind: "missing" }
-  | { readonly kind: "ready"; readonly bin: string; readonly browser: { readonly kind: "bundled" } | { readonly kind: "local"; readonly config: string } };
+  | {
+      readonly kind: "ready";
+      readonly bin: string;
+      readonly browser:
+        | { readonly kind: "bundled" }
+        | { readonly kind: "local"; readonly config: string };
+    };
 
-const exists = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
+const exists = (path: string): Promise<boolean> =>
+  access(path).then(
+    () => true,
+    () => false,
+  );
 
-const BROWSER_MISSING_ERROR = /Could not find (?:Chrome|chrome)|Browser was not found|Failed to launch the browser|chrome-headless-shell/i;
+const BROWSER_MISSING_ERROR =
+  /Could not find (?:Chrome|chrome)|Browser was not found|Failed to launch the browser|chrome-headless-shell/i;
 const SYNTAX_ERROR = /parse|lexical|syntax|expecting/i;
 
 /** Текст ошибки процесса: stderr или message, если stderr пуст. */
 function stderrOf(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
-  const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
+  const stderr =
+    "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
   return stderr || error.message;
 }
 
 /** Первый существующий путь из списка. */
-async function findFirstExisting(paths: readonly string[]): Promise<string | null> {
+async function findFirstExisting(
+  paths: readonly string[],
+): Promise<string | null> {
   for (const path of paths) {
     const found = await exists(path);
     if (found) return path;
@@ -135,7 +166,9 @@ async function findFirstExisting(paths: readonly string[]): Promise<string | nul
 export function parseSyntaxProblem(text: string): SyntaxProblem | null {
   if (!SYNTAX_ERROR.test(text)) return null;
   const lines = splitNonEmptyLines(text);
-  const errorIndex = lines.findIndex((line) => /error|parse|expect/i.test(line));
+  const errorIndex = lines.findIndex((line) =>
+    /error|parse|expect/i.test(line),
+  );
   const start = Math.max(0, errorIndex);
   const firstLine = lines[start] ?? "";
   const message = firstLine.slice(0, 200);
@@ -162,24 +195,40 @@ export interface MermaidCliRenderer {
   readonly findExecutable: () => Promise<string | null>;
 }
 
-export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRenderer {
+export function makeMermaidCliRenderer(
+  options: MermaidCliOptions,
+): MermaidCliRenderer {
   const env = options.env ?? process.env;
   const os = detectOs();
   let cliState: MermaidCliState = { kind: "unknown" };
 
   const findExecutable = (): Promise<string | null> => {
     // Папки Homebrew раньше PATH: сплит или новое окно могут не загрузить профиль оболочки.
-    const candidates = definedPaths([env.WB_MMDC, options.projectBin, "/opt/homebrew/bin/mmdc", "/usr/local/bin/mmdc", "mmdc"]);
-    const found = candidates.map((candidate) => findProgram(candidate, os, env)).find((path) => path !== null);
+    const candidates = definedPaths([
+      env.WB_MMDC,
+      options.projectBin,
+      "/opt/homebrew/bin/mmdc",
+      "/usr/local/bin/mmdc",
+      "mmdc",
+    ]);
+    const found = candidates
+      .map((candidate) => findProgram(candidate, os, env))
+      .find((path) => path !== null);
     return Promise.resolve(found ?? null);
   };
 
-  const findInstalledBrowser = (): Promise<string | null> => findFirstExisting(definedPaths([env.WB_CHROME, ...findLocalBrowserPaths(os, env)]));
+  const findInstalledBrowser = (): Promise<string | null> =>
+    findFirstExisting(
+      definedPaths([env.WB_CHROME, ...findLocalBrowserPaths(os, env)]),
+    );
 
   const resolveCliState = async (): Promise<MermaidCliState> => {
     if (cliState.kind !== "unknown") return cliState;
     const bin = await findExecutable();
-    cliState = bin === null ? { kind: "missing" } : { kind: "ready", bin, browser: { kind: "bundled" } };
+    cliState =
+      bin === null
+        ? { kind: "missing" }
+        : { kind: "ready", bin, browser: { kind: "bundled" } };
     return cliState;
   };
 
@@ -188,7 +237,8 @@ export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRe
     const cached = await exists(png);
     if (cached) return { kind: "drawn", png };
     const cli = await resolveCliState();
-    if (cli.kind !== "ready") return { kind: "unavailable", problem: { kind: "no-mermaid-cli" } };
+    if (cli.kind !== "ready")
+      return { kind: "unavailable", problem: { kind: "no-mermaid-cli" } };
     await mkdir(options.cacheDir, { recursive: true });
     const input = resolve(options.cacheDir, `${source.key}.mmd`);
     await writeFile(input, `${source.text}\n`, "utf8");
@@ -198,7 +248,9 @@ export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRe
       const args = ["-i", input, "-o", png, "-b", "white", "-s", "2", "-q"];
       if (state.browser.kind === "local") args.push("-p", state.browser.config);
       try {
-        await runCommand(planCommand(state.bin, args, hostPlace(os)), { timeout: 60_000 });
+        await runCommand(planCommand(state.bin, args, hostPlace(os)), {
+          timeout: 60_000,
+        });
         return null;
       } catch (error) {
         return stderrOf(error);
@@ -210,7 +262,11 @@ export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRe
       const browser = await findInstalledBrowser();
       if (browser === null) return toNoBrowserFailure(error);
       const config = await writePuppeteerConfig(options.cacheDir, browser);
-      cliState = { kind: "ready", bin: cli.bin, browser: { kind: "local", config } };
+      cliState = {
+        kind: "ready",
+        bin: cli.bin,
+        browser: { kind: "local", config },
+      };
       error = await runCli(cliState);
     }
     if (error === null) return { kind: "drawn", png };
@@ -223,8 +279,13 @@ export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRe
 type ReadyCli = Extract<MermaidCliState, { kind: "ready" }>;
 
 /** mermaid-cli не нашёл свой браузер, а мы свой ему ещё не дали. */
-const isBundledBrowserMissing = (error: string | null, cli: ReadyCli): error is string =>
-  error !== null && BROWSER_MISSING_ERROR.test(error) && cli.browser.kind === "bundled";
+const isBundledBrowserMissing = (
+  error: string | null,
+  cli: ReadyCli,
+): error is string =>
+  error !== null &&
+  BROWSER_MISSING_ERROR.test(error) &&
+  cli.browser.kind === "bundled";
 
 const definedPaths = (paths: readonly (string | undefined)[]): string[] =>
   paths.filter((path): path is string => path !== undefined && path !== "");
@@ -241,11 +302,17 @@ function classifyCliError(error: string): RenderFailure {
 
 function toNoBrowserFailure(error: string): RenderFailure {
   const chromeVersion = findRequiredChromeVersion(error);
-  return { kind: "unavailable", problem: { kind: "no-browser", chromeVersion } };
+  return {
+    kind: "unavailable",
+    problem: { kind: "no-browser", chromeVersion },
+  };
 }
 
 /** Настройки puppeteer: рисовать установленным на компьютере браузером. Возвращает путь к файлу. */
-async function writePuppeteerConfig(cacheDir: string, browser: string): Promise<string> {
+async function writePuppeteerConfig(
+  cacheDir: string,
+  browser: string,
+): Promise<string> {
   const config = resolve(cacheDir, "puppeteer.json");
   const runsAsRoot = process.getuid?.() === 0;
   const sandbox = runsAsRoot ? { args: ["--no-sandbox"] } : {};

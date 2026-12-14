@@ -16,7 +16,14 @@
 
 import { isMermaidFenceStart } from "../diagrams/source.js";
 import { blockToAnsi, paintText, switchStyle, type Paint } from "./theme.js";
-import { type Line, type Marks, muted, plain, strong, type Tone } from "./text.js";
+import {
+  type Line,
+  type Marks,
+  muted,
+  plain,
+  strong,
+  type Tone,
+} from "./text.js";
 
 export interface MarkdownOptions {
   /** Цвет и выделение (ANSI). Без них разметка просто убирается. */
@@ -30,45 +37,146 @@ export interface MarkdownOptions {
 // ── LaTeX → символы ─────────────────────────────────────────────────────────
 
 const LATEX: Record<string, string> = {
-  rightarrow: "→", to: "→", longrightarrow: "⟶", leftarrow: "←", gets: "←", leftrightarrow: "↔",
-  Rightarrow: "⇒", Leftarrow: "⇐", Leftrightarrow: "⇔", implies: "⇒", uparrow: "↑", downarrow: "↓",
-  Omega: "Ω", omega: "ω", mu: "µ", pi: "π", alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ",
-  tau: "τ", phi: "φ", varphi: "φ", theta: "θ", lambda: "λ", sigma: "σ", Sigma: "Σ", rho: "ρ", epsilon: "ε", varepsilon: "ε",
-  times: "×", cdot: "·", div: "÷", pm: "±", mp: "∓", approx: "≈", sim: "~", simeq: "≃", equiv: "≡",
-  le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", ll: "≪", gg: "≫", propto: "∝",
-  infty: "∞", degree: "°", circ: "°", sqrt: "√", partial: "∂", sum: "Σ", int: "∫", parallel: "∥",
-  ldots: "…", cdots: "⋯", dots: "…", quad: " ", qquad: "  ",
+  rightarrow: "→",
+  to: "→",
+  longrightarrow: "⟶",
+  leftarrow: "←",
+  gets: "←",
+  leftrightarrow: "↔",
+  Rightarrow: "⇒",
+  Leftarrow: "⇐",
+  Leftrightarrow: "⇔",
+  implies: "⇒",
+  uparrow: "↑",
+  downarrow: "↓",
+  Omega: "Ω",
+  omega: "ω",
+  mu: "µ",
+  pi: "π",
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  Delta: "Δ",
+  tau: "τ",
+  phi: "φ",
+  varphi: "φ",
+  theta: "θ",
+  lambda: "λ",
+  sigma: "σ",
+  Sigma: "Σ",
+  rho: "ρ",
+  epsilon: "ε",
+  varepsilon: "ε",
+  times: "×",
+  cdot: "·",
+  div: "÷",
+  pm: "±",
+  mp: "∓",
+  approx: "≈",
+  sim: "~",
+  simeq: "≃",
+  equiv: "≡",
+  le: "≤",
+  leq: "≤",
+  ge: "≥",
+  geq: "≥",
+  ne: "≠",
+  neq: "≠",
+  ll: "≪",
+  gg: "≫",
+  propto: "∝",
+  infty: "∞",
+  degree: "°",
+  circ: "°",
+  sqrt: "√",
+  partial: "∂",
+  sum: "Σ",
+  int: "∫",
+  parallel: "∥",
+  ldots: "…",
+  cdots: "⋯",
+  dots: "…",
+  quad: " ",
+  qquad: "  ",
 };
-const SUPERSCRIPT: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻", "+": "⁺", n: "ⁿ" };
-const SUBSCRIPT: Record<string, string> = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉" };
+const SUPERSCRIPT: Record<string, string> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "-": "⁻",
+  "+": "⁺",
+  n: "ⁿ",
+};
+const SUBSCRIPT: Record<string, string> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+};
 
 /** Вложенные `\frac` раскрываются изнутри наружу; трёх проходов хватает. */
 function replaceFractions(math: string): string {
-  const operand = (text: string): string => (text.length > 1 ? `(${text})` : text);
+  const operand = (text: string): string =>
+    text.length > 1 ? `(${text})` : text;
   let text = math;
-  for (let pass = 0; pass < 3; pass++) text = text.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a: string, b: string) => `${operand(a)}/${operand(b)}`);
+  for (let pass = 0; pass < 3; pass++)
+    text = text.replace(
+      /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
+      (_, a: string, b: string) => `${operand(a)}/${operand(b)}`,
+    );
   return text;
 }
 
 /** `^{23}` → `²³`, если у каждого знака есть надстрочная форма; иначе уходят только скобки (`^{ab}` → `^ab`). */
-function toScript(content: string, table: Record<string, string>, marker: "^" | "_"): string {
+function toScript(
+  content: string,
+  table: Record<string, string>,
+  marker: "^" | "_",
+): string {
   const chars = [...content];
   const convertible = chars.every((c) => table[c] !== undefined);
-  return convertible ? chars.map((c) => table[c]).join("") : `${marker}${content}`;
+  return convertible
+    ? chars.map((c) => table[c]).join("")
+    : `${marker}${content}`;
 }
 
 /** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10³ Ω`. */
 export function latexToText(math: string): string {
   const text = replaceFractions(math)
-    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|mbox)\s*\{([^{}]*)\}/g, "$1")
+    .replace(
+      /\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|mbox)\s*\{([^{}]*)\}/g,
+      "$1",
+    )
     .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
     .replace(/\\(left|right|big|Big)\b\s*/g, "")
     .replace(/\\[,;:!]/g, " ")
     .replace(/\\%/g, "%")
     .replace(/\^\s*\\circ/g, "°")
     .replace(/\\([A-Za-z]+)/g, (whole, name: string) => LATEX[name] ?? whole)
-    .replace(/\^\{([^{}]*)\}|\^(\S)/g, (_, group: string | undefined, one: string | undefined) => toScript(group ?? one ?? "", SUPERSCRIPT, "^"))
-    .replace(/_\{([^{}]*)\}|_([0-9])/g, (_, group: string | undefined, one: string | undefined) => toScript(group ?? one ?? "", SUBSCRIPT, "_"))
+    .replace(
+      /\^\{([^{}]*)\}|\^(\S)/g,
+      (_, group: string | undefined, one: string | undefined) =>
+        toScript(group ?? one ?? "", SUPERSCRIPT, "^"),
+    )
+    .replace(
+      /_\{([^{}]*)\}|_([0-9])/g,
+      (_, group: string | undefined, one: string | undefined) =>
+        toScript(group ?? one ?? "", SUBSCRIPT, "_"),
+    )
     .replace(/[{}]/g, "")
     .replace(/ {2,}/g, " ");
   return text.trim();
@@ -82,7 +190,9 @@ export function latexToText(math: string): string {
 const looksLikeMath = (inner: string): boolean =>
   inner.trim() !== "" &&
   !/^\s|\s$/.test(inner) &&
-  /[\\^_{}=]|^[A-Za-zΑ-ω]{1,4}\d{0,2}$|^[-−]?\d+(?:[.,]\d+)?(?:\s?[A-Za-zА-Яа-яΩµμ°%]{1,4})?$/.test(inner);
+  /[\\^_{}=]|^[A-Za-zΑ-ω]{1,4}\d{0,2}$|^[-−]?\d+(?:[.,]\d+)?(?:\s?[A-Za-zА-Яа-яΩµμ°%]{1,4})?$/.test(
+    inner,
+  );
 
 // ── Ширина и перенос ────────────────────────────────────────────────────────
 
@@ -106,7 +216,8 @@ function wrapPlain(text: string, width: number): string[] {
       current = [...current].slice(width).join("");
     }
   }
-  if (current.trim() !== "" || lines.length === 0) lines.push(current.trimEnd());
+  if (current.trim() !== "" || lines.length === 0)
+    lines.push(current.trimEnd());
   return lines;
 }
 
@@ -120,13 +231,22 @@ const RULE_PREFIX = /^(-{1,3}|\*{1,3})$/;
 
 /** Разметка в начале строки; `length` — сколько знаков она занимает после отступа. */
 type LineMarker =
-  | { readonly kind: "heading"; readonly length: number; readonly underline: boolean }
+  | {
+      readonly kind: "heading";
+      readonly length: number;
+      readonly underline: boolean;
+    }
   | { readonly kind: "bullet"; readonly length: number }
   | { readonly kind: "quote"; readonly length: number };
 
 function parseLineMarker(trimmed: string): LineMarker | null {
   const heading = /^(#{1,6})\s+/.exec(trimmed);
-  if (heading !== null) return { kind: "heading", length: heading[0].length, underline: heading[1]!.length <= 2 };
+  if (heading !== null)
+    return {
+      kind: "heading",
+      length: heading[0].length,
+      underline: heading[1]!.length <= 2,
+    };
   const bullet = /^[*+-]\s+/.exec(trimmed);
   if (bullet !== null) return { kind: "bullet", length: bullet[0].length };
   const quote = /^>\s?/.exec(trimmed);
@@ -142,7 +262,11 @@ type Emphasis = "bold" | "italic" | "code";
 type Token =
   | { readonly kind: "wait" }
   | { readonly kind: "newline" }
-  | { readonly kind: "toggle"; readonly emphasis: Emphasis; readonly size: number }
+  | {
+      readonly kind: "toggle";
+      readonly emphasis: Emphasis;
+      readonly size: number;
+    }
   | { readonly kind: "text"; readonly text: string; readonly size: number };
 
 /** Что нужно знать о строке, чтобы понять следующий знак. */
@@ -164,9 +288,15 @@ function readEmphasis(b: string, i: number, state: InlineState): Token {
   if (next === undefined && !state.final) return WAIT;
   if (next === ch) return { kind: "toggle", emphasis: "bold", size: 2 };
   if (ch !== "*") return char(ch);
-  const opens = !state.italic && next !== undefined && !/\s/.test(next) && /[\s(«"]/.test(state.before);
+  const opens =
+    !state.italic &&
+    next !== undefined &&
+    !/\s/.test(next) &&
+    /[\s(«"]/.test(state.before);
   const closes = state.italic && !/\s/.test(state.before);
-  return opens || closes ? { kind: "toggle", emphasis: "italic", size: 1 } : char(ch);
+  return opens || closes
+    ? { kind: "toggle", emphasis: "italic", size: 1 }
+    : char(ch);
 }
 
 /** `$…$` или `$$…$$` внутри одной строки → символы; «$5 и $10» остаётся как есть. */
@@ -179,7 +309,9 @@ function readMath(b: string, i: number, state: InlineState): Token {
   const closedOnLine = close >= 0 && (nl < 0 || close < nl);
   if (closedOnLine) {
     const inner = rest.slice(0, close);
-    return looksLikeMath(inner) ? { kind: "text", text: latexToText(inner), size: open + close + open } : char("$");
+    return looksLikeMath(inner)
+      ? { kind: "text", text: latexToText(inner), size: open + close + open }
+      : char("$");
   }
   const mayClose = !state.final && nl < 0 && rest.length < 80;
   return mayClose ? WAIT : char("$");
@@ -191,7 +323,9 @@ function readCommand(b: string, i: number, state: InlineState): Token {
   if (word === null) return char("\\");
   if (i + word[0].length === b.length && !state.final) return WAIT;
   const symbol = LATEX[word[1]!];
-  return symbol === undefined ? char("\\") : { kind: "text", text: symbol, size: word[0].length };
+  return symbol === undefined
+    ? char("\\")
+    : { kind: "text", text: symbol, size: word[0].length };
 }
 
 function readToken(b: string, i: number, state: InlineState): Token {
@@ -207,10 +341,16 @@ function readToken(b: string, i: number, state: InlineState): Token {
 // ── Вывод потоком ───────────────────────────────────────────────────────────
 
 /** Где мы в ответе: в начале строки, в тексте строки, в блоке кода или в скрытой схеме mermaid. */
-type Mode = { readonly kind: "start" } | { readonly kind: "text" } | { readonly kind: "code" } | { readonly kind: "mermaid"; readonly lines: number };
+type Mode =
+  | { readonly kind: "start" }
+  | { readonly kind: "text" }
+  | { readonly kind: "code" }
+  | { readonly kind: "mermaid"; readonly lines: number };
 
 /** Стиль всей строки: заголовки 1–2 уровня подчёркнуты, остальные просто жирные. */
-type LineStyle = { readonly kind: "body" } | { readonly kind: "heading"; readonly underline: boolean };
+type LineStyle =
+  | { readonly kind: "body" }
+  | { readonly kind: "heading"; readonly underline: boolean };
 
 export class MarkdownStream {
   readonly #write: (text: string) => void;
@@ -246,7 +386,8 @@ export class MarkdownStream {
       this.#process(true);
     }
     this.#flushTable();
-    if (this.#mode.kind === "mermaid") this.#writeMermaidSummary(this.#mode.lines);
+    if (this.#mode.kind === "mermaid")
+      this.#writeMermaidSummary(this.#mode.lines);
     this.#resetInline();
     this.#mode = { kind: "start" };
   }
@@ -279,7 +420,8 @@ export class MarkdownStream {
     const line = this.#buffer.slice(0, nl);
     this.#buffer = this.#buffer.slice(nl + 1);
     if (FENCE_END.test(line)) {
-      if (this.#mode.kind === "mermaid") this.#writeMermaidSummary(this.#mode.lines);
+      if (this.#mode.kind === "mermaid")
+        this.#writeMermaidSummary(this.#mode.lines);
       this.#mode = { kind: "start" };
     } else if (this.#mode.kind === "mermaid") {
       this.#mode = { kind: "mermaid", lines: this.#mode.lines + 1 };
@@ -371,7 +513,12 @@ export class MarkdownStream {
     let lineEnded = false;
     while (i < b.length) {
       const before = i > 0 ? b[i - 1]! : this.#prev;
-      const token = readToken(b, i, { final, italic: this.#italic, code: this.#code, before });
+      const token = readToken(b, i, {
+        final,
+        italic: this.#italic,
+        code: this.#code,
+        before,
+      });
       if (token.kind === "wait") break;
       if (token.kind === "newline") {
         out += this.#closeLine();
@@ -420,7 +567,8 @@ export class MarkdownStream {
   #apply(): string {
     if (this.#code) return switchStyle(this.#paint, "warn");
     const heading = this.#lineStyle.kind === "heading";
-    const underline = this.#lineStyle.kind === "heading" && this.#lineStyle.underline;
+    const underline =
+      this.#lineStyle.kind === "heading" && this.#lineStyle.underline;
     const marks: Marks = {
       ...(this.#bold || heading ? { bold: true } : {}),
       ...(this.#italic ? { italic: true } : {}),
@@ -431,7 +579,12 @@ export class MarkdownStream {
 
   /** Есть ли сейчас выделение, которое надо сбросить в конце строки. */
   #styledNow(): boolean {
-    return this.#bold || this.#italic || this.#code || this.#lineStyle.kind === "heading";
+    return (
+      this.#bold ||
+      this.#italic ||
+      this.#code ||
+      this.#lineStyle.kind === "heading"
+    );
   }
 
   /** Сбросить выделение строки: вернуться к обычному тексту, если что-то было включено. */
@@ -454,7 +607,9 @@ export class MarkdownStream {
   }
 
   #writeMermaidSummary(lines: number): void {
-    this.#write(`${this.#styled("muted", `▣ схема mermaid (${lines} стр.) — картинка под ответом, текст сохранится в конспекте`)}\n`);
+    this.#write(
+      `${this.#styled("muted", `▣ схема mermaid (${lines} стр.) — картинка под ответом, текст сохранится в конспекте`)}\n`,
+    );
   }
 
   #flushTable(): void {
@@ -472,7 +627,9 @@ type Align = "left" | "right" | "center";
 /** Текст ячейки: без разметки Markdown, LaTeX — символами. */
 const cellText = (cell: string): string =>
   cell
-    .replace(/\$\$?([^$]+)\$\$?/g, (whole, inner: string) => (looksLikeMath(inner) ? latexToText(inner) : whole))
+    .replace(/\$\$?([^$]+)\$\$?/g, (whole, inner: string) =>
+      looksLikeMath(inner) ? latexToText(inner) : whole,
+    )
     .replace(/\\([A-Za-z]+)/g, (whole, name: string) => LATEX[name] ?? whole)
     .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1")
@@ -486,9 +643,15 @@ const splitRow = (line: string): string[] => {
   return row.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|"));
 };
 
-const isSeparatorRow = (cells: readonly string[]): boolean => cells.every((c) => /^\s*:?-{2,}:?\s*$/.test(c));
+const isSeparatorRow = (cells: readonly string[]): boolean =>
+  cells.every((c) => /^\s*:?-{2,}:?\s*$/.test(c));
 
-const alignOf = (separator: string): Align => (/^\s*:-+:\s*$/.test(separator) ? "center" : /-:\s*$/.test(separator) ? "right" : "left");
+const alignOf = (separator: string): Align =>
+  /^\s*:-+:\s*$/.test(separator)
+    ? "center"
+    : /-:\s*$/.test(separator)
+      ? "right"
+      : "left";
 
 /** Строки таблицы без разделителя `|---|`; всё выше разделителя — заголовок. */
 interface TableData {
@@ -514,8 +677,14 @@ function parseTable(lines: readonly string[]): TableData {
 }
 
 /** Ширины колонок по содержимому; чтобы влезть в терминал, сужаем самую широкую колонку, пока не влезет. */
-function columnWidths(rows: readonly (readonly string[])[], columns: number, terminalWidth: number): number[] {
-  const widths = Array.from({ length: columns }, (_, k) => Math.max(1, ...rows.map((r) => visibleWidth(r[k]!))));
+function columnWidths(
+  rows: readonly (readonly string[])[],
+  columns: number,
+  terminalWidth: number,
+): number[] {
+  const widths = Array.from({ length: columns }, (_, k) =>
+    Math.max(1, ...rows.map((r) => visibleWidth(r[k]!))),
+  );
   const budget = Math.max(columns * 4, terminalWidth - 1 - (columns * 3 + 1));
   while (widths.reduce((a, b) => a + b, 0) > budget) {
     const widest = widths.indexOf(Math.max(...widths));
@@ -528,25 +697,41 @@ function columnWidths(rows: readonly (readonly string[])[], columns: number, ter
 function alignText(text: string, width: number, align: Align): string {
   const gap = width - visibleWidth(text);
   if (align === "right") return " ".repeat(gap) + text;
-  if (align === "center") return " ".repeat(Math.floor(gap / 2)) + text + " ".repeat(Math.ceil(gap / 2));
+  if (align === "center")
+    return (
+      " ".repeat(Math.floor(gap / 2)) + text + " ".repeat(Math.ceil(gap / 2))
+    );
   return text + " ".repeat(gap);
 }
 
 /** Таблица Markdown → рамка из линий, колонки выровнены, длинные ячейки перенесены. */
-export function renderTable(lines: readonly string[], options: Pick<MarkdownOptions, "color" | "width">): string {
+export function renderTable(
+  lines: readonly string[],
+  options: Pick<MarkdownOptions, "color" | "width">,
+): string {
   const block = tableBlock(lines, options.width);
-  return block.length === 0 ? "" : `${blockToAnsi({ color: options.color }, block)}\n`;
+  return block.length === 0
+    ? ""
+    : `${blockToAnsi({ color: options.color }, block)}\n`;
 }
 
 /** Таблица как Block: рамка приглушённым тоном, заголовок жирным. */
-export function tableBlock(lines: readonly string[], terminalWidth: number): Line[] {
+export function tableBlock(
+  lines: readonly string[],
+  terminalWidth: number,
+): Line[] {
   const table = parseTable(lines);
   if (table.rows.length === 0) return [];
   const columns = Math.max(...table.rows.map((r) => r.length));
-  const rows = table.rows.map((r) => [...r, ...Array<string>(columns - r.length).fill("")]);
+  const rows = table.rows.map((r) => [
+    ...r,
+    ...Array<string>(columns - r.length).fill(""),
+  ]);
   const widths = columnWidths(rows, columns, terminalWidth);
 
-  const border = (left: string, mid: string, right: string): Line => [muted(`${left}${widths.map((w) => "─".repeat(w + 2)).join(mid)}${right}`)];
+  const border = (left: string, mid: string, right: string): Line => [
+    muted(`${left}${widths.map((w) => "─".repeat(w + 2)).join(mid)}${right}`),
+  ];
   const pipe = muted("│");
   const out: Line[] = [border("┌", "┬", "┐")];
   rows.forEach((row, r) => {
@@ -555,10 +740,22 @@ export function tableBlock(lines: readonly string[], terminalWidth: number): Lin
     const height = Math.max(...wrapped.map((w) => w.length));
     for (let line = 0; line < height; line++) {
       const cells = wrapped.map((w, k) => {
-        const text = alignText(w[line] ?? "", widths[k]!, table.aligns[k] ?? "left");
+        const text = alignText(
+          w[line] ?? "",
+          widths[k]!,
+          table.aligns[k] ?? "left",
+        );
         return header ? strong(text) : plain(text);
       });
-      out.push([pipe, plain(" "), ...cells.flatMap((cell, k) => (k === 0 ? [cell] : [plain(" "), pipe, plain(" "), cell])), plain(" "), pipe]);
+      out.push([
+        pipe,
+        plain(" "),
+        ...cells.flatMap((cell, k) =>
+          k === 0 ? [cell] : [plain(" "), pipe, plain(" "), cell],
+        ),
+        plain(" "),
+        pipe,
+      ]);
     }
     if (header && r === table.headerRows - 1) out.push(border("├", "┼", "┤"));
   });

@@ -14,7 +14,9 @@ export interface HomeOption {
 
 /** Вынимает `--home <папка>` или `--home=<папка>` из аргументов. */
 export function splitHomeOption(argv: readonly string[]): HomeOption {
-  const index = argv.findIndex((arg) => arg === "--home" || arg.startsWith("--home="));
+  const index = argv.findIndex(
+    (arg) => arg === "--home" || arg.startsWith("--home="),
+  );
   if (index === -1) return { home: null, rest: [...argv] };
   const arg = argv[index]!;
   const joined = arg.startsWith("--home=");

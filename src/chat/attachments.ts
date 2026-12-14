@@ -27,7 +27,13 @@ export interface ImageAttachment {
 }
 
 /** Откуда текст: файл (`totalChars` — длина до обрезки) или фрагмент №`n` из `/search`. */
-export type DocumentOrigin = { readonly kind: "file"; readonly totalChars: number; readonly isCut: boolean } | { readonly kind: "hit"; readonly n: number };
+export type DocumentOrigin =
+  | {
+      readonly kind: "file";
+      readonly totalChars: number;
+      readonly isCut: boolean;
+    }
+  | { readonly kind: "hit"; readonly n: number };
 
 export interface DocumentAttachment {
   readonly kind: "text";
@@ -45,7 +51,10 @@ type Quote = "'" | '"';
  * Делит строку как оболочка: кавычки и `\ ` склеивают слова.
  * На Windows `\` — разделитель папок, а не экранирование: там слова склеивают только кавычки.
  */
-export function splitWords(line: string, escapes: boolean = detectOs() !== "windows"): string[] {
+export function splitWords(
+  line: string,
+  escapes: boolean = detectOs() !== "windows",
+): string[] {
   const words: string[] = [];
   let current = "";
   let quote: Quote | null = null;
@@ -78,7 +87,8 @@ export function splitWords(line: string, escapes: boolean = detectOs() !== "wind
 
 /** `~/x` → домашняя папка, `file:///x` → `/x` (`file:///C:/x` → `C:\\x` на Windows); остальное как есть. */
 export function expandPath(word: string): string {
-  if (word.startsWith("~/") || word.startsWith("~\\")) return resolve(homedir(), word.slice(2));
+  if (word.startsWith("~/") || word.startsWith("~\\"))
+    return resolve(homedir(), word.slice(2));
   if (word.startsWith("file://")) return pathFromFileUrl(word);
   return word;
 }
@@ -109,9 +119,13 @@ export interface PathPlace {
 }
 
 /** Находит в сообщении пути к существующим файлам. Текст без путей остаётся вопросом. */
-export function findPaths(line: string, place: PathPlace = { os: detectOs(), isFile }): { text: string; paths: string[] } {
+export function findPaths(
+  line: string,
+  place: PathPlace = { os: detectOs(), isFile },
+): { text: string; paths: string[] } {
   if (!PATH_START.test(line)) return { text: line, paths: [] };
-  const isAbsoluteHere = place.os === "windows" ? win32.isAbsolute : posix.isAbsolute;
+  const isAbsoluteHere =
+    place.os === "windows" ? win32.isAbsolute : posix.isAbsolute;
   const paths: string[] = [];
   const rest: string[] = [];
   for (const word of splitWords(line, place.os !== "windows")) {
@@ -126,12 +140,17 @@ export function findPaths(line: string, place: PathPlace = { os: detectOs(), isF
 
 const joinPages = (pages: readonly Page[]): string =>
   pages
-    .map((p) => (p.page === undefined ? p.text : `--- стр. ${p.page} ---\n${p.text}`))
+    .map((p) =>
+      p.page === undefined ? p.text : `--- стр. ${p.page} ---\n${p.text}`,
+    )
     .join("\n\n")
     .trim();
 
 /** Обрезает текст до `limit` знаков и помечает обрезку в самом тексте. */
-const truncate = (full: string, limit: number): { text: string; isCut: boolean } => {
+const truncate = (
+  full: string,
+  limit: number,
+): { text: string; isCut: boolean } => {
   if (full.length <= limit) return { text: full, isCut: false };
   const text = `${full.slice(0, limit)}\n…[обрезано: показано ${limit} из ${full.length} символов]`;
   return { text, isCut: true };
@@ -139,25 +158,40 @@ const truncate = (full: string, limit: number): { text: string; isCut: boolean }
 
 async function loadImage(path: string): Promise<ImageAttachment> {
   const bytes = await readFile(path);
-  return { kind: "image", path, base64: bytes.toString("base64"), bytes: bytes.length };
+  return {
+    kind: "image",
+    path,
+    base64: bytes.toString("base64"),
+    bytes: bytes.length,
+  };
 }
 
 async function loadDocument(path: string): Promise<DocumentAttachment> {
   const pages = await extractPages(path);
   const full = joinPages(pages);
   const { text, isCut } = truncate(full, config.maxAttachChars);
-  return { kind: "text", path, text, origin: { kind: "file", totalChars: full.length, isCut } };
+  return {
+    kind: "text",
+    path,
+    text,
+    origin: { kind: "file", totalChars: full.length, isCut },
+  };
 }
 
 export async function loadAttachment(path: string): Promise<Attachment> {
   if (isImage(path)) return loadImage(path);
   if (isReadable(path)) return loadDocument(path);
-  throw new Error(`не умею читать ${basename(path)}: поддерживаются картинки, PDF и текстовые файлы`);
+  throw new Error(
+    `не умею читать ${basename(path)}: поддерживаются картинки, PDF и текстовые файлы`,
+  );
 }
 
 /** Вставляет текстовые вложения прямо в сообщение человека. */
 export const inlineDocuments = (attachments: readonly Attachment[]): string =>
   attachments
     .filter((a) => a.kind === "text")
-    .map((a) => `\n\n<вложение файл="${isAbsolute(a.path) ? basename(a.path) : a.path}">\n${a.text}\n</вложение>`)
+    .map(
+      (a) =>
+        `\n\n<вложение файл="${isAbsolute(a.path) ? basename(a.path) : a.path}">\n${a.text}\n</вложение>`,
+    )
     .join("");

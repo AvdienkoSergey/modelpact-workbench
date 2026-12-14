@@ -20,10 +20,21 @@ import { describeError } from "../errors.js";
 import { indexFile, indexProjectReadme, pruneMissing } from "../kb/ingest.js";
 import { cite } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
-import { appendToNote, createNote, listNotes, type Remark, titleFromFirstQuestion } from "../notes.js";
+import {
+  appendToNote,
+  createNote,
+  listNotes,
+  type Remark,
+  titleFromFirstQuestion,
+} from "../notes.js";
 import { readOllamaHealth } from "../ollama.js";
 import { shouldSuggestGhostty } from "../platform/ghostty.js";
-import { detectOs, detectTerminal, findProgram, isInsideTmux } from "../platform/system.js";
+import {
+  detectOs,
+  detectTerminal,
+  findProgram,
+  isInsideTmux,
+} from "../platform/system.js";
 import { findGhostty } from "../ghostty.js";
 import { runCommand as runProgram } from "../platform/command.js";
 import { opensByItself } from "../platform/split.js";
@@ -50,13 +61,39 @@ import {
   type Snapshot,
 } from "../ui/index.js";
 import { findPaths, loadAttachment } from "./attachments.js";
-import { checkAnswer, isNumberFinding, judgeRecompute, quantities, type Finding, type NumberFinding, type QuantityRules, type RecomputeVerdict } from "./check.js";
+import {
+  checkAnswer,
+  isNumberFinding,
+  judgeRecompute,
+  quantities,
+  type Finding,
+  type NumberFinding,
+  type QuantityRules,
+  type RecomputeVerdict,
+} from "./check.js";
 import { createCloud } from "../cloud.js";
-import { findReviewReasons, formatCorrection, saveVerdict, verdictRecord } from "./auto-review.js";
+import {
+  findReviewReasons,
+  formatCorrection,
+  saveVerdict,
+  verdictRecord,
+} from "./auto-review.js";
 import { findUnbackedFileClaim } from "./claims.js";
 import { createLeakFilter } from "./leaks.js";
-import { isSerious, reviewAnswer, reviewInCloud, type Checker, type Issue, type Review } from "./review.js";
-import { DEFAULT_REVIEW_WORDS, loadQuality, QUALITY_FILE, withReviewWords } from "../quality/config.js";
+import {
+  isSerious,
+  reviewAnswer,
+  reviewInCloud,
+  type Checker,
+  type Issue,
+  type Review,
+} from "./review.js";
+import {
+  DEFAULT_REVIEW_WORDS,
+  loadQuality,
+  QUALITY_FILE,
+  withReviewWords,
+} from "../quality/config.js";
 import { guessCommand, resultLine } from "./hints.js";
 import { createChatScreen } from "./screen.js";
 import { describeStartupProblems } from "./startup.js";
@@ -66,14 +103,20 @@ import type { Subject } from "../subject.js";
 
 /** Строка человека — команда, а не вопрос: `/имя`, но не `//` и не абсолютный путь к файлу. */
 function isSlashCommand(text: string): boolean {
-  const looksLikePath = /^\/(Users|Volumes|private|tmp|var|home|mnt|media|opt|srv|root)\//.test(text);
+  const looksLikePath =
+    /^\/(Users|Volumes|private|tmp|var|home|mnt|media|opt|srv|root)\//.test(
+      text,
+    );
   return text.startsWith("/") && !text.startsWith("//") && !looksLikePath;
 }
 
 /** Одно замечание проверки моделью в одну строку: «утверждение — проблема → как верно». */
 function formatIssue(issue: Issue): string {
-  const repeatsClaim = issue.problem.startsWith(issue.claim) || issue.claim.trim() === "";
-  const what = repeatsClaim ? issue.problem : `${issue.claim} — ${issue.problem}`;
+  const repeatsClaim =
+    issue.problem.startsWith(issue.claim) || issue.claim.trim() === "";
+  const what = repeatsClaim
+    ? issue.problem
+    : `${issue.claim} — ${issue.problem}`;
   const fix = issue.correct.trim() === "" ? "" : ` → ${issue.correct}`;
   return `${issue.severity === "danger" ? "⚠" : "•"} ${what}${fix}`;
 }
@@ -81,50 +124,93 @@ function formatIssue(issue: Issue): string {
 /** Кто проверял, для строки итога: «☁ sonnet · $0.030» или имя локальной модели. */
 function describeChecker(checker: Checker): string {
   if (checker.kind !== "cloud") return checker.model;
-  return checker.costUsd > 0 ? `☁ ${checker.side} · $${checker.costUsd.toFixed(3)}` : `☁ ${checker.side}`;
+  return checker.costUsd > 0
+    ? `☁ ${checker.side} · $${checker.costUsd.toFixed(3)}`
+    : `☁ ${checker.side}`;
 }
 
 /** Ход для проверки после пересчёта: вопрос и фрагменты — из первого хода, калькуляторы — из обоих. */
-function mergeRecomputedTurn(first: AnsweredTurn, second: AnsweredTurn): AnsweredTurn {
+function mergeRecomputedTurn(
+  first: AnsweredTurn,
+  second: AnsweredTurn,
+): AnsweredTurn {
   const tools = [...first.tools, ...second.tools];
-  return { ...second, question: first.question, tools, fragments: first.fragments, attachments: first.attachments, context: first.context };
+  return {
+    ...second,
+    question: first.question,
+    tools,
+    fragments: first.fragments,
+    attachments: first.attachments,
+    context: first.context,
+  };
 }
 
 /** Вернул ли калькулятор этого хода число. */
-const hasCalculation = (turn: AnsweredTurn, rules: QuantityRules): boolean => turn.tools.some((t) => quantities(t.result, rules).length > 0);
+const hasCalculation = (turn: AnsweredTurn, rules: QuantityRules): boolean =>
+  turn.tools.some((t) => quantities(t.result, rules).length > 0);
 
 /** Почему пересчитанный ответ не оставлен — для экрана. */
-function describeRejection(verdict: Exclude<RecomputeVerdict, { readonly kind: "keep" }>): string {
+function describeRejection(
+  verdict: Exclude<RecomputeVerdict, { readonly kind: "keep" }>,
+): string {
   if (verdict.kind === "no-calculator") return "модель не вызвала калькулятор";
   return `чисел без источника было ${verdict.before}, стало ${verdict.after}`;
 }
 
-const findingText = (f: Finding): string => `${f.level === "danger" ? "⚠" : "!"} ${f.text}`;
+const findingText = (f: Finding): string =>
+  `${f.level === "danger" ? "⚠" : "!"} ${f.text}`;
 
 async function readProjectReadme(project: string | null): Promise<string> {
   if (project === null) return "";
-  return readFile(resolve(config.paths.projects, project, "README.md"), "utf8").catch(() => "");
+  return readFile(
+    resolve(config.paths.projects, project, "README.md"),
+    "utf8",
+  ).catch(() => "");
 }
 
 /** Каждая автопроверка: вопрос, ответ, причины, вердикт — база, по которой подстраивать quality.ts. */
 const VERDICTS_FILE = resolve(config.paths.data, "reviews.jsonl");
 
-const isQuitCommand = (text: string): boolean => text === "/quit" || text === "/exit" || text === "/q";
+const isQuitCommand = (text: string): boolean =>
+  text === "/quit" || text === "/exit" || text === "/q";
 
 /** Поток ответа модели: размеченный Markdown или как есть при WB_MARKDOWN=off. */
-interface AnswerStream { readonly push: (delta: string) => void; readonly end: () => void }
+interface AnswerStream {
+  readonly push: (delta: string) => void;
+  readonly end: () => void;
+}
 
-export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliRenderer, diagramsDir: string, subject: Subject, firstQuestion?: string): Promise<void> {
+export async function chat(
+  store: KnowledgeStore,
+  renderer: diagrams.MermaidCliRenderer,
+  diagramsDir: string,
+  subject: Subject,
+  firstQuestion?: string,
+): Promise<void> {
   const tty = isTerminal(process.stdin);
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty });
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: tty,
+  });
   const screen = createChatScreen(rl, tty);
   const { ask, line, write } = screen;
   const imageSupport = diagrams.detectImageSupport();
   const os = detectOs();
 
   /** Картинка инструмента или команды предмета (график симуляции): в терминале или путём к файлу. */
-  const showImage = async (png: string, caption: readonly string[]): Promise<void> => {
-    if (imageSupport.kind === "supported") write(await diagrams.readImageForTerminal(png as diagrams.PngPath, columnsOf(process.stdout, 80), "full"));
+  const showImage = async (
+    png: string,
+    caption: readonly string[],
+  ): Promise<void> => {
+    if (imageSupport.kind === "supported")
+      write(
+        await diagrams.readImageForTerminal(
+          png as diagrams.PngPath,
+          columnsOf(process.stdout, 80),
+          "full",
+        ),
+      );
     else line(muted(`▣ картинка: ${png}`));
     for (const text of caption) line(text);
   };
@@ -140,18 +226,30 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
   });
 
   // Без поля words в quality.ts проверку запускают слова ядра и слова предмета.
-  const qualityDefaults = withReviewWords([...(subject.reviewWords ?? []), ...DEFAULT_REVIEW_WORDS]);
-  const bench = new Workbench(store, {
-    confirm: async (question) => {
-      line(warn(`? ${question} [y/N]`));
-      const answer = await ask(muted("  › "));
-      return answer !== null && /^(y|yes|д|да)$/i.test(answer.trim());
+  const qualityDefaults = withReviewWords([
+    ...(subject.reviewWords ?? []),
+    ...DEFAULT_REVIEW_WORDS,
+  ]);
+  const bench = new Workbench(
+    store,
+    {
+      confirm: async (question) => {
+        line(warn(`? ${question} [y/N]`));
+        const answer = await ask(muted("  › "));
+        return answer !== null && /^(y|yes|д|да)$/i.test(answer.trim());
+      },
+      onCall: (name, args) => line(muted(`  ⚙ ${name}(${preview(args)})`)),
+      onResult: (name, ok, text) =>
+        line(
+          muted("  "),
+          ok ? good("✓") : bad("✗"),
+          muted(` ${preview(resultLine(text), 90)}`),
+        ),
+      warn: (text) => line(warn(`! ${text}`)),
+      showImage,
     },
-    onCall: (name, args) => line(muted(`  ⚙ ${name}(${preview(args)})`)),
-    onResult: (name, ok, text) => line(muted("  "), ok ? good("✓") : bad("✗"), muted(` ${preview(resultLine(text), 90)}`)),
-    warn: (text) => line(warn(`! ${text}`)),
-    showImage,
-  }, subject);
+    subject,
+  );
 
   let busy: AbortController | null = null;
   /** Облачные модели для проверки; null при WB_CLOUD=off — тогда ничего не уходит с этого компьютера. */
@@ -187,18 +285,45 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
 
   // Удалённые и переименованные руками конспекты уходят из индекса, иначе /search notes находит ходы из пустоты.
   const pruned = pruneMissing(store, existsSync);
-  out(strong(subject.title), " ", muted(`· ${config.models.main} · в библиотеке файлов: ${store.stats().docs} · /help — команды`));
-  if (pruned.length > 0) line(muted(`из индекса убраны удалённые файлы: ${pruned.join(", ")}`));
-  if (config.ghosttyHint && tty && firstQuestion === undefined && shouldSuggestGhostty(detectTerminal(), isInsideTmux(), findGhostty()))
-    line(muted("Ghostty установлен: /ghostty откроет мастерскую в нём — с картинками и боковой панелью (WB_GHOSTTY_HINT=off — не напоминать)"));
+  out(
+    strong(subject.title),
+    " ",
+    muted(
+      `· ${config.models.main} · в библиотеке файлов: ${store.stats().docs} · /help — команды`,
+    ),
+  );
+  if (pruned.length > 0)
+    line(muted(`из индекса убраны удалённые файлы: ${pruned.join(", ")}`));
+  if (
+    config.ghosttyHint &&
+    tty &&
+    firstQuestion === undefined &&
+    shouldSuggestGhostty(detectTerminal(), isInsideTmux(), findGhostty())
+  )
+    line(
+      muted(
+        "Ghostty установлен: /ghostty откроет мастерскую в нём — с картинками и боковой панелью (WB_GHOSTTY_HINT=off — не напоминать)",
+      ),
+    );
   const health = await readOllamaHealth();
   const remembered = await loadCurrentProject();
-  const problem = remembered === null ? await bench.start() : await bench.setProject(remembered);
-  const startupProblems = describeStartupProblems({ os, host: config.host, health, ollamaInstalled: findProgram("ollama", os) !== null, sessionProblem: problem });
+  const problem =
+    remembered === null
+      ? await bench.start()
+      : await bench.setProject(remembered);
+  const startupProblems = describeStartupProblems({
+    os,
+    host: config.host,
+    health,
+    ollamaInstalled: findProgram("ollama", os) !== null,
+    sessionProblem: problem,
+  });
   if (startupProblems.length > 0) screen.show(startupProblems);
 
   /** Всё, что мы знаем о чате сейчас, одним снимком: из него рисуются и строка состояния, и боковая панель. */
-  const snapshot = async (session: Session = { kind: "open", answering: screen.isAnswering() }): Promise<Snapshot> => {
+  const snapshot = async (
+    session: Session = { kind: "open", answering: screen.isAnswering() },
+  ): Promise<Snapshot> => {
     const notes = await listNotes(bench.project);
     const readme = await readProjectReadme(bench.project);
     const { all, active } = bench.skills();
@@ -221,7 +346,9 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
   };
   /** Снимок для боковой панели (wb side). Ошибка записи не останавливает чат: панель покажет прошлый. */
   const publish = async (session?: Session): Promise<void> => {
-    await snapshot(session).then(writeSnapshot).catch(() => undefined);
+    await snapshot(session)
+      .then(writeSnapshot)
+      .catch(() => undefined);
   };
 
   const saveUnsaved = async (): Promise<void> => {
@@ -229,14 +356,28 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const { messages, times } = bench.unsaved();
     const path = bench.note.path;
     const problems: diagrams.NoteProblem[] = [];
-    const added = await appendToNote(path, messages, times, async (text, n, role) => {
-      if (role !== "assistant") return text;
-      const done = await diagrams.addImageLinks(text, { kind: "turn", n }, path, renderer.render);
-      problems.push(...done.problems);
-      return done.text;
-    });
+    const added = await appendToNote(
+      path,
+      messages,
+      times,
+      async (text, n, role) => {
+        if (role !== "assistant") return text;
+        const done = await diagrams.addImageLinks(
+          text,
+          { kind: "turn", n },
+          path,
+          renderer.render,
+        );
+        problems.push(...done.problems);
+        return done.text;
+      },
+    );
     bench.markSaved();
-    for (const problem of problems) line(warn(`! ${diagrams.describeNoteProblem(problem)}`), muted(" — текст схемы в конспекте сохранён"));
+    for (const problem of problems)
+      line(
+        warn(`! ${diagrams.describeNoteProblem(problem)}`),
+        muted(" — текст схемы в конспекте сохранён"),
+      );
     await indexFile(store, path).catch(() => "skipped");
     await indexProjectReadme(store, bench.project);
     const where = path.slice(HOME.length + 1);
@@ -244,10 +385,14 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
       line(muted(`нового для сохранения нет (${where})`));
       return;
     }
-    const turns = added.from === added.to ? String(added.from) : `${added.from}–${added.to}`;
+    const turns =
+      added.from === added.to
+        ? String(added.from)
+        : `${added.from}–${added.to}`;
     line(good(`✓ ${where}: дописаны ходы ${turns}`));
   };
-  const hasUnsaved = (): boolean => bench.note !== null && bench.unsaved().messages.length > 0;
+  const hasUnsaved = (): boolean =>
+    bench.note !== null && bench.unsaved().messages.length > 0;
   const saveIfUnsaved = async (): Promise<void> => {
     if (hasUnsaved()) await saveUnsaved();
   };
@@ -259,12 +404,17 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const turns = bench.unsavedTurns();
     if (turns === 0) return;
     if (bench.note !== null) return saveUnsaved();
-    const reply = await ask(warn(`разговор не сохранён (${plural(turns, ["ход", "хода", "ходов"])}) — сохранить в конспект? [Y/n] `));
+    const reply = await ask(
+      warn(
+        `разговор не сохранён (${plural(turns, ["ход", "хода", "ходов"])}) — сохранить в конспект? [Y/n] `,
+      ),
+    );
     if (/^(n|no|н|нет)$/i.test((reply ?? "").trim())) {
       line(muted("не сохранено"));
       return;
     }
-    const title = titleFromFirstQuestion(bench.unsaved().messages) || "Разговор";
+    const title =
+      titleFromFirstQuestion(bench.unsaved().messages) || "Разговор";
     bench.linkNote(await createNote(bench.project, title));
     await saveUnsaved();
   };
@@ -274,7 +424,11 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     if (process.env.WB_MARKDOWN === "off") {
       return createLeakFilter(write);
     }
-    const markdown = new MarkdownStream(write, { color: paint.color, width: columnsOf(process.stdout, 80), hideMermaid });
+    const markdown = new MarkdownStream(write, {
+      color: paint.color,
+      width: columnsOf(process.stdout, 80),
+      hideMermaid,
+    });
     const filter = createLeakFilter((text) => markdown.push(text));
     return {
       push: filter.push,
@@ -302,7 +456,8 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     }
   };
 
-  const unsourcedOf = (facts: AnsweredTurn): readonly NumberFinding[] => checkAnswer(facts, subject.quantities).filter(isNumberFinding);
+  const unsourcedOf = (facts: AnsweredTurn): readonly NumberFinding[] =>
+    checkAnswer(facts, subject.quantities).filter(isNumberFinding);
 
   /**
    * Вся математика — через калькулятор: если в ответе есть числа без источника (посчитаны в уме или
@@ -311,12 +466,19 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
    * откатывается и проверяется исходный ответ. Исправление не показывается потоком: худший ответ
    * на экран не попадает. Второй попытки нет, чтобы чат не тормозил.
    */
-  const recompute = async (facts: AnsweredTurn, signal: AbortSignal): Promise<AnsweredTurn | null> => {
+  const recompute = async (
+    facts: AnsweredTurn,
+    signal: AbortSignal,
+  ): Promise<AnsweredTurn | null> => {
     if (!config.checkRetry) return null;
     const unsourced = unsourcedOf(facts);
     if (unsourced.length === 0) return null;
     const numbers = unsourced.map((f) => f.raw).join(", ");
-    line(muted(`↻ числа без источника: ${numbers} — прошу модель посчитать калькулятором и исправить ответ…`));
+    line(
+      muted(
+        `↻ числа без источника: ${numbers} — прошу модель посчитать калькулятором и исправить ответ…`,
+      ),
+    );
     const result = await bench.ask(
       `[автопроверка] В твоём ответе числа без источника: ${numbers}. Каждое из них посчитай калькулятором (инструментом), ` +
         "а если это цитата из книги — сверь с фрагментом. Дай исправленный ответ целиком, без извинений.",
@@ -327,9 +489,17 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const second = result.ok ? bench.lastFacts() : null;
     if (second === null || second === facts) return null;
     const merged = mergeRecomputedTurn(facts, second);
-    const verdict = judgeRecompute(unsourced.length, unsourcedOf(merged).length, hasCalculation(second, subject.quantities));
+    const verdict = judgeRecompute(
+      unsourced.length,
+      unsourcedOf(merged).length,
+      hasCalculation(second, subject.quantities),
+    );
     if (verdict.kind !== "keep") {
-      line(warn(`↻ исправление не принято: ${describeRejection(verdict)} — проверяю исходный ответ`));
+      line(
+        warn(
+          `↻ исправление не принято: ${describeRejection(verdict)} — проверяю исходный ответ`,
+        ),
+      );
       const problem = await bench.undoLastTurn(facts);
       if (problem !== null) line(bad(`✗ ${problem}`));
       return null;
@@ -342,28 +512,58 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
   };
 
   /** Слой 2: проверка моделью. Серьёзные замечания идут в конспект, мелкие — только на экран. */
-  const reviewByModel = async (facts: AnsweredTurn, findings: readonly Finding[], signal: AbortSignal): Promise<void> => {
-    line(muted(cloud === null ? "🔎 проверяю ответ моделью…" : `🔎 проверяю ответ: ☁ ${config.cloud.chain}…`));
-    const review = await reviewAnswer(facts, findings, subject.reviewer, cloud, signal);
+  const reviewByModel = async (
+    facts: AnsweredTurn,
+    findings: readonly Finding[],
+    signal: AbortSignal,
+  ): Promise<void> => {
+    line(
+      muted(
+        cloud === null
+          ? "🔎 проверяю ответ моделью…"
+          : `🔎 проверяю ответ: ☁ ${config.cloud.chain}…`,
+      ),
+    );
+    const review = await reviewAnswer(
+      facts,
+      findings,
+      subject.reviewer,
+      cloud,
+      signal,
+    );
     lastVerdict = { facts, review };
     const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
-    if (quality.autoReview.kind === "on" && quality.autoReview.saveVerdicts) await keepVerdict(facts, ["/review"], review);
-    if (review.checker.kind === "fallback") line(warn(`☁ облако не проверило: ${review.checker.reason} — проверяет локальная модель`));
+    if (quality.autoReview.kind === "on" && quality.autoReview.saveVerdicts)
+      await keepVerdict(facts, ["/review"], review);
+    if (review.checker.kind === "fallback")
+      line(
+        warn(
+          `☁ облако не проверило: ${review.checker.reason} — проверяет локальная модель`,
+        ),
+      );
     const time = `${review.seconds.toFixed(0)} с · ${describeChecker(review.checker)}`;
     bench.remark(facts.index, facts.answer, remarksOf(review));
     if (review.issues.length === 0) {
       line(good(`✓ проверено моделью (${time})`));
       return;
     }
-    const head = review.issues.some(isSerious) ? bad(`🔎 проверка моделью: есть ошибки (${time})`) : warn(`🔎 проверка моделью: неточности (${time})`);
+    const head = review.issues.some(isSerious)
+      ? bad(`🔎 проверка моделью: есть ошибки (${time})`)
+      : warn(`🔎 проверка моделью: неточности (${time})`);
     line(head, ...review.issues.map((issue) => `\n  ${formatIssue(issue)}`));
   };
 
   /** Слой 1: числа проверяет код, без модели. Замечания идут на экран и в конспект. */
   const reviewByCode = (facts: AnsweredTurn): readonly Finding[] => {
     const findings = checkAnswer(facts, subject.quantities);
-    for (const f of findings) line(f.level === "danger" ? bad(findingText(f)) : warn(findingText(f)));
-    if (findings.length > 0) bench.remark(facts.index, facts.answer, findings.map((f) => ({ kind: "fix", text: findingText(f) })));
+    for (const f of findings)
+      line(f.level === "danger" ? bad(findingText(f)) : warn(findingText(f)));
+    if (findings.length > 0)
+      bench.remark(
+        facts.index,
+        facts.answer,
+        findings.map((f) => ({ kind: "fix", text: findingText(f) })),
+      );
     return findings;
   };
 
@@ -377,8 +577,15 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     }
     if (lastVerdict?.facts === facts && arg.trim() !== "again") {
       const { review: done } = lastVerdict;
-      const what = done.issues.length === 0 ? "ошибок нет" : `замечаний: ${done.issues.length}, они выше и в конспекте`;
-      line(muted(`этот ответ уже проверен (${describeChecker(done.checker)}): ${what} — /review again проверит заново`));
+      const what =
+        done.issues.length === 0
+          ? "ошибок нет"
+          : `замечаний: ${done.issues.length}, они выше и в конспекте`;
+      line(
+        muted(
+          `этот ответ уже проверен (${describeChecker(done.checker)}): ${what} — /review again проверит заново`,
+        ),
+      );
       return;
     }
     busy = new AbortController();
@@ -390,7 +597,8 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
         await reviewByModel(final, findings, busy.signal);
       }
     } catch (error) {
-      if (!busy.signal.aborted) line(bad(`✗ проверка не удалась: ${describeError(error)}`));
+      if (!busy.signal.aborted)
+        line(bad(`✗ проверка не удалась: ${describeError(error)}`));
     } finally {
       busy = null;
     }
@@ -423,30 +631,51 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const retry = result.ok ? bench.lastFacts() : null;
     if (retry === null || retry === facts) return;
     const again = findUnbackedFileClaim(retry.answer, retry.tools);
-    if (again !== null) line(warn(`! и снова без инструмента: «${again}» — файл не изменён`));
+    if (again !== null)
+      line(warn(`! и снова без инструмента: «${again}» — файл не изменён`));
   };
 
   /**
    * Автопроверка в фоне (правила: chat/auto-review.ts, quality.ts).
    * Только облако: локальная проверка заняла бы модель, нужную для следующего вопроса.
    */
-  let autoCheck: { readonly done: Promise<void>; readonly stop: AbortController; readonly isSettled: () => boolean } | null = null;
+  let autoCheck: {
+    readonly done: Promise<void>;
+    readonly stop: AbortController;
+    readonly isSettled: () => boolean;
+  } | null = null;
   /** Последний вердикт и к какому ответу он: /review по тому же ответу показывает его, а не платит снова. */
-  let lastVerdict: { readonly facts: AnsweredTurn; readonly review: Review } | null = null;
+  let lastVerdict: {
+    readonly facts: AnsweredTurn;
+    readonly review: Review;
+  } | null = null;
   const stopAutoCheck = (): void => autoCheck?.stop.abort();
   /** Об отказе облака говорим один раз за сессию, а не после каждого ответа. */
   let cloudFailureTold = false;
 
   /** Строка в data/reviews.jsonl; ошибка записи не мешает разговору. */
-  const keepVerdict = async (facts: AnsweredTurn, reasons: readonly string[], review: Review): Promise<void> => {
-    const record = verdictRecord(facts, reasons, review, new Date().toISOString());
+  const keepVerdict = async (
+    facts: AnsweredTurn,
+    reasons: readonly string[],
+    review: Review,
+  ): Promise<void> => {
+    const record = verdictRecord(
+      facts,
+      reasons,
+      review,
+      new Date().toISOString(),
+    );
     await saveVerdict(VERDICTS_FILE, record).catch(() => undefined);
   };
 
   /** Вердикт для конспекта: ошибки — поправка, неточности — уточнения, без замечаний — кто проверил. */
   const remarksOf = (review: Review): Remark[] => {
-    if (review.issues.length === 0) return [{ kind: "checked", by: describeChecker(review.checker) }];
-    return review.issues.map((issue) => ({ kind: isSerious(issue) ? "fix" : "note", text: formatIssue(issue) }));
+    if (review.issues.length === 0)
+      return [{ kind: "checked", by: describeChecker(review.checker) }];
+    return review.issues.map((issue) => ({
+      kind: isSerious(issue) ? "fix" : "note",
+      text: formatIssue(issue),
+    }));
   };
 
   /** Вердикт — на экран, в конспект и к следующему вопросу. */
@@ -455,21 +684,46 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const serious = review.issues.filter(isSerious);
     const minor = review.issues.filter((issue) => !isSerious(issue));
     bench.remark(facts.index, facts.answer, remarksOf(review));
-    if (review.issues.length === 0) screen.aside(muted(`☁ ответ проверен (${time}): ошибок нет`));
-    if (serious.length > 0) screen.aside(bad(`☁ Поправка к ответу (${time}):`), ...serious.map((issue) => `\n  ${formatIssue(issue)}`));
+    if (review.issues.length === 0)
+      screen.aside(muted(`☁ ответ проверен (${time}): ошибок нет`));
+    if (serious.length > 0)
+      screen.aside(
+        bad(`☁ Поправка к ответу (${time}):`),
+        ...serious.map((issue) => `\n  ${formatIssue(issue)}`),
+      );
     // Неточности не опасны, но ученику важны: «сила Лоренца» вместо закона Ленца — уже ошибка в понимании.
-    if (minor.length > 0) screen.aside(warn(`ℹ Уточнение к ответу${serious.length > 0 ? "" : ` (${time})`}:`), ...minor.map((issue) => `\n  ${formatIssue(issue)}`));
+    if (minor.length > 0)
+      screen.aside(
+        warn(`ℹ Уточнение к ответу${serious.length > 0 ? "" : ` (${time})`}:`),
+        ...minor.map((issue) => `\n  ${formatIssue(issue)}`),
+      );
     const correction = formatCorrection(review.issues);
     if (correction !== null) bench.carryCorrection(correction);
   };
 
-  const runAutoCheck = async (facts: AnsweredTurn, reasons: readonly string[], signal: AbortSignal, saveVerdicts: boolean): Promise<void> => {
+  const runAutoCheck = async (
+    facts: AnsweredTurn,
+    reasons: readonly string[],
+    signal: AbortSignal,
+    saveVerdicts: boolean,
+  ): Promise<void> => {
     if (cloud === null) return;
     const findings = checkAnswer(facts, subject.quantities);
-    const checked = await reviewInCloud(facts, findings, subject.reviewer, cloud, signal);
+    const checked = await reviewInCloud(
+      facts,
+      findings,
+      subject.reviewer,
+      cloud,
+      signal,
+    );
     if (signal.aborted) return;
     if (checked.kind === "unavailable") {
-      if (!cloudFailureTold) screen.aside(muted(`☁ автопроверка не прошла: ${checked.reason} — /review проверит локальной моделью`));
+      if (!cloudFailureTold)
+        screen.aside(
+          muted(
+            `☁ автопроверка не прошла: ${checked.reason} — /review проверит локальной моделью`,
+          ),
+        );
       cloudFailureTold = true;
       return;
     }
@@ -483,10 +737,19 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     if (cloud === null || !config.answerReview.enabled) return;
     const facts = bench.lastFacts();
     if (facts === null) return;
-    const { quality, problem } = await loadQuality(QUALITY_FILE, qualityDefaults);
-    if (problem !== null) line(warn(`! ${problem} — беру настройки по умолчанию`));
+    const { quality, problem } = await loadQuality(
+      QUALITY_FILE,
+      qualityDefaults,
+    );
+    if (problem !== null)
+      line(warn(`! ${problem} — беру настройки по умолчанию`));
     if (quality.autoReview.kind === "off") return;
-    const reasons = findReviewReasons(facts, checkAnswer(facts, subject.quantities), quality.autoReview, subject.quantities);
+    const reasons = findReviewReasons(
+      facts,
+      checkAnswer(facts, subject.quantities),
+      quality.autoReview,
+      subject.quantities,
+    );
     if (reasons.length === 0) return;
     line(muted(`☁ проверяю ответ в фоне (${reasons.join(", ")})…`));
     const stop = new AbortController();
@@ -494,7 +757,8 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     let settled = false;
     const done = runAutoCheck(facts, reasons, stop.signal, saveVerdicts)
       .catch((error: unknown) => {
-        if (!stop.signal.aborted) screen.aside(warn(`! автопроверка: ${describeError(error)}`));
+        if (!stop.signal.aborted)
+          screen.aside(warn(`! автопроверка: ${describeError(error)}`));
       })
       .finally(() => (settled = true));
     autoCheck = { done, stop, isSettled: () => settled };
@@ -506,7 +770,8 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     if (autoCheck === null) return;
     const pending = autoCheck;
     autoCheck = null;
-    if (!pending.isSettled()) line(muted("☁ дожидаюсь проверки прошлого ответа…"));
+    if (!pending.isSettled())
+      line(muted("☁ дожидаюсь проверки прошлого ответа…"));
     await pending.done;
   };
 
@@ -520,9 +785,12 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     // Схему рисуем и чиним только после «Нужна схема»; непрошеный блок mermaid остаётся текстом.
     const diagramAsked = diagrams.isDiagramRequested(text);
     const thinking = thinkingReason(text, bench.thinkMode);
-    if (thinking !== null) line(muted(`🧠 думаю (${thinking}) — ответ будет дольше`));
+    if (thinking !== null)
+      line(muted(`🧠 думаю (${thinking}) — ответ будет дольше`));
     // История и конспект хранят Markdown; размечается только вывод на экран.
-    const answer = startAnswer(diagramAsked && diagramDeps.imageSupport.kind === "supported");
+    const answer = startAnswer(
+      diagramAsked && diagramDeps.imageSupport.kind === "supported",
+    );
     try {
       const result = await bench.ask(
         text,
@@ -537,16 +805,30 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
       // `answered` is set inside the delta callback, which TypeScript does not follow.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (answered) line("");
-      if (result.ok && result.truncated) line(warn(`! ответ обрезан по длине — упёрся в потолок ${config.maxTokens} токенов (WB_MAX_TOKENS; 0 — без потолка). Попросите «продолжи», если нужно дальше.`));
+      if (result.ok && result.truncated)
+        line(
+          warn(
+            `! ответ обрезан по длине — упёрся в потолок ${config.maxTokens} токенов (WB_MAX_TOKENS; 0 — без потолка). Попросите «продолжи», если нужно дальше.`,
+          ),
+        );
       if (result.ok && diagramAsked) {
         try {
-          diagramSession = await diagrams.drawDiagramsInLastAnswer(diagramSession, diagramDeps);
+          diagramSession = await diagrams.drawDiagramsInLastAnswer(
+            diagramSession,
+            diagramDeps,
+          );
         } catch (error) {
           line(warn(`! схема: ${describeError(error)}`));
         }
       }
-      if (result.sources.length > 0) line(muted(`📚 ${result.sources.map((s, i) => `[${i + 1}] ${cite(s)}`).join("  ")}`));
-      if (result.ok && !busy.signal.aborted) await recheckFileClaim(busy.signal);
+      if (result.sources.length > 0)
+        line(
+          muted(
+            `📚 ${result.sources.map((s, i) => `[${i + 1}] ${cite(s)}`).join("  ")}`,
+          ),
+        );
+      if (result.ok && !busy.signal.aborted)
+        await recheckFileClaim(busy.signal);
       if (result.ok && !busy.signal.aborted) await startAutoCheck();
     } finally {
       busy = null;
@@ -569,7 +851,9 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     saveIfUnsaved,
     keepUnsaved,
     describeCloud: () =>
-      cloud === null ? "облако: выключено (WB_CLOUD=off)" : `облако (${config.cloud.chain}): потрачено $${cloud.spent().toFixed(2)} из $${config.cloud.budgetUsd.toFixed(2)} за сессию`,
+      cloud === null
+        ? "облако: выключено (WB_CLOUD=off)"
+        : `облако (${config.cloud.chain}): потрачено $${cloud.spent().toFixed(2)} из $${config.cloud.budgetUsd.toFixed(2)} за сессию`,
     review,
     ask: turn,
     subjectCommands: subjectCommands ?? {},
@@ -583,7 +867,14 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const command = commands[name];
     if (command === undefined) {
       const guess = guessCommand(name, Object.keys(commands));
-      line(bad(`нет команды /${name}`), muted(guess === null ? " — /help" : ` — может, /${guess}? Все команды: /help`));
+      line(
+        bad(`нет команды /${name}`),
+        muted(
+          guess === null
+            ? " — /help"
+            : ` — может, /${guess}? Все команды: /help`,
+        ),
+      );
       return;
     }
     try {
@@ -604,11 +895,21 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
 
   // Боковая панель открывается сама там, где терминал умеет открыть сплит командой и панель
   // ещё не открыта (при WB_SIDE=off — только по /side).
-  const opensPanel = config.side && tty && firstQuestion === undefined && opensByItself(detectSplitMethod()) && !panelRunning();
+  const opensPanel =
+    config.side &&
+    tty &&
+    firstQuestion === undefined &&
+    opensByItself(detectSplitMethod()) &&
+    !panelRunning();
   if (opensPanel) {
     await publish();
     const outcome = await openSplit();
-    if (outcome.kind === "failed") line(muted(`боковая панель не открылась: ${outcome.reason} — /side попробует ещё раз`));
+    if (outcome.kind === "failed")
+      line(
+        muted(
+          `боковая панель не открылась: ${outcome.reason} — /side попробует ещё раз`,
+        ),
+      );
   }
 
   if (firstQuestion !== undefined) await turn(firstQuestion);
@@ -640,7 +941,11 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     const found = findPaths(trimmed);
     if (found.paths.length > 0) await attach(found.paths);
     if (found.text.trim() === "" && found.paths.length > 0) {
-      line(muted("файл приложен — напишите вопрос (или Enter, чтобы просто показать его модели)"));
+      line(
+        muted(
+          "файл приложен — напишите вопрос (или Enter, чтобы просто показать его модели)",
+        ),
+      );
       const follow = await ask(accent("› "));
       if (follow === null) break;
       await turn(follow);

@@ -26,22 +26,35 @@ before(async () => {
 after(() => fake.close());
 
 test("takes the biggest window that fits fully on the GPU", async () => {
-  const result = await tune(() => {}, { totalMemory: 32e9, memory: async () => null, unloadPauseMs: 0 });
+  const result = await tune(() => {}, {
+    totalMemory: 32e9,
+    memory: async () => null,
+    unloadPauseMs: 0,
+  });
   assert.equal(result.maxWindow, 131072);
   assert.equal(result.chosen, 65536);
   assert.equal(result.measurements.at(-1)!.window, 98304);
   assert.equal(result.measurements.at(-1)!.onGpu, false);
-  const saved = JSON.parse(await readFile(join(home, "data", "settings.json"), "utf8")) as { contextWindow?: number };
+  const saved = JSON.parse(
+    await readFile(join(home, "data", "settings.json"), "utf8"),
+  ) as { contextWindow?: number };
   assert.equal(saved.contextWindow, 65536);
 });
 
 test("leaves memory for the system: with 16 GB the window is smaller", async () => {
-  const result = await tune(() => {}, { totalMemory: 16e9, memory: async () => null, unloadPauseMs: 0 });
+  const result = await tune(() => {}, {
+    totalMemory: 16e9,
+    memory: async () => null,
+    unloadPauseMs: 0,
+  });
   assert.equal(result.chosen, 16384);
 });
 
 /** Машина, у которой память растёт на `grows[i]` ГБ при i-й загрузке, своп — на `swaps[i]` ГБ. */
-function machine(grows: readonly number[], swaps: readonly number[] = []): () => Promise<{ usedBytes: number; swapBytes: number }> {
+function machine(
+  grows: readonly number[],
+  swaps: readonly number[] = [],
+): () => Promise<{ usedBytes: number; swapBytes: number }> {
   let call = 0;
   return async () => {
     const load = Math.floor(call / 2);
@@ -55,14 +68,22 @@ function machine(grows: readonly number[], swaps: readonly number[] = []): () =>
 
 test("the machine's growth counts, not /api/ps: Ollama under-reports the window's memory", async () => {
   // /api/ps говорит 8.7–9.3 ГБ; машина на деле растёт на 9, 10, 12, 18 ГБ.
-  const result = await tune(() => {}, { totalMemory: 24e9, memory: machine([9, 10, 12, 18]), unloadPauseMs: 0 });
+  const result = await tune(() => {}, {
+    totalMemory: 24e9,
+    memory: machine([9, 10, 12, 18]),
+    unloadPauseMs: 0,
+  });
   assert.equal(result.chosen, 32768);
   assert.equal(result.measurements.at(-1)!.source, "system");
   assert.equal(result.measurements.at(-1)!.withinBudget, false);
 });
 
 test("a window that pushes memory into swap does not fit, even within the budget", async () => {
-  const result = await tune(() => {}, { totalMemory: 64e9, memory: machine([9, 9, 9, 9], [0, 0, 0, 3]), unloadPauseMs: 0 });
+  const result = await tune(() => {}, {
+    totalMemory: 64e9,
+    memory: machine([9, 9, 9, 9], [0, 0, 0, 3]),
+    unloadPauseMs: 0,
+  });
   assert.equal(result.chosen, 32768);
   assert.ok(result.measurements.at(-1)!.swapGrowth > 2e9);
 });

@@ -46,7 +46,9 @@ function findFirstLine(body: string): string | undefined {
 
 /** Описание — из `description:` в шапке, иначе первая строка текста, иначе имя. */
 export function parseSkill(name: string, source: string): Skill {
-  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(source.replace(/\r\n/g, "\n"));
+  const match = /^---\s*\n([\s\S]*?)\n---\s*\n?([\s\S]*)$/.exec(
+    source.replace(/\r\n/g, "\n"),
+  );
   const front = match?.[1] ?? "";
   const body = (match?.[2] ?? source).trim();
   const declared = /^description:\s*(.+)$/m.exec(front)?.[1]?.trim();
@@ -54,7 +56,8 @@ export function parseSkill(name: string, source: string): Skill {
   return { name, description, body };
 }
 
-const isSkillFile = (file: string): boolean => file.endsWith(".md") && !file.startsWith(".");
+const isSkillFile = (file: string): boolean =>
+  file.endsWith(".md") && !file.startsWith(".");
 
 /** Нет папки skills/ — нет навыков. */
 async function findSkillFiles(): Promise<string[]> {
@@ -81,4 +84,5 @@ export async function listSkills(): Promise<Skill[]> {
 }
 
 /** Грубая оценка токенов: на русском тексте Gemma тратит около 1 токена на 3 знака. */
-export const estimateTokens = (text: string): number => Math.ceil(text.length / 3);
+export const estimateTokens = (text: string): number =>
+  Math.ceil(text.length / 3);

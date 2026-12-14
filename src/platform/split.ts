@@ -36,7 +36,9 @@ export function chooseSplitMethod(place: SplitPlace): SplitMethod {
   switch (place.terminal.kind) {
     case "ghostty":
       // AppleScript у Ghostty есть только на macOS; в Linux сплит открывают руками.
-      return place.os === "macos" ? { kind: "ghostty-applescript" } : { kind: "manual", terminal: place.terminal, os: place.os };
+      return place.os === "macos"
+        ? { kind: "ghostty-applescript" }
+        : { kind: "manual", terminal: place.terminal, os: place.os };
     case "wezterm":
       return { kind: "wezterm", pane: place.weztermPane };
     case "kitty":
@@ -51,7 +53,8 @@ export function chooseSplitMethod(place: SplitPlace): SplitMethod {
   }
 }
 
-export const opensByItself = (method: SplitMethod): boolean => method.kind !== "manual";
+export const opensByItself = (method: SplitMethod): boolean =>
+  method.kind !== "manual";
 
 /** Что нужно процессу панели: наш node, wb.js, папки, ширина. */
 export interface PanelLaunch {
@@ -69,22 +72,35 @@ export interface PanelLaunch {
 }
 
 /** Аргументы после node: `wb.js side [--home <папка>]`. */
-export const panelArgs = (launch: PanelLaunch): string[] => [launch.wbScript, "side", ...(launch.home === null ? [] : ["--home", launch.home])];
+export const panelArgs = (launch: PanelLaunch): string[] => [
+  launch.wbScript,
+  "side",
+  ...(launch.home === null ? [] : ["--home", launch.home]),
+];
 
 /** Строка для AppleScript в кавычках. */
-const quoteAppleScript = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+const quoteAppleScript = (s: string): string =>
+  `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 /** Аргумент для sh в одинарных кавычках. */
 const quoteShell = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /** AppleScript: сплит справа с `wb side`, фокус возвращается в чат (Ghostty 1.3+). */
 export function buildGhosttySplitScript(launch: PanelLaunch): string {
   const q = quoteAppleScript;
-  const panelCommand = [launch.nodePath, ...panelArgs(launch)].map(quoteShell).join(" ");
+  const panelCommand = [launch.nodePath, ...panelArgs(launch)]
+    .map(quoteShell)
+    .join(" ");
   // Папку нашего node ставим в начало PATH: сплит может не загрузить nvm или Homebrew.
-  const path = [dirname(launch.nodePath), launch.envPath ?? "/usr/bin:/bin"].join(":");
+  const path = [
+    dirname(launch.nodePath),
+    launch.envPath ?? "/usr/bin:/bin",
+  ].join(":");
   // Новый сплит делит окно пополам. Сдвигаем границу вправо на разницу в колонках;
   // одна колонка ≈ 9 точек при шрифте по умолчанию.
-  const shift = Math.max(0, Math.round((launch.columns / 2 - launch.width) * 9));
+  const shift = Math.max(
+    0,
+    Math.round((launch.columns / 2 - launch.width) * 9),
+  );
   return [
     'tell application "Ghostty"',
     "  set chat to focused terminal of selected tab of front window",
@@ -100,29 +116,87 @@ export function buildGhosttySplitScript(launch: PanelLaunch): string {
 }
 
 /** Windows Terminal берёт размер долей панели: 34 из 160 колонок → 0.21. */
-const shareOf = (width: number, columns: number): string => Math.min(0.6, Math.max(0.15, width / Math.max(1, columns))).toFixed(2);
+const shareOf = (width: number, columns: number): string =>
+  Math.min(0.6, Math.max(0.15, width / Math.max(1, columns))).toFixed(2);
 
 /** Команды, которые открывают панель справа и оставляют фокус в чате. Для `manual` — пусто. */
-export function planSplit(method: SplitMethod, launch: PanelLaunch): readonly Command[] {
+export function planSplit(
+  method: SplitMethod,
+  launch: PanelLaunch,
+): readonly Command[] {
   const panel = [launch.nodePath, ...panelArgs(launch)];
   const width = String(launch.width);
   switch (method.kind) {
     case "tmux":
       // -d: фокус остаётся в чате; несколько аргументов идут без оболочки (tmux 3.0+).
-      return [command("tmux", ["split-window", "-h", "-d", "-l", width, "-c", launch.root, ...panel])];
+      return [
+        command("tmux", [
+          "split-window",
+          "-h",
+          "-d",
+          "-l",
+          width,
+          "-c",
+          launch.root,
+          ...panel,
+        ]),
+      ];
     case "ghostty-applescript":
       return [command("osascript", ["-e", buildGhosttySplitScript(launch)])];
     case "wezterm": {
       const target = method.pane === null ? [] : ["--pane-id", method.pane];
-      const split = command("wezterm", ["cli", "split-pane", "--right", "--cells", width, "--cwd", launch.root, ...target, "--", ...panel]);
-      const back = method.pane === null ? [] : [command("wezterm", ["cli", "activate-pane", "--pane-id", method.pane])];
+      const split = command("wezterm", [
+        "cli",
+        "split-pane",
+        "--right",
+        "--cells",
+        width,
+        "--cwd",
+        launch.root,
+        ...target,
+        "--",
+        ...panel,
+      ]);
+      const back =
+        method.pane === null
+          ? []
+          : [
+              command("wezterm", [
+                "cli",
+                "activate-pane",
+                "--pane-id",
+                method.pane,
+              ]),
+            ];
       return [split, ...back];
     }
     case "kitty":
-      return [command("kitten", ["@", "launch", "--location=vsplit", "--keep-focus", "--cwd", launch.root, "--title", "wb side", ...panel])];
+      return [
+        command("kitten", [
+          "@",
+          "launch",
+          "--location=vsplit",
+          "--keep-focus",
+          "--cwd",
+          launch.root,
+          "--title",
+          "wb side",
+          ...panel,
+        ]),
+      ];
     case "windows-terminal":
       return [
-        command("wt", ["-w", "0", "split-pane", "-V", "-s", shareOf(launch.width, launch.columns), "-d", launch.root, ...panel]),
+        command("wt", [
+          "-w",
+          "0",
+          "split-pane",
+          "-V",
+          "-s",
+          shareOf(launch.width, launch.columns),
+          "-d",
+          launch.root,
+          ...panel,
+        ]),
         command("wt", ["-w", "0", "move-focus", "left"]),
       ];
     case "manual":
@@ -149,7 +223,9 @@ export function describeSplitMethod(method: SplitMethod): string {
 }
 
 /** Как открыть панель руками в этом терминале. */
-export function describeManualSplit(method: Extract<SplitMethod, { kind: "manual" }>): string {
+export function describeManualSplit(
+  method: Extract<SplitMethod, { kind: "manual" }>,
+): string {
   const run = "запустите в нём wb side";
   switch (method.terminal.kind) {
     case "ghostty":
@@ -166,9 +242,20 @@ export function describeManualSplit(method: Extract<SplitMethod, { kind: "manual
 /** Ошибка команды → одна строка для человека. */
 export function explainSplitFailure(method: SplitMethod, text: string): string {
   if (method.kind === "ghostty-applescript") {
-    if (/-1743|not allowed|не разреш/i.test(text)) return "macOS не дал управлять Ghostty: разрешите в Настройки → Конфиденциальность → Автоматизация";
-    if (/-2741|-2753|syntax|Expected/i.test(text)) return "этот Ghostty не понимает AppleScript для сплитов — нужна версия 1.3 или новее";
+    if (/-1743|not allowed|не разреш/i.test(text))
+      return "macOS не дал управлять Ghostty: разрешите в Настройки → Конфиденциальность → Автоматизация";
+    if (/-2741|-2753|syntax|Expected/i.test(text))
+      return "этот Ghostty не понимает AppleScript для сплитов — нужна версия 1.3 или новее";
   }
-  if (method.kind === "kitty" && /remote control|allow_remote_control|not allowed/i.test(text)) return "kitty не разрешает управлять собой: добавьте allow_remote_control yes в kitty.conf";
-  return text.split("\n").filter((line) => line.trim() !== "").slice(-2).join(" ").trim();
+  if (
+    method.kind === "kitty" &&
+    /remote control|allow_remote_control|not allowed/i.test(text)
+  )
+    return "kitty не разрешает управлять собой: добавьте allow_remote_control yes в kitty.conf";
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .slice(-2)
+    .join(" ")
+    .trim();
 }

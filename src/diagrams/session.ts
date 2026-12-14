@@ -9,15 +9,36 @@
  * его между ходами. Зависимости — порты: рисовальщик, модель, ответ в истории, экран.
  */
 import type { BrowserOpener } from "./browser.js";
-import { parseDiagramCommand, parseDiagramNumber, type DiagramNumber } from "./command.js";
+import {
+  parseDiagramCommand,
+  parseDiagramNumber,
+  type DiagramNumber,
+} from "./command.js";
 import { parseRepairedSource, buildRepairPrompt } from "./prompt.js";
-import { describeRenderFailure, describeSetupProblem, toSyntaxFailure, type RenderFailure, type PngPath, type Renderer } from "./render.js";
-import { describeSourceError, parseMermaidSource, replaceMermaidBlock, findMermaidBlocks, type MermaidSource } from "./source.js";
+import {
+  describeRenderFailure,
+  describeSetupProblem,
+  toSyntaxFailure,
+  type RenderFailure,
+  type PngPath,
+  type Renderer,
+} from "./render.js";
+import {
+  describeSourceError,
+  parseMermaidSource,
+  replaceMermaidBlock,
+  findMermaidBlocks,
+  type MermaidSource,
+} from "./source.js";
 import { readImageForTerminal, type ImageSupport } from "./terminal.js";
 
 /** Картинка есть только у нарисованной схемы — и только вместе с разобранным текстом. */
 export type DiagramState =
-  | { readonly kind: "drawn"; readonly source: MermaidSource; readonly png: PngPath }
+  | {
+      readonly kind: "drawn";
+      readonly source: MermaidSource;
+      readonly png: PngPath;
+    }
   | { readonly kind: "text-only"; readonly failure: RenderFailure };
 
 export interface Diagram {
@@ -35,7 +56,10 @@ export interface DiagramSession {
   readonly setupHintShown: boolean;
 }
 
-export const createDiagramSession = (): DiagramSession => ({ diagrams: [], setupHintShown: false });
+export const createDiagramSession = (): DiagramSession => ({
+  diagrams: [],
+  setupHintShown: false,
+});
 
 /** Вывод на экран — вид (цвет) решает вызывающий. */
 export interface Screen {
@@ -64,9 +88,18 @@ export interface DiagramDeps {
   readonly maxRepairAttempts: number;
 }
 
-type DrawAttempt = { readonly kind: "drawn"; readonly source: MermaidSource; readonly png: PngPath } | RenderFailure;
+type DrawAttempt =
+  | {
+      readonly kind: "drawn";
+      readonly source: MermaidSource;
+      readonly png: PngPath;
+    }
+  | RenderFailure;
 
-async function drawMermaidText(raw: string, render: Renderer): Promise<DrawAttempt> {
+async function drawMermaidText(
+  raw: string,
+  render: Renderer,
+): Promise<DrawAttempt> {
   const parsed = parseMermaidSource(raw);
   if (!parsed.ok) {
     const message = describeSourceError(parsed.error);
@@ -78,7 +111,11 @@ async function drawMermaidText(raw: string, render: Renderer): Promise<DrawAttem
 }
 
 /** Ставит исправленный текст схемы в последний ответ вместо старого. */
-async function replaceInLastAnswer(raw: string, fixed: MermaidSource, deps: DiagramDeps): Promise<void> {
+async function replaceInLastAnswer(
+  raw: string,
+  fixed: MermaidSource,
+  deps: DiagramDeps,
+): Promise<void> {
   const lastAnswer = deps.readLastAnswer();
   if (lastAnswer === null) return;
   const updatedAnswer = replaceMermaidBlock(lastAnswer, raw, fixed);
@@ -86,12 +123,22 @@ async function replaceInLastAnswer(raw: string, fixed: MermaidSource, deps: Diag
 }
 
 /** Рисует одну схему; при ошибке синтаксиса просит модель её починить и заменяет схему в ответе. */
-async function drawAndRepair(raw: string, number: DiagramNumber, deps: DiagramDeps): Promise<Diagram> {
+async function drawAndRepair(
+  raw: string,
+  number: DiagramNumber,
+  deps: DiagramDeps,
+): Promise<Diagram> {
   let currentText = raw;
   let originalText: string | null = null;
   let attempt = await drawMermaidText(currentText, deps.render);
-  for (let k = 1; attempt.kind === "syntax" && k <= deps.maxRepairAttempts; k++) {
-    deps.screen.note(`в схеме ${number} ошибка синтаксиса — прошу модель исправить (попытка ${k})…`);
+  for (
+    let k = 1;
+    attempt.kind === "syntax" && k <= deps.maxRepairAttempts;
+    k++
+  ) {
+    deps.screen.note(
+      `в схеме ${number} ошибка синтаксиса — прошу модель исправить (попытка ${k})…`,
+    );
     const prompt = buildRepairPrompt(currentText, attempt.problem);
     const answer = await deps.askModelOnce(prompt);
     if (answer === null) break;
@@ -111,14 +158,23 @@ async function drawAndRepair(raw: string, number: DiagramNumber, deps: DiagramDe
     await replaceInLastAnswer(currentText, fixed.value, deps);
     originalText ??= currentText;
     currentText = fixed.value.text;
-    attempt = next.kind === "drawn" ? { kind: "drawn", source: fixed.value, png: next.png } : next;
+    attempt =
+      next.kind === "drawn"
+        ? { kind: "drawn", source: fixed.value, png: next.png }
+        : next;
   }
-  const state: DiagramState = attempt.kind === "drawn" ? attempt : { kind: "text-only", failure: attempt };
+  const state: DiagramState =
+    attempt.kind === "drawn"
+      ? attempt
+      : { kind: "text-only", failure: attempt };
   return { number, currentText, originalText, state };
 }
 
 /** Схемы из последнего ответа: нарисовать, починить, показать под ним. */
-export async function drawDiagramsInLastAnswer(session: DiagramSession, deps: DiagramDeps): Promise<DiagramSession> {
+export async function drawDiagramsInLastAnswer(
+  session: DiagramSession,
+  deps: DiagramDeps,
+): Promise<DiagramSession> {
   const answer = deps.readLastAnswer();
   const blocks = answer === null ? [] : findMermaidBlocks(answer);
   let { diagrams, setupHintShown } = session;
@@ -141,10 +197,17 @@ export async function drawDiagramsInLastAnswer(session: DiagramSession, deps: Di
 }
 
 /** Схема осталась текстом: подсказка по установке — один раз за чат. */
-function showTextOnlyDiagram(number: DiagramNumber, failure: RenderFailure, setupHintShown: boolean, screen: Screen): void {
+function showTextOnlyDiagram(
+  number: DiagramNumber,
+  failure: RenderFailure,
+  setupHintShown: boolean,
+  screen: Screen,
+): void {
   if (failure.kind === "syntax") {
     const reason = describeRenderFailure(failure);
-    screen.warn(`${reason} — /diagram ${number} покажет текст в браузере, или попросите модель исправить`);
+    screen.warn(
+      `${reason} — /diagram ${number} покажет текст в браузере, или попросите модель исправить`,
+    );
     return;
   }
   if (!setupHintShown) screen.warn(describeSetupProblem(failure.problem));
@@ -152,7 +215,12 @@ function showTextOnlyDiagram(number: DiagramNumber, failure: RenderFailure, setu
 }
 
 /** Картинка под ответом, если терминал умеет; иначе путь к PNG. */
-async function showDrawnDiagram(diagram: Diagram, png: PngPath, showsImages: boolean, screen: Screen): Promise<void> {
+async function showDrawnDiagram(
+  diagram: Diagram,
+  png: PngPath,
+  showsImages: boolean,
+  screen: Screen,
+): Promise<void> {
   const { number } = diagram;
   const repaired = diagram.originalText !== null;
   if (repaired) screen.success(`схема ${number} исправлена`);
@@ -163,7 +231,9 @@ async function showDrawnDiagram(diagram: Diagram, png: PngPath, showsImages: boo
     screen.raw(image);
   }
   const pathSuffix = showsImages ? "" : ` · ${png}`;
-  screen.note(`▣ схема ${number} · /diagram ${number} — крупно, /diagram ${number} open — в браузере${pathSuffix}`);
+  screen.note(
+    `▣ схема ${number} · /diagram ${number} — крупно, /diagram ${number} open — в браузере${pathSuffix}`,
+  );
 }
 
 const shortenForList = (text: string, max = 70): string => {
@@ -179,16 +249,25 @@ function formatListItem(diagram: Diagram): string {
 }
 
 /** Что нужно /diagram: показ схем и просьба к модели нарисовать схему к последнему ответу. */
-export type DiagramCommandDeps = Pick<DiagramDeps, "screen" | "imageSupport" | "openInBrowser"> & {
+export type DiagramCommandDeps = Pick<
+  DiagramDeps,
+  "screen" | "imageSupport" | "openInBrowser"
+> & {
   readonly requestDiagram: () => Promise<void>;
 };
 
 /** /diagram: нарисовать к последнему ответу, показать, открыть в браузере или перечислить. */
-export async function runDiagramCommand(session: DiagramSession, arg: string, deps: DiagramCommandDeps): Promise<void> {
+export async function runDiagramCommand(
+  session: DiagramSession,
+  arg: string,
+  deps: DiagramCommandDeps,
+): Promise<void> {
   const { screen } = deps;
   const command = parseDiagramCommand(arg);
   if (!command.ok) {
-    screen.warn(`не понимаю «${command.error}»: /diagram — нарисовать, /diagram <номер> [open] или /diagram list`);
+    screen.warn(
+      `не понимаю «${command.error}»: /diagram — нарисовать, /diagram <номер> [open] или /diagram list`,
+    );
     return;
   }
   if (command.value.kind === "draw") {
@@ -197,7 +276,9 @@ export async function runDiagramCommand(session: DiagramSession, arg: string, de
   }
   const { diagrams } = session;
   if (diagrams.length === 0) {
-    screen.note("схем в этом разговоре ещё не было — /diagram нарисует схему к последнему ответу");
+    screen.note(
+      "схем в этом разговоре ещё не было — /diagram нарисует схему к последнему ответу",
+    );
     return;
   }
   if (command.value.kind === "list") {
@@ -205,7 +286,8 @@ export async function runDiagramCommand(session: DiagramSession, arg: string, de
     return;
   }
   const { target, where } = command.value;
-  const picked = target.kind === "last" ? diagrams.at(-1)! : diagrams[target.n - 1];
+  const picked =
+    target.kind === "last" ? diagrams.at(-1)! : diagrams[target.n - 1];
   if (picked === undefined) {
     const asked = target.kind === "number" ? target.n : "";
     screen.warn(`нет схемы №${asked} (есть 1–${diagrams.length})`);
@@ -214,12 +296,19 @@ export async function runDiagramCommand(session: DiagramSession, arg: string, de
   const state = picked.state;
   const canShowInTerminal = deps.imageSupport.kind === "supported";
   if (where === "browser" || state.kind !== "drawn" || !canShowInTerminal) {
-    const name = state.kind === "drawn" ? state.source.key : `diagram-${picked.number}`;
-    await deps.openInBrowser(picked.currentText, `Схема ${picked.number}`, name);
+    const name =
+      state.kind === "drawn" ? state.source.key : `diagram-${picked.number}`;
+    await deps.openInBrowser(
+      picked.currentText,
+      `Схема ${picked.number}`,
+      name,
+    );
     screen.note(`схема ${picked.number} открыта в браузере`);
     return;
   }
   const image = await readImageForTerminal(state.png, screen.columns(), "full");
   screen.raw(image);
-  screen.note(`схема ${picked.number} · /diagram ${picked.number} open — в браузере`);
+  screen.note(
+    `схема ${picked.number} · /diagram ${picked.number} open — в браузере`,
+  );
 }

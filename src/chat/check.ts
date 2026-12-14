@@ -53,23 +53,40 @@ export interface TurnFacts {
  * /review просит модель пересчитать именно эти числа.
  */
 export type Finding =
-  | { readonly kind: "link"; readonly level: "danger" | "error"; readonly text: string }
-  | { readonly kind: "unsourced" | "misquoted"; readonly level: "danger" | "error"; readonly text: string; readonly raw: string };
+  | {
+      readonly kind: "link";
+      readonly level: "danger" | "error";
+      readonly text: string;
+    }
+  | {
+      readonly kind: "unsourced" | "misquoted";
+      readonly level: "danger" | "error";
+      readonly text: string;
+      readonly raw: string;
+    };
 
 /** Замечание о числе без источника: посчитано в уме, выдумано или его нет в цитируемой книге. */
 export type NumberFinding = Extract<Finding, { readonly raw: string }>;
 
-export const isNumberFinding = (f: Finding): f is NumberFinding => f.kind !== "link";
+export const isNumberFinding = (f: Finding): f is NumberFinding =>
+  f.kind !== "link";
 
 /** Написание единицы в тексте → род и множитель до СИ: ["кОм", "Ω", 1e3]. */
-export type UnitSpelling = readonly [spelling: string, dim: Dim, factor: number];
+export type UnitSpelling = readonly [
+  spelling: string,
+  dim: Dim,
+  factor: number,
+];
 
 /** Как предмет пишет числа с единицами и какие из них не требуют источника. */
 export interface QuantityRules {
   /** Написания единиц: длинные раньше коротких, иначе «Вт» прочитается как «В». */
   readonly units: readonly UnitSpelling[];
   /** Единица параметра калькулятора по его имени (supply_V, current_mA) и остальным аргументам. */
-  readonly argUnit: (key: string, args: Readonly<Record<string, unknown>>) => readonly [Dim, number] | undefined;
+  readonly argUnit: (
+    key: string,
+    args: Readonly<Record<string, unknown>>,
+  ) => readonly [Dim, number] | undefined;
   /** Величины-определения из чисел хода (τ = R × C): это определение, а не расчёт, где модель ошибается. */
   readonly definitions: (own: readonly Measure[]) => readonly Measure[];
   /** Числа, которые все знают: им не нужен источник. */
@@ -82,7 +99,13 @@ export interface QuantityRules {
 export type Measure = Pick<Quantity, "value" | "dim">;
 
 /** Предмет без единиц: числа в ответе не проверяются, ссылки на страницы — проверяются. */
-export const NO_QUANTITIES: QuantityRules = { units: [], argUnit: () => undefined, definitions: () => [], known: [], unsummable: [] };
+export const NO_QUANTITIES: QuantityRules = {
+  units: [],
+  argUnit: () => undefined,
+  definitions: () => [],
+  known: [],
+  unsummable: [],
+};
 
 interface CompiledUnits {
   readonly pattern: RegExp | null;
@@ -95,10 +118,20 @@ const compiled = new WeakMap<readonly UnitSpelling[], CompiledUnits>();
 function compileUnits(units: readonly UnitSpelling[]): CompiledUnits {
   const cached = compiled.get(units);
   if (cached !== undefined) return cached;
-  const bySpelling = new Map(units.map(([spelling, dim, factor]) => [spelling, [dim, factor] as const]));
-  const alternatives = units.map(([u]) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const bySpelling = new Map(
+    units.map(([spelling, dim, factor]) => [spelling, [dim, factor] as const]),
+  );
+  const alternatives = units
+    .map(([u]) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
   // Группы цифр через пробел («10 700 Ом», «19 000 Ом») — одно число; иначе прочитали бы «000 Ом».
-  const pattern = units.length === 0 ? null : new RegExp(`(?<![\\p{L}\\d.,])(\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)[ \\u00a0]{0,4}(${alternatives})(?![\\p{L}\\d])`, "gu");
+  const pattern =
+    units.length === 0
+      ? null
+      : new RegExp(
+          `(?<![\\p{L}\\d.,])(\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)[ \\u00a0]{0,4}(${alternatives})(?![\\p{L}\\d])`,
+          "gu",
+        );
   const result = { pattern, bySpelling };
   compiled.set(units, result);
   return result;
@@ -108,11 +141,12 @@ const blank = (text: string): string => " ".repeat(text.length);
 
 /** Код не проверяем. Команды LaTeX (\\mathbf50 мА, \\frac) прячут число за буквой — заменяем их пробелами той же длины, чтобы позиции не сдвинулись. */
 const hideCodeAndLatex = (text: string): string =>
-  text
-    .replace(/```[\s\S]*?```/g, blank)
-    .replace(/\\[a-zA-Z]+|[{}$]/g, blank);
+  text.replace(/```[\s\S]*?```/g, blank).replace(/\\[a-zA-Z]+|[{}$]/g, blank);
 
-function toQuantity(match: RegExpMatchArray & { index: number }, units: CompiledUnits): Quantity {
+function toQuantity(
+  match: RegExpMatchArray & { index: number },
+  units: CompiledUnits,
+): Quantity {
   const [, digits, unitText] = match;
   const [dim, factor] = units.bySpelling.get(unitText!)!;
   const number = Number(digits!.replace(/[   ]/g, "").replace(",", "."));
@@ -125,17 +159,28 @@ export function quantities(text: string, rules: QuantityRules): Quantity[] {
   const units = compileUnits(rules.units);
   if (units.pattern === null) return [];
   const plain = hideCodeAndLatex(text);
-  return [...plain.matchAll(units.pattern)].map((match) => toQuantity(match, units));
+  return [...plain.matchAll(units.pattern)].map((match) =>
+    toQuantity(match, units),
+  );
 }
 
 /** Параметры калькулятора с единицей (по правилам предмета) и числа в строковых параметрах. */
-function argQuantities(args: Record<string, unknown>, rules: QuantityRules): Quantity[] {
+function argQuantities(
+  args: Record<string, unknown>,
+  rules: QuantityRules,
+): Quantity[] {
   const out: Quantity[] = [];
   for (const [key, raw] of Object.entries(args)) {
     const unit = rules.argUnit(key, args);
     const values = Array.isArray(raw) ? raw : [raw];
     for (const value of values) {
-      if (typeof value === "number" && unit !== undefined) out.push({ value: value * unit[1], dim: unit[0], raw: `${key}=${value}`, index: 0 });
+      if (typeof value === "number" && unit !== undefined)
+        out.push({
+          value: value * unit[1],
+          dim: unit[0],
+          raw: `${key}=${value}`,
+          index: 0,
+        });
       else if (typeof value === "string") out.push(...quantities(value, rules));
     }
   }
@@ -173,28 +218,60 @@ interface Sources {
 function collectSources(facts: TurnFacts, rules: QuantityRules): Sources {
   const read = (text: string): Quantity[] => quantities(text, rules);
   return {
-    question: { label: "вопрос", text: facts.question, values: read(facts.question) },
-    tools: facts.tools.map((t) => ({ label: `калькулятор ${t.name}`, text: t.result, values: [...argQuantities(t.args, rules), ...read(t.result)] })),
-    fragments: facts.fragments.map((f) => ({ label: `[${f.n}] ${f.cite}`, text: f.text, values: read(f.text), fragment: f })),
+    question: {
+      label: "вопрос",
+      text: facts.question,
+      values: read(facts.question),
+    },
+    tools: facts.tools.map((t) => ({
+      label: `калькулятор ${t.name}`,
+      text: t.result,
+      values: [...argQuantities(t.args, rules), ...read(t.result)],
+    })),
+    fragments: facts.fragments.map((f) => ({
+      label: `[${f.n}] ${f.cite}`,
+      text: f.text,
+      values: read(f.text),
+      fragment: f,
+    })),
     extra: [
-      ...facts.attachments.map((text, i) => ({ label: `вложение ${i + 1}`, text, values: read(text) })),
-      ...facts.context.map((text, i, all) => ({ label: `разговор, ${all.length - i} сообщ. назад`, text, values: read(text) })),
+      ...facts.attachments.map((text, i) => ({
+        label: `вложение ${i + 1}`,
+        text,
+        values: read(text),
+      })),
+      ...facts.context.map((text, i, all) => ({
+        label: `разговор, ${all.length - i} сообщ. назад`,
+        text,
+        values: read(text),
+      })),
     ],
   };
 }
 
 /** Порядок важен: подсказка «похожее» берётся из первого подходящего источника. */
-const listAllSources = (sources: Sources): Source[] => [...sources.tools, ...sources.fragments, sources.question, ...sources.extra];
+const listAllSources = (sources: Sources): Source[] => [
+  ...sources.tools,
+  ...sources.fragments,
+  sources.question,
+  ...sources.extra,
+];
 
 /** Числа хода: вопрос и расчёты. */
-const listComputed = (sources: Sources): Quantity[] => [...sources.tools.flatMap((t) => t.values), ...sources.question.values];
+const listComputed = (sources: Sources): Quantity[] => [
+  ...sources.tools.flatMap((t) => t.values),
+  ...sources.question.values,
+];
 
 /**
  * Простая математика без калькулятора: сумма или разность двух чисел одного рода из вопроса и
  * расчёта (9 − 3.3 = 5.7 В). Всё остальное — только калькулятором: именно в счёте в уме
  * локальная модель и ошибается. Определения (τ = R × C) даёт предмет: QuantityRules.definitions.
  */
-function addTrivialSums(own: readonly Quantity[], unsummable: readonly Dim[]): Quantity[] {
+function addTrivialSums(
+  own: readonly Quantity[],
+  unsummable: readonly Dim[],
+): Quantity[] {
   const out: Quantity[] = [];
   for (const a of own)
     for (const b of own)
@@ -206,7 +283,12 @@ function addTrivialSums(own: readonly Quantity[], unsummable: readonly Dim[]): Q
 }
 
 /** Число, вычисленное из собственных чисел хода: у него нет текста и места в ответе. */
-const derived = (value: number, dim: Dim): Quantity => ({ value, dim, raw: "", index: 0 });
+const derived = (value: number, dim: Dim): Quantity => ({
+  value,
+  dim,
+  raw: "",
+  index: 0,
+});
 
 /** Сделано `derived`: текста нет, поэтому его нельзя показать как «похожее». */
 const isDerived = (q: Quantity): boolean => q.index === 0 && q.raw === "";
@@ -219,7 +301,11 @@ function isTenfold(a: number, b: number): boolean {
 }
 
 const isLookalike = (q: Quantity, s: Quantity): boolean =>
-  s.dim === q.dim && s.value !== 0 && q.value !== 0 && !isDerived(s) && (isTenfold(q.value, s.value) || isClose(q.value, s.value, 0.15));
+  s.dim === q.dim &&
+  s.value !== 0 &&
+  q.value !== 0 &&
+  !isDerived(s) &&
+  (isTenfold(q.value, s.value) || isClose(q.value, s.value, 0.15));
 
 /** Похожее число в источниках: того же рода, отличается в 10ⁿ раз (потерянный ноль) или на 15%. */
 function findLookalike(q: Quantity, sources: readonly Source[]): string | null {
@@ -227,13 +313,20 @@ function findLookalike(q: Quantity, sources: readonly Source[]): string | null {
     const similar = source.values.find((s) => isLookalike(q, s));
     if (similar === undefined) continue;
     const at = source.text.indexOf(similar.raw);
-    const snippet = at < 0 ? similar.raw : source.text.slice(Math.max(0, at - 40), at + similar.raw.length + 10).replace(/\s+/g, " ").trim();
+    const snippet =
+      at < 0
+        ? similar.raw
+        : source.text
+            .slice(Math.max(0, at - 40), at + similar.raw.length + 10)
+            .replace(/\s+/g, " ")
+            .trim();
     return `похожее — ${source.label}: «…${snippet}…»`;
   }
   return null;
 }
 
-const withHint = (text: string, hint: string | null): string => (hint === null ? text : `${text}; ${hint}`);
+const withHint = (text: string, hint: string | null): string =>
+  hint === null ? text : `${text}; ${hint}`;
 
 interface Sentence {
   readonly text: string;
@@ -243,7 +336,9 @@ interface Sentence {
 /** Предложения ответа с их позициями (точка в 1.43 и в «стр.», «рис.» предложение не заканчивает). */
 function splitSentences(text: string): Sentence[] {
   const re = /[^\n]*?(?:(?<!стр|рис|табл|см)\.(?!\d)|[!?]|\n|$)/gu;
-  return [...text.matchAll(re)].filter((m) => m[0].trim() !== "").map((m) => ({ text: m[0], start: m.index }));
+  return [...text.matchAll(re)]
+    .filter((m) => m[0].trim() !== "")
+    .map((m) => ({ text: m[0], start: m.index }));
 }
 
 /** Предложение ссылается на книгу: ссылка [N], «стр.», «книг…», «автор», «в тексте». */
@@ -257,7 +352,10 @@ interface Citation {
 }
 
 /** Что цитирует предложение: фрагмент из [N, стр. M], иначе фрагменты со «стр. M», иначе все. */
-function findCitation(text: string, fragments: readonly FragmentSource[]): Citation {
+function findCitation(
+  text: string,
+  fragments: readonly FragmentSource[],
+): Citation {
   const refs = [...text.matchAll(/\[(\d+)(?:,\s*стр\.?\s*(\d+))?\]/g)];
   const pages = [...text.matchAll(/стр\.\s*(\d+)/g)].map((m) => Number(m[1]));
   const findings: Finding[] = [];
@@ -269,42 +367,82 @@ function findCitation(text: string, fragments: readonly FragmentSource[]): Citat
     const fragment = fragments.find((f) => f.fragment.n === n);
     if (fragment === undefined) {
       // [5] без фрагмента №5 — скорее число из книги, а не ссылка; со «стр.» — точно ссылка.
-      if (page !== undefined) findings.push({ kind: "link", level: "error", text: `ссылка [${n}, стр. ${page}]: фрагмента [${n}] к этому вопросу не было` });
+      if (page !== undefined)
+        findings.push({
+          kind: "link",
+          level: "error",
+          text: `ссылка [${n}, стр. ${page}]: фрагмента [${n}] к этому вопросу не было`,
+        });
       continue;
     }
     cited = [fragment];
-    const wrongPage = page !== undefined && fragment.fragment.page !== null && fragment.fragment.page !== Number(page);
-    if (wrongPage) findings.push({ kind: "link", level: "error", text: `ссылка [${n}, стр. ${page}]: фрагмент [${n}] — со стр. ${fragment.fragment.page}` });
+    const wrongPage =
+      page !== undefined &&
+      fragment.fragment.page !== null &&
+      fragment.fragment.page !== Number(page);
+    if (wrongPage)
+      findings.push({
+        kind: "link",
+        level: "error",
+        text: `ссылка [${n}, стр. ${page}]: фрагмент [${n}] — со стр. ${fragment.fragment.page}`,
+      });
   }
 
   if (refs.length === 0 && pages.length > 0) {
-    const onPage = fragments.filter((f) => f.fragment.page !== null && pages.includes(f.fragment.page));
+    const onPage = fragments.filter(
+      (f) => f.fragment.page !== null && pages.includes(f.fragment.page),
+    );
     if (onPage.length > 0) cited = onPage;
-    else if (fragments.length > 0) findings.push({ kind: "link", level: "error", text: `стр. ${pages.join(", ")}: такой страницы среди фрагментов библиотеки к этому вопросу нет` });
+    else if (fragments.length > 0)
+      findings.push({
+        kind: "link",
+        level: "error",
+        text: `стр. ${pages.join(", ")}: такой страницы среди фрагментов библиотеки к этому вопросу нет`,
+      });
   }
   return { cited, findings };
 }
 
 /** Ссылки на книгу: страница должна быть среди фрагментов, которые получила модель, а числа — во фрагменте. */
-function checkCitations(answerText: string, answer: readonly Quantity[], sources: Sources): { findings: Finding[]; reported: Set<number> } {
+function checkCitations(
+  answerText: string,
+  answer: readonly Quantity[],
+  sources: Sources,
+): { findings: Finding[]; reported: Set<number> } {
   const computed = listComputed(sources);
   const allSources = listAllSources(sources);
   const findings: Finding[] = [];
   const reported = new Set<number>();
-  const bookish = splitSentences(answerText).filter((s) => BOOKISH.test(s.text));
+  const bookish = splitSentences(answerText).filter((s) =>
+    BOOKISH.test(s.text),
+  );
 
   for (const sentence of bookish) {
-    const { cited, findings: refFindings } = findCitation(sentence.text, sources.fragments);
+    const { cited, findings: refFindings } = findCitation(
+      sentence.text,
+      sources.fragments,
+    );
     const end = sentence.start + sentence.text.length;
-    const inSentence = answer.filter((q) => q.index >= sentence.start && q.index < end);
+    const inSentence = answer.filter(
+      (q) => q.index >= sentence.start && q.index < end,
+    );
     // Число из расчёта рядом со ссылкой — не цитата («по расчёту 350 Ом, а в книге советуют…»).
-    const misquoted = inSentence.filter((q) => !cited.some((f) => matchesAny(q, f.values)) && !matchesAny(q, computed));
-    const where = cited.length === 1 ? `во фрагменте ${cited[0]!.label}` : "во фрагментах библиотеки";
+    const misquoted = inSentence.filter(
+      (q) =>
+        !cited.some((f) => matchesAny(q, f.values)) && !matchesAny(q, computed),
+    );
+    const where =
+      cited.length === 1
+        ? `во фрагменте ${cited[0]!.label}`
+        : "во фрагментах библиотеки";
     const misquoteFindings = misquoted.map((q): Finding => ({
       kind: "misquoted",
       level: "error",
       raw: q.raw,
-      text: withHint(`${q.raw} приписано книге, но ${where} такого числа нет`, findLookalike(q, allSources)),
+      text: withHint(
+        `${q.raw} приписано книге, но ${where} такого числа нет`,
+        findLookalike(q, allSources),
+      ),
     }));
     findings.push(...refFindings, ...misquoteFindings);
     for (const q of misquoted) reported.add(q.index);
@@ -314,22 +452,47 @@ function checkCitations(answerText: string, answer: readonly Quantity[], sources
 
 /** Числа во встречных вопросах ответа («а если заменить на 100 кОм?») — предложения, а не утверждения. */
 function insideQuestions(answerText: string): (q: Quantity) => boolean {
-  const questions = splitSentences(answerText).filter((s) => s.text.trim().endsWith("?"));
-  return (q) => questions.some((s) => q.index >= s.start && q.index < s.start + s.text.length);
+  const questions = splitSentences(answerText).filter((s) =>
+    s.text.trim().endsWith("?"),
+  );
+  return (q) =>
+    questions.some(
+      (s) => q.index >= s.start && q.index < s.start + s.text.length,
+    );
 }
 
 /** Числа ниоткуда: их нет в источниках хода и среди известных чисел предмета. */
-function checkUnsourced(answer: readonly Quantity[], reported: ReadonlySet<number>, sources: Sources, rules: QuantityRules): Finding[] {
-  const own = [...sources.question.values, ...sources.tools.flatMap((t) => t.values), ...sources.extra.flatMap((e) => e.values)];
+function checkUnsourced(
+  answer: readonly Quantity[],
+  reported: ReadonlySet<number>,
+  sources: Sources,
+  rules: QuantityRules,
+): Finding[] {
+  const own = [
+    ...sources.question.values,
+    ...sources.tools.flatMap((t) => t.values),
+    ...sources.extra.flatMap((e) => e.values),
+  ];
   const book = sources.fragments.flatMap((f) => f.values);
-  const allowed: Measure[] = [...own, ...addTrivialSums(own, rules.unsummable), ...rules.definitions(own), ...book, ...rules.known];
+  const allowed: Measure[] = [
+    ...own,
+    ...addTrivialSums(own, rules.unsummable),
+    ...rules.definitions(own),
+    ...book,
+    ...rules.known,
+  ];
   const allSources = listAllSources(sources);
-  const unsourced = answer.filter((q) => !reported.has(q.index) && !matchesAny(q, allowed));
+  const unsourced = answer.filter(
+    (q) => !reported.has(q.index) && !matchesAny(q, allowed),
+  );
   return unsourced.map((q): Finding => ({
     kind: "unsourced",
     level: "error",
     raw: q.raw,
-    text: withHint(`${q.raw} — нет ни в расчёте, ни в вопросе, ни в библиотеке`, findLookalike(q, allSources)),
+    text: withHint(
+      `${q.raw} — нет ни в расчёте, ни в вопросе, ни в библиотеке`,
+      findLookalike(q, allSources),
+    ),
   }));
 }
 
@@ -338,12 +501,20 @@ const dropRepeated = (findings: readonly Finding[]): Finding[] =>
   findings.filter((f, i) => findings.findIndex((g) => g.text === f.text) === i);
 
 /** Слой 1: числа против источников, ссылки на страницы, правила. */
-export function checkAnswer(facts: TurnFacts, rules: QuantityRules = NO_QUANTITIES): Finding[] {
+export function checkAnswer(
+  facts: TurnFacts,
+  rules: QuantityRules = NO_QUANTITIES,
+): Finding[] {
   const sources = collectSources(facts, rules);
   const answer = quantities(facts.answer, rules);
   const citations = checkCitations(facts.answer, answer, sources);
   const isOffer = insideQuestions(facts.answer);
-  const unsourced = checkUnsourced(answer.filter((q) => !isOffer(q)), citations.reported, sources, rules);
+  const unsourced = checkUnsourced(
+    answer.filter((q) => !isOffer(q)),
+    citations.reported,
+    sources,
+    rules,
+  );
   return dropRepeated([...citations.findings, ...unsourced]);
 }
 
@@ -351,10 +522,18 @@ export function checkAnswer(facts: TurnFacts, rules: QuantityRules = NO_QUANTITI
 export type RecomputeVerdict =
   | { readonly kind: "keep" }
   | { readonly kind: "no-calculator" }
-  | { readonly kind: "not-better"; readonly before: number; readonly after: number };
+  | {
+      readonly kind: "not-better";
+      readonly before: number;
+      readonly after: number;
+    };
 
 /** `before` и `after` — сколько чисел без источника; `calculated` — калькулятор вернул число. */
-export function judgeRecompute(before: number, after: number, calculated: boolean): RecomputeVerdict {
+export function judgeRecompute(
+  before: number,
+  after: number,
+  calculated: boolean,
+): RecomputeVerdict {
   if (!calculated) return { kind: "no-calculator" };
   if (after >= before) return { kind: "not-better", before, after };
   return { kind: "keep" };

@@ -85,7 +85,9 @@ export interface Subject {
   /** Эталонные задания для `wb doctor --models`; без них проверяются только скорость и окно. */
   readonly modelCheck?: ModelCheckSet;
   /** Свои слэш-команды предмета (/kicad); команда ядра с тем же именем важнее. */
-  readonly commands?: (ctx: SubjectCommandContext) => Readonly<Record<string, SubjectCommand>>;
+  readonly commands?: (
+    ctx: SubjectCommandContext,
+  ) => Readonly<Record<string, SubjectCommand>>;
   /** Раздел /help про команды предмета. */
   readonly help?: HelpSection;
   /** Свои разделы `wb doctor`: программы, которые нужны предмету, и как их поставить на этой ОС. */
@@ -93,15 +95,23 @@ export interface Subject {
 }
 
 /** Библиотека предмета; без неё ядро работает с любыми книгами без заранее известных ролей. */
-export const libraryOf = (subject: Subject): SubjectLibrary => subject.library ?? NO_LIBRARY;
+export const libraryOf = (subject: Subject): SubjectLibrary =>
+  subject.library ?? NO_LIBRARY;
 
 /** Только проверяет форму типами; предмет — обычный объект. */
 export const defineSubject = (subject: Subject): Subject => subject;
 
 /** Заполняет {{ключ}} в шаблоне за один проход: значение с «{{…}}» повторно не заполняется. */
-export function fillTemplate(template: string, values: Readonly<Record<string, string>>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (whole, key: string) => values[key] ?? whole);
+export function fillTemplate(
+  template: string,
+  values: Readonly<Record<string, string>>,
+): string {
+  return template.replace(
+    /\{\{(\w+)\}\}/g,
+    (whole, key: string) => values[key] ?? whole,
+  );
 }
 
 /** Цель, которая пишется в README нового проекта, если человек её не дал. */
-export const placeholderGoal = (noun: ProjectNoun): string => `_(опишите, что должен делать ${noun.one})_`;
+export const placeholderGoal = (noun: ProjectNoun): string =>
+  `_(опишите, что должен делать ${noun.one})_`;

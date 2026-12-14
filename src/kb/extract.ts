@@ -14,13 +14,45 @@ export interface Page {
 }
 
 const TEXT_EXTENSIONS = new Set([
-  ".md", ".markdown", ".txt", ".text", ".csv", ".tsv", ".json", ".yaml", ".yml",
-  ".ino", ".c", ".h", ".cpp", ".hpp", ".py", ".ts", ".js", ".rs", ".go",
-  ".html", ".htm", ".xml", ".ini", ".cfg", ".toml", ".log",
-  ".kicad_sch", ".net", ".cir", ".sp",
+  ".md",
+  ".markdown",
+  ".txt",
+  ".text",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".ino",
+  ".c",
+  ".h",
+  ".cpp",
+  ".hpp",
+  ".py",
+  ".ts",
+  ".js",
+  ".rs",
+  ".go",
+  ".html",
+  ".htm",
+  ".xml",
+  ".ini",
+  ".cfg",
+  ".toml",
+  ".log",
+  ".kicad_sch",
+  ".net",
+  ".cir",
+  ".sp",
 ]);
 
-export const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+export const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+]);
 
 export const isReadable = (path: string): boolean => {
   const extension = extname(path).toLowerCase();
@@ -57,7 +89,9 @@ async function extractPdfPages(path: string): Promise<Page[]> {
   return text.map((pageText, index) => ({ page: index + 1, text: pageText }));
 }
 
-const isHtml = (extension: string): boolean => extension === ".html" || extension === ".htm";
+const isHtml = (extension: string): boolean =>
+  extension === ".html" || extension === ".htm";
 
 /** Поиску не нужна служебная разметка конспектов (<!-- wb:… -->). */
-const stripNoteMarkup = (text: string): string => text.replace(/^<!-- wb:[^>]*-->\n?/gm, "");
+const stripNoteMarkup = (text: string): string =>
+  text.replace(/^<!-- wb:[^>]*-->\n?/gm, "");

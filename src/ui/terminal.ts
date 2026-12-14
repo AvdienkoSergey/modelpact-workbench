@@ -23,7 +23,8 @@ export const terminal = {
 } as const;
 
 /** Клавиши, закрывающие полноэкранную панель: q, Ctrl+C, Ctrl+D. */
-export const isQuitKey = (key: string): boolean => key === "q" || key === "\x03" || key === "\x04";
+export const isQuitKey = (key: string): boolean =>
+  key === "q" || key === "\x03" || key === "\x04";
 
 /**
  * Размер и TTY читаются через эти функции, а не с `process.stdout` напрямую: @types/node обещает число и `true`,
@@ -35,6 +36,9 @@ interface TerminalStream {
   readonly rows?: number;
 }
 
-export const isTerminal = (stream: TerminalStream): boolean => stream.isTTY === true;
-export const columnsOf = (stream: TerminalStream, fallback: number): number => stream.columns ?? fallback;
-export const rowsOf = (stream: TerminalStream, fallback: number): number => stream.rows ?? fallback;
+export const isTerminal = (stream: TerminalStream): boolean =>
+  stream.isTTY === true;
+export const columnsOf = (stream: TerminalStream, fallback: number): number =>
+  stream.columns ?? fallback;
+export const rowsOf = (stream: TerminalStream, fallback: number): number =>
+  stream.rows ?? fallback;

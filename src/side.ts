@@ -14,10 +14,37 @@ import { basename, dirname, resolve } from "node:path";
 
 import { config, ENTRY, HOME, ROOT } from "./config.js";
 import { bad, good, muted, plain, type Span } from "./ui/text.js";
-import { blockToAnsi, isQuitKey, terminal, colorFromEnv, columnsOf, columnsOr, rowsOf, isAlive, layoutOf, type LayoutSource, loadPanelLayout, PANEL_CONFIG_FILE, type PanelView, parsePid, type Pid, readSnapshot, sidePanel, SNAPSHOT_FILE, type Stored } from "./ui/index.js";
+import {
+  blockToAnsi,
+  isQuitKey,
+  terminal,
+  colorFromEnv,
+  columnsOf,
+  columnsOr,
+  rowsOf,
+  isAlive,
+  layoutOf,
+  type LayoutSource,
+  loadPanelLayout,
+  PANEL_CONFIG_FILE,
+  type PanelView,
+  parsePid,
+  type Pid,
+  readSnapshot,
+  sidePanel,
+  SNAPSHOT_FILE,
+  type Stored,
+} from "./ui/index.js";
 import { describeError } from "./errors.js";
 import { findCommand, runCommand, type Command } from "./platform/command.js";
-import { chooseSplitMethod, describeManualSplit, explainSplitFailure, type PanelLaunch, planSplit, type SplitMethod } from "./platform/split.js";
+import {
+  chooseSplitMethod,
+  describeManualSplit,
+  explainSplitFailure,
+  type PanelLaunch,
+  planSplit,
+  type SplitMethod,
+} from "./platform/split.js";
 import { detectOs, detectTerminal, isInsideTmux } from "./platform/system.js";
 import { readFolders } from "./folders.js";
 
@@ -27,10 +54,18 @@ const PANEL_FILE = resolve(config.paths.data, "side.pid");
 const plainSpace = plain(" ");
 
 /** Снимок с диска + жив ли процесс чата → что показать. */
-export function panelView(stored: Stored, alive: (pid: Pid) => boolean = isAlive): PanelView {
+export function panelView(
+  stored: Stored,
+  alive: (pid: Pid) => boolean = isAlive,
+): PanelView {
   if (stored.kind !== "ok") return stored;
   const { snapshot } = stored;
-  const presence = snapshot.session.kind === "closed" ? "closed" : alive(snapshot.pid) ? "live" : "vanished";
+  const presence =
+    snapshot.session.kind === "closed"
+      ? "closed"
+      : alive(snapshot.pid)
+        ? "live"
+        : "vanished";
   return { kind: "snapshot", snapshot, presence };
 }
 
@@ -42,15 +77,22 @@ export async function side(title: string): Promise<void> {
   let source: LayoutSource = await loadPanelLayout();
   const draw = (): void => {
     const folders = readFolders(layoutOf(source).folders);
-    const block = sidePanel(panelView(readSnapshot()), columnsOr(columnsOf(out, 30) - 2, 30), { source, folders, title });
-    const rows = block.slice(0, Math.max(1, rowsOf(out, 40) - 1)).map((line) => [plainSpace, ...line]);
+    const block = sidePanel(
+      panelView(readSnapshot()),
+      columnsOr(columnsOf(out, 30) - 2, 30),
+      { source, folders, title },
+    );
+    const rows = block
+      .slice(0, Math.max(1, rowsOf(out, 40) - 1))
+      .map((line) => [plainSpace, ...line]);
     out.write(`${terminal.home}${blockToAnsi(paint, rows)}`);
   };
   markPanel();
   out.write(terminal.enterFullScreen);
   const restore = (): void => void out.write(terminal.leaveFullScreen);
   process.on("exit", restore);
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(0));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => process.exit(0));
   if (process.stdin.isTTY) {
     // q или Ctrl+C закрывают панель; остальные клавиши не действуют.
     process.stdin.setRawMode(true);
@@ -127,15 +169,26 @@ export type SplitOutcome =
   | { readonly kind: "manual"; readonly hint: string }
   | { readonly kind: "failed"; readonly reason: string; readonly hint: string };
 
-const MANUAL_FALLBACK = "можно открыть рядом второе окно и запустить в нём wb side";
+const MANUAL_FALLBACK =
+  "можно открыть рядом второе окно и запустить в нём wb side";
 
 /** Как панель открывается в этом терминале, по окружению. */
-export function detectSplitMethod(env: NodeJS.ProcessEnv = process.env): SplitMethod {
-  return chooseSplitMethod({ os: detectOs(), terminal: detectTerminal(env), insideTmux: isInsideTmux(env), weztermPane: env.WEZTERM_PANE ?? null });
+export function detectSplitMethod(
+  env: NodeJS.ProcessEnv = process.env,
+): SplitMethod {
+  return chooseSplitMethod({
+    os: detectOs(),
+    terminal: detectTerminal(env),
+    insideTmux: isInsideTmux(env),
+    weztermPane: env.WEZTERM_PANE ?? null,
+  });
 }
 
 /** Запускает команды по очереди; первая ошибка → строка для человека, всё хорошо → null. */
-async function runSplitCommands(method: SplitMethod, commands: readonly Command[]): Promise<string | null> {
+async function runSplitCommands(
+  method: SplitMethod,
+  commands: readonly Command[],
+): Promise<string | null> {
   const os = detectOs();
   for (const planned of commands) {
     const found = findCommand(planned.program, planned.args, os);
@@ -143,8 +196,14 @@ async function runSplitCommands(method: SplitMethod, commands: readonly Command[
     try {
       await runCommand(found, { timeout: 10_000 });
     } catch (error) {
-      const stderr = typeof error === "object" && error !== null && "stderr" in error ? String(error.stderr) : "";
-      return explainSplitFailure(method, stderr.trim() === "" ? describeError(error) : stderr);
+      const stderr =
+        typeof error === "object" && error !== null && "stderr" in error
+          ? String(error.stderr)
+          : "";
+      return explainSplitFailure(
+        method,
+        stderr.trim() === "" ? describeError(error) : stderr,
+      );
     }
   }
   return null;
@@ -163,9 +222,12 @@ export function describeSplitOutcome(outcome: SplitOutcome): Span[] {
 }
 
 /** Открывает панель справа от чата так, как умеет этот терминал. Ширина — из side-panel.ts. */
-export async function openSplit(columns = columnsOf(process.stdout, 160)): Promise<SplitOutcome> {
+export async function openSplit(
+  columns = columnsOf(process.stdout, 160),
+): Promise<SplitOutcome> {
   const method = detectSplitMethod();
-  if (method.kind === "manual") return { kind: "manual", hint: describeManualSplit(method) };
+  if (method.kind === "manual")
+    return { kind: "manual", hint: describeManualSplit(method) };
   const { width } = layoutOf(await loadPanelLayout());
   const launch: PanelLaunch = {
     nodePath: process.execPath,
@@ -178,15 +240,22 @@ export async function openSplit(columns = columnsOf(process.stdout, 160)): Promi
   };
   const started = Date.now();
   const failure = await runSplitCommands(method, planSplit(method, launch));
-  if (failure !== null) return { kind: "failed", reason: failure, hint: MANUAL_FALLBACK };
+  if (failure !== null)
+    return { kind: "failed", reason: failure, hint: MANUAL_FALLBACK };
   const alive = await panelStarted(started);
   if (alive) return { kind: "opened" };
-  return { kind: "failed", reason: "сплит открылся, но панель сразу закрылась — посмотрите, что написано в новом сплите", hint: MANUAL_FALLBACK };
+  return {
+    kind: "failed",
+    reason:
+      "сплит открылся, но панель сразу закрылась — посмотрите, что написано в новом сплите",
+    hint: MANUAL_FALLBACK,
+  };
 }
 
 /** Ждёт до 4 с, пока новая панель отметится в data/side.pid и останется живой. */
 async function panelStarted(since: number, timeout = 4000): Promise<boolean> {
-  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const sleep = (ms: number): Promise<void> =>
+    new Promise((r) => setTimeout(r, ms));
   for (let waited = 0; waited < timeout; waited += 200) {
     await sleep(200);
     const markedAt = readPanelMarkTime();

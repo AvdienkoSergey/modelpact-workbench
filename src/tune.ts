@@ -59,7 +59,8 @@ const postJson = async (path: string, body: unknown): Promise<unknown> => {
     body: JSON.stringify(body),
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(`Ollama ${path}: ${response.status} ${text}`);
+  if (!response.ok)
+    throw new Error(`Ollama ${path}: ${response.status} ${text}`);
   return text === "" ? {} : JSON.parse(text.trim().split("\n").pop()!);
 };
 
@@ -72,7 +73,10 @@ interface ModelFacts {
 async function readModelFacts(model: string): Promise<ModelFacts> {
   const info = await postJson("/api/show", { model });
   const format = (info as { details?: { format?: unknown } }).details?.format;
-  return { maxWindow: findContextLength(info) ?? 8_192, growsWhileChatting: typeof format === "string" && format !== "gguf" };
+  return {
+    maxWindow: findContextLength(info) ?? 8_192,
+    growsWhileChatting: typeof format === "string" && format !== "gguf",
+  };
 }
 
 /** Наибольшее окно, на котором модель обучена: `*.context_length` в model_info. */
@@ -81,10 +85,14 @@ export async function modelMaxWindow(model: string): Promise<number> {
 }
 
 function findContextLength(info: unknown): number | undefined {
-  const modelInfo = typeof info === "object" && info !== null ? (info as { model_info?: unknown }).model_info : undefined;
+  const modelInfo =
+    typeof info === "object" && info !== null
+      ? (info as { model_info?: unknown }).model_info
+      : undefined;
   if (typeof modelInfo !== "object" || modelInfo === null) return undefined;
   for (const [key, value] of Object.entries(modelInfo))
-    if (key.endsWith(".context_length") && typeof value === "number") return value;
+    if (key.endsWith(".context_length") && typeof value === "number")
+      return value;
   return undefined;
 }
 
@@ -95,18 +103,30 @@ interface LoadedSize {
 
 /** Размер `model` из ответа /api/ps или null, если её там нет. */
 function findLoadedSize(ps: unknown, model: string): LoadedSize | null {
-  const models = typeof ps === "object" && ps !== null ? (ps as { models?: unknown }).models : undefined;
+  const models =
+    typeof ps === "object" && ps !== null
+      ? (ps as { models?: unknown }).models
+      : undefined;
   if (!Array.isArray(models)) return null;
-  const entry = (models as { name?: unknown; model?: unknown; size?: unknown; size_vram?: unknown }[]).find(
-    (m) => m.model === model || m.name === model,
-  );
+  const entry = (
+    models as {
+      name?: unknown;
+      model?: unknown;
+      size?: unknown;
+      size_vram?: unknown;
+    }[]
+  ).find((m) => m.model === model || m.name === model);
   if (entry === undefined || typeof entry.size !== "number") return null;
-  return { size: entry.size, sizeVram: typeof entry.size_vram === "number" ? entry.size_vram : 0 };
+  return {
+    size: entry.size,
+    sizeVram: typeof entry.size_vram === "number" ? entry.size_vram : 0,
+  };
 }
 
 type MemoryReader = () => Promise<MemoryUse | null>;
 
-const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+const pause = (ms: number): Promise<void> =>
+  new Promise((done) => setTimeout(done, ms));
 
 /** Ollama освобождает память чуть позже, чем отвечает на выгрузку. */
 const UNLOAD_PAUSE_MS = 2_000;
@@ -119,11 +139,19 @@ async function unload(model: string, pauseMs: number): Promise<void> {
 
 /** Грузит модель с окном `window` и генерирует один токен, чтобы раннер выделил буферы. */
 async function load(model: string, window: number): Promise<LoadedSize> {
-  await postJson("/api/generate", { model, prompt: ".", stream: false, think: false, keep_alive: "5m", options: { num_ctx: window, num_predict: 1 } });
+  await postJson("/api/generate", {
+    model,
+    prompt: ".",
+    stream: false,
+    think: false,
+    keep_alive: "5m",
+    options: { num_ctx: window, num_predict: 1 },
+  });
   const response = await fetch(`${config.host}/api/ps`);
   const ps: unknown = await response.json();
   const loaded = findLoadedSize(ps, model);
-  if (loaded === null) throw new Error("Ollama не показала загруженную модель в /api/ps");
+  if (loaded === null)
+    throw new Error("Ollama не показала загруженную модель в /api/ps");
   return loaded;
 }
 
@@ -139,7 +167,11 @@ interface Probe {
   readonly pauseMs: number;
 }
 
-async function measure(model: string, window: number, probe: Probe): Promise<Load> {
+async function measure(
+  model: string,
+  window: number,
+  probe: Probe,
+): Promise<Load> {
   await unload(model, probe.pauseMs);
   const memory = probe.memory;
   const before = await memory();
@@ -149,10 +181,20 @@ async function measure(model: string, window: number, probe: Probe): Promise<Loa
 }
 
 /** Мелкие расхождения в байтах бывают; «на GPU» — это 99% и больше. */
-function toMeasurement(window: number, { loaded, before, after }: Load, budgetBytes: number): Measurement {
-  const grown = before !== null && after !== null ? after.usedBytes - before.usedBytes : null;
+function toMeasurement(
+  window: number,
+  { loaded, before, after }: Load,
+  budgetBytes: number,
+): Measurement {
+  const grown =
+    before !== null && after !== null
+      ? after.usedBytes - before.usedBytes
+      : null;
   const size = grown === null ? loaded.size : Math.max(loaded.size, grown);
-  const swapGrowth = before !== null && after !== null ? Math.max(0, after.swapBytes - before.swapBytes) : 0;
+  const swapGrowth =
+    before !== null && after !== null
+      ? Math.max(0, after.swapBytes - before.swapBytes)
+      : 0;
   return {
     window,
     size,
@@ -164,12 +206,20 @@ function toMeasurement(window: number, { loaded, before, after }: Load, budgetBy
   };
 }
 
-export const pushesToSwap = (m: Measurement): boolean => m.swapGrowth > SWAP_TOLERANCE;
+export const pushesToSwap = (m: Measurement): boolean =>
+  m.swapGrowth > SWAP_TOLERANCE;
 
-const fits = (m: Measurement): boolean => m.onGpu && m.withinBudget && !pushesToSwap(m);
+const fits = (m: Measurement): boolean =>
+  m.onGpu && m.withinBudget && !pushesToSwap(m);
 
 /** Окна от малого к большому, пока модель помещается; первое, где не поместилась, — последний замер. */
-async function measureWindows(model: string, maxWindow: number, budgetBytes: number, probe: Probe, log: (m: Measurement) => void): Promise<Measurement[]> {
+async function measureWindows(
+  model: string,
+  maxWindow: number,
+  budgetBytes: number,
+  probe: Probe,
+  log: (m: Measurement) => void,
+): Promise<Measurement[]> {
   const measurements: Measurement[] = [];
   const windows = CANDIDATES.filter((w) => w <= maxWindow);
   for (const window of windows) {
@@ -186,7 +236,12 @@ async function measureWindows(model: string, maxWindow: number, budgetBytes: num
 const pickWindow = (measurements: readonly Measurement[]): number | null =>
   measurements.filter(fits).at(-1)?.window ?? null;
 
-async function saveSettings(model: string, chosen: number, measurements: readonly Measurement[], measuredAt: string): Promise<void> {
+async function saveSettings(
+  model: string,
+  chosen: number,
+  measurements: readonly Measurement[],
+  measuredAt: string,
+): Promise<void> {
   const settings = { model, contextWindow: chosen, measuredAt, measurements };
   await mkdir(dirname(SETTINGS_FILE), { recursive: true });
   await writeFile(SETTINGS_FILE, JSON.stringify(settings, null, 2), "utf8");
@@ -194,15 +249,31 @@ async function saveSettings(model: string, chosen: number, measurements: readonl
 
 export async function tune(
   log: (m: Measurement) => void = () => {},
-  options: { budgetShare?: number; totalMemory?: number; memory?: MemoryReader; unloadPauseMs?: number } = {},
+  options: {
+    budgetShare?: number;
+    totalMemory?: number;
+    memory?: MemoryReader;
+    unloadPauseMs?: number;
+  } = {},
 ): Promise<TuneResult> {
   const model = config.models.main;
   const { maxWindow, growsWhileChatting } = await readModelFacts(model);
-  const budgetBytes = (options.totalMemory ?? totalmem()) * (options.budgetShare ?? 0.6);
-  const probe: Probe = { memory: options.memory ?? (() => readMemory()), pauseMs: options.unloadPauseMs ?? UNLOAD_PAUSE_MS };
-  const measurements = await measureWindows(model, maxWindow, budgetBytes, probe, log);
+  const budgetBytes =
+    (options.totalMemory ?? totalmem()) * (options.budgetShare ?? 0.6);
+  const probe: Probe = {
+    memory: options.memory ?? (() => readMemory()),
+    pauseMs: options.unloadPauseMs ?? UNLOAD_PAUSE_MS,
+  };
+  const measurements = await measureWindows(
+    model,
+    maxWindow,
+    budgetBytes,
+    probe,
+    log,
+  );
   const chosen = pickWindow(measurements);
-  if (chosen === null) return { maxWindow, budgetBytes, measurements, chosen, growsWhileChatting };
+  if (chosen === null)
+    return { maxWindow, budgetBytes, measurements, chosen, growsWhileChatting };
 
   // Оставляем модель загруженной с выбранным окном: первый ответ чата будет быстрым.
   const lastWindow = measurements.at(-1)?.window;
