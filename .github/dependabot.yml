@@ -1,0 +1,34 @@
+# Two ecosystems, one pull request per group each week.
+#
+# The commit prefixes are not cosmetic. release-please reads conventional
+# commits, and `build` and `ci` are sections in its config; without these
+# prefixes a Dependabot commit would land in the changelog as an unparsed line.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    # Runtime dependencies ship to whoever installs this package, so they get a
+    # pull request of their own instead of riding along with the toolchain.
+    groups:
+      dependencies:
+        dependency-type: production
+        patterns: ["*"]
+      dev-dependencies:
+        dependency-type: development
+        patterns: ["*"]
