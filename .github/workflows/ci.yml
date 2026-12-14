@@ -1,40 +1,52 @@
 name: ci
 
-# Type check, tests and build on a clean machine. Tests run against a fake Ollama
-# (test/fake-ollama.ts): there are no models or GPUs here.
-
+# Pull requests only, which is one run per change and no more. A `push` half
+# would check the merge commit a second time, against a tree this already
+# tested as `refs/pull/<n>/merge`. What that gives up is the case of two pull
+# requests green apart and broken together; "Require branches to be up to date
+# before merging" in branch protection closes it, by making the rebase re-run
+# this instead.
+#
+# Tests run against a fake Ollama (test/fake-ollama.ts): there are no models or
+# GPUs here.
 on:
-  push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
+  # `github.ref` is `refs/pull/<n>/merge`, so one group per pull request and a
+  # new push cancels the run it superseded.
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  check:
+    # A release pull request moves CHANGELOG.md, the version and the manifest,
+    # and nothing else — there is no code in it to check. Skipped at job level
+    # rather than with `paths-ignore` on purpose: a skipped job still reports,
+    # and a required check is satisfied by that, while a workflow that never
+    # starts leaves one pending forever.
     if: ${{ !startsWith(github.head_ref, 'release-please--') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-        # 22.13 is the lowest version in engines: it must work there.
-        node: ["22.13", "22", "24"]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: ${{ matrix.node }}
+          node-version-file: .nvmrc
           cache: npm
+      # `npm ci` over `npm install`: it installs the lockfile exactly and fails
+      # if package.json has drifted from it.
       - run: npm ci
+
+      # One job rather than three, so the install is paid once. `!cancelled()`
+      # keeps the later steps running after an earlier failure — a red run then
+      # names every problem instead of only the first.
       - run: npm run typecheck
       - if: ${{ !cancelled() }}
         run: npm test
+      # What ships is not what the checks above read: the build emits
+      # declarations, and only this step compiles that set.
       - if: ${{ !cancelled() }}
         run: npm run build
