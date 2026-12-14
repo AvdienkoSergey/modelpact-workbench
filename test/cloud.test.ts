@@ -55,7 +55,7 @@ test("a link that is down hands the turn to the next one", async () => {
   });
   const answer = await cloud.ask(request);
   assert.equal(answer.kind, "answered");
-  assert.equal(answer.kind === "answered" ? answer.side : "", "openai:gpt-4o-mini");
+  assert.equal(answer.side, "openai:gpt-4o-mini");
   assert.deepEqual(made, ["sonnet", "gpt-4o-mini"]);
 });
 
@@ -69,7 +69,7 @@ test("an answer outside the shape is not accepted from the last link either", as
   const cloud = createCloud({ ...SETTINGS, chain: "sonnet" }, () => makeMockProvider({ schemaReply: "не JSON" }));
   const answer = await cloud.ask(request);
   assert.equal(answer.kind, "unavailable");
-  assert.match(answer.kind === "unavailable" ? answer.reason : "", /не по схеме/);
+  assert.match(answer.reason, /не по схеме/);
 });
 
 test("after the budget is spent nothing is sent", async () => {
@@ -82,7 +82,7 @@ test("after the budget is spent nothing is sent", async () => {
   assert.equal((await cloud.ask(request)).kind, "answered");
   const second = await cloud.ask(request);
   assert.equal(second.kind, "unavailable");
-  assert.match(second.kind === "unavailable" ? second.reason : "", /бюджет/);
+  assert.match(second.reason, /бюджет/);
   assert.equal(calls, 1);
 });
 

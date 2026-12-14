@@ -59,7 +59,7 @@ export function splitWords(line: string, escapes: boolean = detectOs() !== "wind
     }
     if (escapes && ch === "\\" && i + 1 < line.length) {
       i++;
-      current += line[i];
+      current += line[i]!;
       hasWord = true;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
@@ -100,7 +100,7 @@ const isFile = (path: string): boolean => {
 };
 
 /** Быстрая проверка перед разбором: есть ли слово, похожее на начало пути (`/`, `~/`, `file://`, `C:\\`, `\\\\server`). */
-const PATH_START = /(^|\s)(['"]?)(~[\/\\]|\/|file:\/\/|[A-Za-z]:[\\/]|\\\\)/;
+const PATH_START = /(^|\s)(['"]?)(~[/\\]|\/|file:\/\/|[A-Za-z]:[\\/]|\\\\)/;
 
 /** Где читаются пути: правила ОС и проверка файла (тесты передают свою). */
 export interface PathPlace {

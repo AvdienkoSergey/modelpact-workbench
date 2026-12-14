@@ -37,7 +37,7 @@ export const parseInstant = (s: unknown): Result<Instant> =>
   typeof s === "string" && !Number.isNaN(Date.parse(s)) ? ok(new Date(s).toISOString() as Instant) : fail(`ожидалась дата ISO, а не ${JSON.stringify(s)}`);
 
 // Управляющие символы (в том числе ESC от цветов ANSI) в подписи сломали бы ширину строки.
-// eslint-disable-next-line no-control-regex
+ 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 export const parseLabel = (s: unknown): Result<Label> => {
   if (typeof s !== "string") return fail(`ожидалась строка, а не ${JSON.stringify(s)}`);

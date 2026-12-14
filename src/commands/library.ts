@@ -258,7 +258,7 @@ export async function graphCommand(arg: string, store: KnowledgeStore, report: R
   }
   if (sub === "verify" || sub === "unverify") {
     const what = rest.join(" ").trim();
-    if (what === "") return say(muted(`/graph ${sub} <тема | понятие | id>`));
+    if (what === "") { say(muted(`/graph ${sub} <тема | понятие | id>`)); return; }
     await markVerified(what, sub === "verify", say);
     return;
   }
@@ -272,7 +272,7 @@ export async function graphCommand(arg: string, store: KnowledgeStore, report: R
   }
   if (sub === "build") {
     const topic = rest.join(" ").trim();
-    if (topic === "") return say(muted(`/graph build <тема> — например: /graph build ${library.topicExample}`));
+    if (topic === "") { say(muted(`/graph build <тема> — например: /graph build ${library.topicExample}`)); return; }
     const skill = await loadGraphSkill();
     const stats = await buildTopic(topic, { ask: ollamaJson, store, out: say, skill, library });
     say(good(`✓ «${topic}»: ${stats.concepts} понятий, ${stats.sources} источников, ${stats.seconds.toFixed(0)} с → knowledge/граф.md`));
@@ -282,12 +282,12 @@ export async function graphCommand(arg: string, store: KnowledgeStore, report: R
     return;
   }
   const graph = await loadGraph();
-  if (graph.concepts.length === 0) return say(muted("граф пуст — /graph build <тема> (оглавления: /graph toc)"));
+  if (graph.concepts.length === 0) { say(muted("граф пуст — /graph build <тема> (оглавления: /graph toc)")); return; }
   showGraphSummary(graph, say);
 }
 
 export async function planCommand(goal: string, say: (...parts: Part[]) => void, library: SubjectLibrary): Promise<void> {
-  if (goal.trim() === "") return say(muted(`/plan <цель> — например: /plan ${library.goalExample}`));
+  if (goal.trim() === "") { say(muted(`/plan <цель> — например: /plan ${library.goalExample}`)); return; }
   const tocs = await loadTocsOrEmpty();
   const graph = await loadGraph();
   say(lessonPlan(graph, tocs, goal.trim()));

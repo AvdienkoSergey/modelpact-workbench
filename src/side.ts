@@ -14,7 +14,7 @@ import { basename, dirname, resolve } from "node:path";
 
 import { config, ENTRY, HOME, ROOT } from "./config.js";
 import { bad, good, muted, plain, type Span } from "./ui/text.js";
-import { blockToAnsi, isQuitKey, terminal, colorFromEnv, columnsOr, isAlive, layoutOf, type LayoutSource, loadPanelLayout, PANEL_CONFIG_FILE, type PanelView, parsePid, type Pid, readSnapshot, sidePanel, SNAPSHOT_FILE, type Stored } from "./ui/index.js";
+import { blockToAnsi, isQuitKey, terminal, colorFromEnv, columnsOf, columnsOr, rowsOf, isAlive, layoutOf, type LayoutSource, loadPanelLayout, PANEL_CONFIG_FILE, type PanelView, parsePid, type Pid, readSnapshot, sidePanel, SNAPSHOT_FILE, type Stored } from "./ui/index.js";
 import { describeError } from "./errors.js";
 import { findCommand, runCommand, type Command } from "./platform/command.js";
 import { chooseSplitMethod, describeManualSplit, explainSplitFailure, type PanelLaunch, planSplit, type SplitMethod } from "./platform/split.js";
@@ -42,8 +42,8 @@ export async function side(title: string): Promise<void> {
   let source: LayoutSource = await loadPanelLayout();
   const draw = (): void => {
     const folders = readFolders(layoutOf(source).folders);
-    const block = sidePanel(panelView(readSnapshot()), columnsOr((out.columns ?? 30) - 2, 30), { source, folders, title });
-    const rows = block.slice(0, Math.max(1, (out.rows ?? 40) - 1)).map((line) => [plainSpace, ...line]);
+    const block = sidePanel(panelView(readSnapshot()), columnsOr(columnsOf(out, 30) - 2, 30), { source, folders, title });
+    const rows = block.slice(0, Math.max(1, rowsOf(out, 40) - 1)).map((line) => [plainSpace, ...line]);
     out.write(`${terminal.home}${blockToAnsi(paint, rows)}`);
   };
   markPanel();
@@ -163,7 +163,7 @@ export function describeSplitOutcome(outcome: SplitOutcome): Span[] {
 }
 
 /** Открывает панель справа от чата так, как умеет этот терминал. Ширина — из side-panel.ts. */
-export async function openSplit(columns = process.stdout.columns ?? 160): Promise<SplitOutcome> {
+export async function openSplit(columns = columnsOf(process.stdout, 160)): Promise<SplitOutcome> {
   const method = detectSplitMethod();
   if (method.kind === "manual") return { kind: "manual", hint: describeManualSplit(method) };
   const { width } = layoutOf(await loadPanelLayout());

@@ -46,7 +46,7 @@ export const ollamaJson: AskJson = async (system, user, schema) => {
   }
   const body: unknown = await response.json();
   const content = asRecord(asRecord(body).message).content;
-  return JSON.parse(typeof content === "string" ? content : "");
+  return JSON.parse(typeof content === "string" ? content : "") as unknown;
 };
 
 // ── Разбор ответов модели: каждое поле необязательно, мусор отбрасывается ──

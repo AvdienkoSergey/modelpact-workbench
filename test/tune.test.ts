@@ -31,7 +31,7 @@ test("takes the biggest window that fits fully on the GPU", async () => {
   assert.equal(result.chosen, 65536);
   assert.equal(result.measurements.at(-1)!.window, 98304);
   assert.equal(result.measurements.at(-1)!.onGpu, false);
-  const saved = JSON.parse(await readFile(join(home, "data", "settings.json"), "utf8"));
+  const saved = JSON.parse(await readFile(join(home, "data", "settings.json"), "utf8")) as { contextWindow?: number };
   assert.equal(saved.contextWindow, 65536);
 });
 

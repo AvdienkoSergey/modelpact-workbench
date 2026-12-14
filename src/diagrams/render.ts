@@ -167,11 +167,11 @@ export function makeMermaidCliRenderer(options: MermaidCliOptions): MermaidCliRe
   const os = detectOs();
   let cliState: MermaidCliState = { kind: "unknown" };
 
-  const findExecutable = async (): Promise<string | null> => {
+  const findExecutable = (): Promise<string | null> => {
     // Папки Homebrew раньше PATH: сплит или новое окно могут не загрузить профиль оболочки.
     const candidates = definedPaths([env.WB_MMDC, options.projectBin, "/opt/homebrew/bin/mmdc", "/usr/local/bin/mmdc", "mmdc"]);
     const found = candidates.map((candidate) => findProgram(candidate, os, env)).find((path) => path !== null);
-    return found ?? null;
+    return Promise.resolve(found ?? null);
   };
 
   const findInstalledBrowser = (): Promise<string | null> => findFirstExisting(definedPaths([env.WB_CHROME, ...findLocalBrowserPaths(os, env)]));

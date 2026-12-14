@@ -93,7 +93,7 @@ function parseJson(text: string, file: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`${file}: не JSON (${describeError(error)})`);
+    throw new Error(`${file}: не JSON (${describeError(error)})`, { cause: error });
   }
 }
 

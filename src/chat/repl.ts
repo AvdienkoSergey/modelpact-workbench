@@ -35,7 +35,9 @@ import {
   attachmentLine,
   bad,
   buildSnapshot,
+  columnsOf,
   good,
+  isTerminal,
   muted,
   plural,
   statusLine,
@@ -110,10 +112,10 @@ const VERDICTS_FILE = resolve(config.paths.data, "reviews.jsonl");
 const isQuitCommand = (text: string): boolean => text === "/quit" || text === "/exit" || text === "/q";
 
 /** Поток ответа модели: размеченный Markdown или как есть при WB_MARKDOWN=off. */
-type AnswerStream = { readonly push: (delta: string) => void; readonly end: () => void };
+interface AnswerStream { readonly push: (delta: string) => void; readonly end: () => void }
 
 export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliRenderer, diagramsDir: string, subject: Subject, firstQuestion?: string): Promise<void> {
-  const tty = process.stdin.isTTY === true;
+  const tty = isTerminal(process.stdin);
   const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: tty });
   const screen = createChatScreen(rl, tty);
   const { ask, line, write } = screen;
@@ -122,7 +124,7 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
 
   /** Картинка инструмента или команды предмета (график симуляции): в терминале или путём к файлу. */
   const showImage = async (png: string, caption: readonly string[]): Promise<void> => {
-    if (imageSupport.kind === "supported") write(await diagrams.readImageForTerminal(png as diagrams.PngPath, process.stdout.columns ?? 80, "full"));
+    if (imageSupport.kind === "supported") write(await diagrams.readImageForTerminal(png as diagrams.PngPath, columnsOf(process.stdout, 80), "full"));
     else line(muted(`▣ картинка: ${png}`));
     for (const text of caption) line(text);
   };
@@ -167,7 +169,7 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
       success: (text) => line(good(`✓ ${text}`)),
       raw: (text) => write(text),
       eraseLastLine: () => void process.stdout.write(terminal.eraseLineAbove),
-      columns: () => process.stdout.columns ?? 80,
+      columns: () => columnsOf(process.stdout, 80),
     },
     imageSupport,
     openInBrowser: diagrams.makeBrowserOpener(diagramsDir),
@@ -272,7 +274,7 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
     if (process.env.WB_MARKDOWN === "off") {
       return createLeakFilter(write);
     }
-    const markdown = new MarkdownStream(write, { color: paint.color, width: process.stdout.columns ?? 80, hideMermaid });
+    const markdown = new MarkdownStream(write, { color: paint.color, width: columnsOf(process.stdout, 80), hideMermaid });
     const filter = createLeakFilter((text) => markdown.push(text));
     return {
       push: filter.push,
@@ -532,6 +534,8 @@ export async function chat(store: KnowledgeStore, renderer: diagrams.MermaidCliR
       );
       answer.end();
       if (!result.ok && !busy.signal.aborted) line(bad(`✗ ${result.error}`));
+      // `answered` is set inside the delta callback, which TypeScript does not follow.
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (answered) line("");
       if (result.ok && result.truncated) line(warn(`! ответ обрезан по длине — упёрся в потолок ${config.maxTokens} токенов (WB_MAX_TOKENS; 0 — без потолка). Попросите «продолжи», если нужно дальше.`));
       if (result.ok && diagramAsked) {

@@ -138,7 +138,7 @@ export async function indexFile(store: KnowledgeStore, fullPath: string, log: In
 /** Векторы файла, которые можно взять снова; векторы другой модели эмбеддингов несравнимы с новыми — тогда пусто. */
 function readReusableVectors(store: KnowledgeStore, key: string, meta: DocMeta): Map<string, Float32Array> {
   const sameModel = store.modelOf(key) === meta.model;
-  return sameModel ? store.vectorsOf(key) : new Map();
+  return sameModel ? store.vectorsOf(key) : new Map<string, Float32Array>();
 }
 
 /** Эмбеддинги фрагментов по ключу фрагмента. Имя файла в начале помогает поиску: «даташит ESP32» находит и сам файл. */

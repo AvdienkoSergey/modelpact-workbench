@@ -10,11 +10,11 @@ import { paint } from "../console.js";
 import { blockToAnsi, lineToAnsi, terminal, toBlock, type Block, type Line, type Part, type Report, type Span } from "../ui/index.js";
 
 /** Ввод строк чата: `read` ждёт следующую строку (null — ввод закончился). */
-type LineReader = {
+interface LineReader {
   readonly read: (prompt: string) => Promise<string | null>;
   /** Приглашение на экране, человек может печатать. */
   readonly isWaiting: () => boolean;
-};
+}
 
 /**
  * Своя очередь строк: так живой ввод в терминале и ввод из файла или трубы

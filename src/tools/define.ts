@@ -81,8 +81,7 @@ export function wrapTool(spec: ToolSpec, ctx: Pick<ToolContext, "onCall" | "onRe
       ctx.onCall(spec.name, args);
       try {
         // Сигнал хода идёт дальше в инструмент: отменённый ход останавливает и чтение, и поиск по файлам.
-        const turnSignal = signal ?? new AbortController().signal;
-        const output = await spec.run(args, turnSignal);
+        const output = await spec.run(args, signal);
         const text = clipToolText(output);
         ctx.onResult(spec.name, true, text);
         return text;

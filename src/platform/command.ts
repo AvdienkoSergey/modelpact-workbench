@@ -95,7 +95,8 @@ export function runCommand(cmd: Command, options: ExecFileOptions = {}): Promise
     execFile(cmd.program, [...cmd.args], settings, (error, stdout, stderr) => {
       const output = { stdout: String(stdout), stderr: String(stderr) };
       if (error === null) done(output);
-      else fail(Object.assign(error, output));
+      // ExecFileException is an Omit<> of Error, which the lint rule no longer recognises as one.
+      else fail(Object.assign(error as Error, output));
     });
   });
 }

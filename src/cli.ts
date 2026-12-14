@@ -136,7 +136,7 @@ const CLI_USAGE = [
 const isHelpCommand = (command: string | undefined): boolean => command === "help" || command === "--help" || command === "-h";
 
 /** Команда вне чата: её ошибка — не падение, а код выхода 1 с сообщением; false — отказ, о котором команда уже сказала. */
-async function exitCodeOf(action: () => Promise<void | boolean>): Promise<number> {
+async function exitCodeOf(action: () => Promise<unknown>): Promise<number> {
   try {
     const done = await action();
     return done === false ? 1 : 0;

@@ -48,11 +48,11 @@ export interface WorkbenchLaunch {
  */
 function silenceSqliteWarning(): void {
   const originalEmit = process.emitWarning.bind(process);
-  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+  process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
     const text = typeof warning === "string" ? warning : warning.message;
     if (/SQLite/i.test(text)) return;
-    return (originalEmit as (...args: unknown[]) => void)(warning, ...rest);
-  }) as typeof process.emitWarning;
+    (originalEmit as (...args: unknown[]) => void)(warning, ...rest);
+  };
 }
 
 /**

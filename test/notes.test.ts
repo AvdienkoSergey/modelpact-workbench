@@ -38,9 +38,9 @@ const sample = () => ({
 });
 
 test("turns are numbered as question-answer pairs", () => {
-  assert.deepEqual(sample().blocks.map((b) => (b.kind === "turn" ? `${b.n}${b.role[0]}` : "")), ["1u", "1a", "2u", "2a", "3u", "3a"]);
+  assert.deepEqual(sample().blocks.map((b) => `${b.n}${b.role[0]}`), ["1u", "1a", "2u", "2a", "3u", "3a"]);
   assert.equal(lastTurn(sample()), 3);
-  assert.deepEqual(toBlocks([{ role: "user", content: "x" }], 8).map((b) => (b.kind === "turn" ? b.n : 0)), [8]);
+  assert.deepEqual(toBlocks([{ role: "user", content: "x" }], 8).map((b) => b.n), [8]);
 });
 
 test("the file reads back with no loss, even with ### inside an answer", () => {
@@ -54,7 +54,7 @@ test("the file reads back with no loss, even with ### inside an answer", () => {
 
 test("choosing: ranges, exceptions, summaries, all", () => {
   const note = sample();
-  const pick = (arg: string) => note.blocks.filter((b) => isSelected(b, parseSelection(arg, note))).map((b) => (b.kind === "turn" ? b.n : -1));
+  const pick = (arg: string) => note.blocks.filter((b) => isSelected(b, parseSelection(arg, note))).map((b) => b.n);
   assert.deepEqual(pick("1-3 -2"), [1, 1, 3, 3]);
   assert.deepEqual(pick("2"), [2, 2]);
   assert.deepEqual(pick(""), [1, 1, 2, 2, 3, 3]);

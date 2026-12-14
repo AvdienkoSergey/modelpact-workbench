@@ -35,7 +35,7 @@ const fixedText = 'flowchart LR\n  NO["NO"] -->|"Открыто"| L["Лампа"
 const drawsTo = (png: string): Renderer => async () => ({ kind: "drawn", png: png as PngPath });
 /** Рисовальщик, который отвергает стрелки к простому тексту, как настоящий mermaid. */
 const strictRender = (png: string): Renderer => async (source) =>
-  /--- "/.test(source.text) ? { kind: "syntax", problem: { message: "Parse error on line 2:", detail: "Parse error on line 2:\nExpecting 'NODE_STRING', got 'STR'" } } : { kind: "drawn", png: png as PngPath };
+  source.text.includes('--- "') ? { kind: "syntax", problem: { message: "Parse error on line 2:", detail: "Parse error on line 2:\nExpecting 'NODE_STRING', got 'STR'" } } : { kind: "drawn", png: png as PngPath };
 
 // ── Разбор ──────────────────────────────────────────────────────────────────
 
@@ -223,7 +223,9 @@ test("drawDiagramsInLastAnswer: without mermaid-cli — one hint per chat, the d
 test("runDiagramCommand: no argument asks to draw, text-only opens in the browser, a wrong number gives a clear error", async () => {
   const f = fakeDeps({ answer: `\`\`\`mermaid\n${broken}\n\`\`\``, render: strictRender("/tmp/r.png") });
   let requested = 0;
-  const deps = { ...f.deps, requestDiagram: async () => void requested++ };
+  const deps = { ...f.deps, requestDiagram: async () => {
+    requested++;
+  } };
   const session = await drawDiagramsInLastAnswer(createDiagramSession(), f.deps);
   assert.equal(session.diagrams[0]!.state.kind, "text-only");
   await runDiagramCommand(session, "", deps);

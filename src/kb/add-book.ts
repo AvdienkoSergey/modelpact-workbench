@@ -33,7 +33,7 @@ export interface AddBookDeps {
   readonly say: (line: string) => void;
 }
 
-type Refused = { readonly kind: "refused"; readonly reason: string };
+interface Refused { readonly kind: "refused"; readonly reason: string }
 
 export type AddBookOutcome =
   | { readonly kind: "added"; readonly file: string; readonly id: string; readonly recognized: boolean; readonly layer: TextLayer }

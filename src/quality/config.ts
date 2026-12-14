@@ -161,7 +161,7 @@ const changedAt = (file: string): number => {
  */
 export async function loadQuality(file = QUALITY_FILE, defaults: Quality = DEFAULT_QUALITY): Promise<LoadedQuality> {
   const changed = changedAt(file);
-  if (cached !== null && cached.file === file && cached.changed === changed && cached.defaults === defaults) return cached.loaded;
+  if (cached?.file === file && cached.changed === changed && cached.defaults === defaults) return cached.loaded;
   const exported = await importSettings(file, "defineQuality");
   const loaded = toLoaded(exported, defaults);
   cached = { file, changed, defaults, loaded };

@@ -31,7 +31,7 @@ export async function startFakeOllama(): Promise<FakeOllama> {
   const sizeFor = (window: number) => 8e9 + window * 80_000;
   const server: Server = createServer((req, res) => {
     let raw = "";
-    req.on("data", (chunk) => (raw += chunk));
+    req.on("data", (chunk: Buffer) => (raw += chunk.toString()));
     req.on("end", () => {
       const body = raw === "" ? {} : (JSON.parse(raw) as Record<string, unknown>);
       if (req.url === "/api/tags") {
@@ -97,7 +97,7 @@ export async function startFakeOllama(): Promise<FakeOllama> {
         };
         if (last.role === "tool") {
           say(`По расчёту: ${last.content.split("\n")[1] ?? last.content}`);
-        } else if (Array.isArray(body.tools) && /^\[автопроверка\]/.test(last.content)) {
+        } else if (Array.isArray(body.tools) && last.content.startsWith("[автопроверка]")) {
           // Просьба пересчитать числа без источника — модель вызывает калькулятор.
           lines.push({
             message: { role: "assistant", content: "", tool_calls: [{ function: { name: "led_resistor", arguments: { supply_V: 9, ledVoltage_V: 2, current_mA: 20 } } }] },
@@ -115,15 +115,15 @@ export async function startFakeOllama(): Promise<FakeOllama> {
           });
         } else if (Array.isArray(body.tools) && /как сжимать/i.test(last.content)) {
           lines.push({ message: { role: "assistant", content: "", tool_calls: [{ function: { name: "load_skill", arguments: { name: "конспекты" } } }] }, done: false });
-        } else if (/код стенда/.test(last.content)) {
+        } else if (last.content.includes('код стенда')) {
           say("7341");
-        } else if (/литий-ионную/.test(last.content)) {
+        } else if (last.content.includes('литий-ионную')) {
           say("До 4.2 В на ячейку.");
         } else if (last.images !== undefined) {
           say(`Вижу картинку (${last.images.length} шт.).`);
-        } else if (/Сожми эти ходы/.test(last.content)) {
+        } else if (last.content.includes('Сожми эти ходы')) {
           say("- главное: резистор 150 Ω");
-        } else if (/не рисуется/.test(last.content)) {
+        } else if (last.content.includes('не рисуется')) {
           say('```mermaid\nflowchart LR\n  NO["NO"] -->|"Открыто по умолчанию"| L["Лампа"]\n```');
         } else if (/нарисуй сломанную схему/i.test(last.content)) {
           say('Схема:\n\n```mermaid\nflowchart LR\n  NO --- "Открыто по умолчанию"\n```');

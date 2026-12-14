@@ -331,6 +331,9 @@ function chooseTitle(id: string, metaTitle: string, pageTexts: readonly string[]
 type PdfDocument = Awaited<ReturnType<typeof import("unpdf")["getDocumentProxy"]>>;
 type OutlineItem = Awaited<ReturnType<PdfDocument["getOutline"]>>[number];
 
+/** pdf.js отдаёт null вместо закладок у книги без оглавления, хотя типы обещают массив. */
+const listOrEmpty = <T>(items: readonly T[] | null | undefined): readonly T[] => items ?? [];
+
 async function readMetaTitle(pdf: PdfDocument): Promise<string> {
   const meta = await pdf.getMetadata().catch(() => null);
   const info: object | undefined = meta?.info;
@@ -344,7 +347,7 @@ async function readOutline(pdf: PdfDocument, items: readonly OutlineItem[], dept
   for (const item of items) {
     const from = await findOutlinePage(pdf, item);
     if (from !== null) headings.push({ title: item.title.trim(), level: depth, from });
-    const nested = await readOutline(pdf, item.items ?? [], depth + 1);
+    const nested = await readOutline(pdf, listOrEmpty(item.items as OutlineItem[] | null), depth + 1);
     headings.push(...nested);
   }
   return headings;
@@ -355,7 +358,7 @@ async function findOutlinePage(pdf: PdfDocument, item: OutlineItem): Promise<num
   try {
     const dest = typeof item.dest === "string" ? await pdf.getDestination(item.dest) : item.dest;
     if (!Array.isArray(dest) || dest[0] === undefined) return null;
-    const index = await pdf.getPageIndex(dest[0]);
+    const index = await pdf.getPageIndex(dest[0] as Parameters<PdfDocument["getPageIndex"]>[0]);
     return index + 1;
   } catch {
     return null;
@@ -370,7 +373,7 @@ export async function buildToc(file: string, pathKey: string, library: SubjectLi
   const pages = pdf.numPages;
   const id = bookId(file);
   const metaTitle = await readMetaTitle(pdf);
-  const outlineItems = (await pdf.getOutline()) ?? [];
+  const outlineItems = listOrEmpty(await pdf.getOutline());
   const outline = await readOutline(pdf, outlineItems, 0);
   const { text: pageTexts } = await extractText(pdf, { mergePages: false });
   const book = { id, file: pathKey, title: chooseTitle(id, metaTitle, pageTexts, library), pages };

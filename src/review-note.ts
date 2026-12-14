@@ -138,8 +138,8 @@ function collectOutput(child: ChildProcess, describeSpawnError: (error: Error) =
   return new Promise((done, fail) => {
     let stdout = "";
     let stderr = "";
-    child.stdout?.on("data", (d) => (stdout += d));
-    child.stderr?.on("data", (d) => (stderr += d));
+    child.stdout?.on("data", (d: Buffer) => (stdout += d.toString()));
+    child.stderr?.on("data", (d: Buffer) => (stderr += d.toString()));
     child.on("error", (error) => fail(describeSpawnError(error)));
     child.on("close", (code) => done({ code: code ?? 1, stdout, stderr }));
   });
@@ -174,7 +174,7 @@ function spawnClaude(args: readonly string[], prompt: string): Promise<ProcessOu
   return Promise.race([output, limit.expired]).finally(limit.clear);
 }
 
-type ClaudeOutput = { is_error?: boolean; result?: unknown; structured_output?: unknown };
+interface ClaudeOutput { is_error?: boolean; result?: unknown; structured_output?: unknown }
 
 /** JSON из stdout claude -p или null — тогда ниже понятная ошибка. */
 function parseClaudeOutput(stdout: string): ClaudeOutput | null {

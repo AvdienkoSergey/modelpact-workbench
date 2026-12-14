@@ -43,7 +43,6 @@ test("printed pages → PDF: the shift comes from titles in the text, a single m
   pages[42 - 1] = "см. Переменный ток в катушке"; // упоминание на другой странице
   const result = mapPrinted(entries, pages);
   assert.equal(result.kind, "mapped");
-  if (result.kind !== "mapped") return;
   assert.deepEqual(result.mapped.map((e) => e.from), [15, 25, 35, 45]);
   assert.match(result.note, /сдвиг \+5/);
 });

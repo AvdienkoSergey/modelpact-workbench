@@ -98,7 +98,7 @@ export function parseTocId(id: string, tocs: readonly BookToc[]): { toc: BookToc
   if (m === null) return null;
   const toc = tocs.find((t) => t.id === m[1]);
   const index = Number(m[2]);
-  return toc === undefined || toc.entries[index] === undefined ? null : { toc, index };
+  return toc?.entries[index] === undefined ? null : { toc, index };
 }
 
 /** Источник для проверяющего — номером раздела, если раздел есть в оглавлении. */

@@ -122,6 +122,9 @@ function requireSchema(schema: JsonSchema | null): JsonSchema {
 
 type Verdict = Review["verdict"];
 
+/** Поле записи как текст: модель иногда пишет число вместо строки, а объект в тексте замечания бесполезен. */
+const textOf = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value) : "");
+
 const isVerdict = (value: unknown): value is Verdict => value === "ok" || value === "minor" || value === "wrong";
 
 /** Одна запись проверяющего; «верно» и запись без текста проблемы — не замечания: null. */
@@ -130,9 +133,9 @@ function parseIssue(raw: unknown): Issue | null {
   const item = raw as Record<string, unknown>;
   if (item.kind === "верно") return null;
   const issue: Issue = {
-    claim: String(item.claim ?? ""),
-    problem: String(item.problem ?? ""),
-    correct: String(item.correct ?? ""),
+    claim: textOf(item.claim),
+    problem: textOf(item.problem),
+    correct: textOf(item.correct),
     severity: severityOf(item.kind, item.danger === true),
   };
   return issue.problem.trim() === "" ? null : issue;

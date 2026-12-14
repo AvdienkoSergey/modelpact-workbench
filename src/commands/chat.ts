@@ -128,7 +128,7 @@ async function captureImage(kind: CaptureKind): Promise<string> {
   try {
     await runCommand(plan.command);
   } catch (error) {
-    if (kind === "paste") throw new Error(describeEmptyClipboard(os));
+    if (kind === "paste") throw new Error(describeEmptyClipboard(os), { cause: error });
     throw error;
   }
   // Отменённый выбор не оставляет файла (или оставляет пустой): так и говорим, а не прикладываем пустоту.
@@ -200,7 +200,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       bench.linkNote(path);
     } else if (/^\d+$/.test(words)) {
       const picked = notes[Number(words) - 1];
-      if (picked === undefined) return line(bad(`✗ нет конспекта №${words}`), muted(" — /notes"));
+      if (picked === undefined) { line(bad(`✗ нет конспекта №${words}`), muted(" — /notes")); return; }
       bench.linkNote(picked.path);
     } else if (words !== "") {
       const existing = notes.find((n) => n.title.toLowerCase() === words.toLowerCase());
@@ -212,7 +212,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       const answer = (reply ?? "").trim();
       if (/^\d+$/.test(answer)) {
         const picked = notes[Number(answer) - 1];
-        if (picked === undefined) return line(bad(`✗ нет конспекта №${answer}`));
+        if (picked === undefined) { line(bad(`✗ нет конспекта №${answer}`)); return; }
         bench.linkNote(picked.path);
       } else {
         const title = titleOrFirstQuestion(answer);
@@ -237,7 +237,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
     await ctx.keepUnsaved();
     bench.linkNote(null);
     const problem = await bench.setProject(slug);
-    if (problem !== null) return line(bad(`✗ ${problem}`));
+    if (problem !== null) { line(bad(`✗ ${problem}`)); return; }
     await indexProjectReadme(store, slug);
     const { project, notes } = await ctx.snapshot();
     const where = project.kind === "none" ? "без проекта, конспекты в journal/" : `проект ${project.name}`;
@@ -287,14 +287,14 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       const words = arg.trim().normalize("NFC");
       const { all, active } = bench.skills();
       if (words === "") {
-        if (all.length === 0) return line(muted("навыков нет — создайте skills/<имя>.md (см. README)"));
+        if (all.length === 0) { line(muted("навыков нет — создайте skills/<имя>.md (см. README)")); return; }
         const rows = nonEmpty(all.map((sk) => ({ name: labelOr(sk.name, "навык"), description: sk.description, tokens: clampCount(estimateTokens(sk.body)), active: active.has(sk.name) })));
         if (rows !== null) screen.show(skillsList(rows));
         return;
       }
       const off = /^(off|выкл)\s+/i.exec(words);
       const name = off === null ? words : words.slice(off[0].length).trim();
-      if (!all.some((s) => s.name === name)) return line(bad(`✗ нет навыка ${name}`), muted(" — /skill покажет список"));
+      if (!all.some((s) => s.name === name)) { line(bad(`✗ нет навыка ${name}`), muted(" — /skill покажет список")); return; }
       const problem = await bench.toggleSkill(name, off === null);
       line(problem === null ? good(`✓ навык «${name}» ${off === null ? "включён" : "выключен"}`) : bad(`✗ ${problem}`));
     },
@@ -303,7 +303,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
     open: async (arg) => {
       const notes = await listNotes(bench.project);
       const picked = notes[Number(arg.trim()) - 1];
-      if (picked === undefined) return line(bad(`✗ нет конспекта №${arg.trim()}`), muted(notes.length === 0 ? " — конспектов пока нет, /save создаст" : ` — есть 1–${notes.length}, список: /notes`));
+      if (picked === undefined) { line(bad(`✗ нет конспекта №${arg.trim()}`), muted(notes.length === 0 ? " — конспектов пока нет, /save создаст" : ` — есть 1–${notes.length}, список: /notes`)); return; }
       await ctx.keepUnsaved();
       const note = await readNote(picked.path);
       const opened = await openNote(picked.path, note);
@@ -315,7 +315,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
     },
     note: async () => {
-      if (bench.note === null) return line(muted("разговор не привязан к конспекту — /save или /open"));
+      if (bench.note === null) { line(muted("разговор не привязан к конспекту — /save или /open")); return; }
       const note = await readNote(bench.note.path);
       line(strong(/^#\s+(.+)$/m.exec(note.header)?.[1] ?? bench.note.path));
       for (const block of note.blocks) {
@@ -329,13 +329,13 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       line(muted("сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7), /squeeze s1 12 (выжимка и ход), /squeeze (всё)"));
     },
     squeeze: async (arg) => {
-      if (bench.note === null) return line(muted("сначала откройте конспект: /open <номер> или /save"));
+      if (bench.note === null) { line(muted("сначала откройте конспект: /open <номер> или /save")); return; }
       await ctx.saveIfUnsaved();
       const path = bench.note.path;
       const note = await readNote(path);
       const selection = parseSelection(arg, note);
       const selected = note.blocks.filter((b) => isSelected(b, selection));
-      if (selected.length === 0) return line(bad("✗ таких ходов в конспекте нет"), muted(" — /note покажет номера"));
+      if (selected.length === 0) { line(bad("✗ таких ходов в конспекте нет"), muted(" — /note покажет номера")); return; }
       line(muted(`сжимаю моделью: ${plural(selected.length, ["блок", "блока", "блоков"])}…`));
       const nextId = note.blocks.reduce((max, b) => (b.kind === "summary" ? Math.max(max, b.id) : max), 0) + 1;
       // Модель не пересказывает схемы: переносим их из сжатых ходов как есть, с картинками.
@@ -360,7 +360,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
     },
     attach: async (arg) => {
       const paths = splitWords(arg).map((p) => resolve(expandPath(p)));
-      if (paths.length === 0) return line(muted("укажите путь: /attach ~/Desktop/схема.png"));
+      if (paths.length === 0) { line(muted("укажите путь: /attach ~/Desktop/схема.png")); return; }
       await ctx.attach(paths);
     },
     shot: async () => {
@@ -388,16 +388,16 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
     },
     library: () => {
       const docs = store.docs();
-      if (docs.length === 0) return line(muted("библиотека пуста: положите PDF/MD/TXT в library/ и выполните /index"));
+      if (docs.length === 0) { line(muted("библиотека пуста: положите PDF/MD/TXT в library/ и выполните /index")); return; }
       for (const doc of docs) line(`  ${doc.path} `, muted(`(${doc.chunks})`));
     },
     search: async (arg) => {
-      if (arg.trim() === "") return line(muted("/search <запрос> — в книгах и документах; /search notes <запрос> — в конспектах"));
+      if (arg.trim() === "") { line(muted("/search <запрос> — в книгах и документах; /search notes <запрос> — в конспектах")); return; }
       lastHits = await searchLibrary(store, arg, true);
       if (lastHits.length > 0) line(muted("отправить модели вместе со следующим вопросом: /use 1 3 (номера) или /use (все)"));
     },
     use: (arg) => {
-      if (lastHits.length === 0) return line(muted("сначала найдите что-нибудь: /search <запрос>"));
+      if (lastHits.length === 0) { line(muted("сначала найдите что-нибудь: /search <запрос>")); return; }
       const numbers = arg.trim() === "" ? lastHits.map((_, i) => i + 1) : arg.split(/[\s,]+/).filter(Boolean).map(Number);
       for (const n of numbers) {
         const hit = lastHits[n - 1];
@@ -415,13 +415,13 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
       const word = arg.trim().toLowerCase();
       const mode = /^(auto|авто)$/.test(word) ? "auto" : parseSwitch(word);
       if (mode !== null) bench.thinkMode = mode;
-      else if (word !== "") return line(muted("/think on | off | auto"));
+      else if (word !== "") { line(muted("/think on | off | auto")); return; }
       const what = { on: "на каждом ходе (медленнее, для сложной отладки)", off: "только по «Подумай» в вопросе", auto: "по «Подумай», ключевым словам (не работает, греется, что выбрать…) и длинным вопросам" };
       line(muted(`рассуждения: ${what[bench.thinkMode]}`));
     },
     "review-note": async (arg) => {
       const path = await findReviewPath(arg.trim());
-      if (path === undefined) return line(muted("/review-note [номер из /notes | путь] — без аргумента проверяется текущий конспект"));
+      if (path === undefined) { line(muted("/review-note [номер из /notes | путь] — без аргумента проверяется текущий конспект")); return; }
       if (bench.note?.path === path) await ctx.saveIfUnsaved();
       const fixed = await reviewNote(path, { ...screen.report, color: paint.color, store, reviewer: bench.subject.reviewer });
       if (fixed > 0 && bench.note?.path === path) line(muted("этот конспект открыт: /open, чтобы продолжить разговор с исправленным текстом"));
@@ -437,16 +437,16 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
     project: async (arg) => {
       const projects = await listProjects();
       const trimmed = arg.trim();
-      if (trimmed === "" && projects.length === 0) return line(muted("проектов нет — создайте: /project new <имя>"));
+      if (trimmed === "" && projects.length === 0) { line(muted("проектов нет — создайте: /project new <имя>")); return; }
       if (trimmed === "") {
         const current = bench.project === null ? "" : ` · текущий: ${bench.project}`;
-        return line(`проекты: ${projects.join(", ")}${current}`);
+        line(`проекты: ${projects.join(", ")}${current}`); return;
       }
       if (/^(off|-|выкл|нет)$/i.test(trimmed)) return switchProject(null);
       const creating = /^(new|новый|создать)\s+/i.exec(trimmed);
       if (creating !== null) {
         const name = trimmed.slice(creating[0].length).trim();
-        if (name === "") return line(muted(`/project new <имя>, например /project new ${bench.subject.project.example}`));
+        if (name === "") { line(muted(`/project new <имя>, например /project new ${bench.subject.project.example}`)); return; }
         const reply = await ask(muted("цель проекта (Enter — пропустить): "));
         const goal = (reply ?? "").trim();
         const { project } = bench.subject;
@@ -455,7 +455,7 @@ export function createChatCommands(ctx: ChatContext): Readonly<Record<string, Ch
         return switchProject(slug);
       }
       const slug = projects.includes(trimmed) ? trimmed : slugify(trimmed);
-      if (!projects.includes(slug)) return line(bad(`✗ нет проекта ${slug}`), muted(` — создать: /project new ${trimmed}; выйти из проекта: /project off`));
+      if (!projects.includes(slug)) { line(bad(`✗ нет проекта ${slug}`), muted(` — создать: /project new ${trimmed}; выйти из проекта: /project off`)); return; }
       await switchProject(slug);
     },
   };

@@ -33,9 +33,9 @@ import { resolveWithin, slugify } from "./tools/workspace.js";
 
 type Role = "user" | "assistant";
 
-type TurnBlock = { readonly kind: "turn"; readonly n: number; readonly role: Role; readonly at: string; readonly text: string };
+interface TurnBlock { readonly kind: "turn"; readonly n: number; readonly role: Role; readonly at: string; readonly text: string }
 
-type SummaryBlock = {
+interface SummaryBlock {
   readonly kind: "summary";
   readonly id: number;
   /** Номера ходов, сжатых в эту выжимку. */
@@ -46,7 +46,7 @@ type SummaryBlock = {
   /** Когда сжато. */
   readonly at: string;
   readonly text: string;
-};
+}
 
 export type Block = TurnBlock | SummaryBlock;
 
@@ -432,7 +432,7 @@ const noteInfoCache = new Map<string, { readonly mtime: number; readonly size: n
 async function readNoteInfo(path: string): Promise<NoteInfo> {
   const stats = await stat(path);
   const cached = noteInfoCache.get(path);
-  if (cached !== undefined && cached.mtime === stats.mtimeMs && cached.size === stats.size) return cached.info;
+  if (cached?.mtime === stats.mtimeMs && cached.size === stats.size) return cached.info;
   const source = await readFile(path, "utf8");
   const title = readNoteTitle(headerOf(source)) ?? basename(path, ".md");
   const info: NoteInfo = { path, title, turns: lastTurnInSource(source), mtime: stats.mtimeMs };

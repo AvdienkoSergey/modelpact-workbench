@@ -22,7 +22,7 @@ export type Span = Brand<{ readonly text: string; readonly tone: Tone; readonly 
 export type Line = readonly Span[];
 export type Block = readonly Line[];
 
-// eslint-disable-next-line no-control-regex
+ 
 const CONTROL = /\x1b\[[0-9;]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
 /**

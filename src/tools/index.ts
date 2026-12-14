@@ -106,7 +106,7 @@ function libraryTools(ctx: ToolContext): ToolSpec[] {
       schema({ properties: { book: { type: "string" }, from: { type: "number" }, to: { type: "number" } }, required: ["book", "from"] }),
       async (args) => {
         const tocs = await loadTocs();
-        const bookId = String(args.book ?? "").trim().toLowerCase();
+        const bookId = typeof args.book === "string" ? args.book.trim().toLowerCase() : "";
         const toc = tocs?.find((t) => t.id === bookId);
         if (toc === undefined) return describeMissingBook(String(args.book), tocs);
         const pageNumbers = pickPageRange(args.from, args.to, toc.pages);
@@ -177,7 +177,7 @@ function projectTools(ctx: ToolContext, subject: Subject): ToolSpec[] {
         const lines = [`Проекты: ${projects.join(", ")}`, `Текущий: ${current ?? "не выбран"}`];
         if (current !== null) {
           const listing = await listFilesTool(inProject(current)).tool.execute({}, signal);
-          const files = String(listing);
+          const files = listing;
           if (files !== "") lines.push(`Файлы текущего:\n${files}`);
         }
         return lines.join("\n");
@@ -204,7 +204,7 @@ function projectTools(ctx: ToolContext, subject: Subject): ToolSpec[] {
         const kit = inProject(projectOf(args));
         const input = { path: requireString(args.path, "path"), ...(args.fromLine === undefined ? {} : { fromLine: args.fromLine }) };
         const output = await readFileTool(kit).tool.execute(input, signal);
-        return String(output);
+        return output;
       },
     ),
     tool(
@@ -214,7 +214,7 @@ function projectTools(ctx: ToolContext, subject: Subject): ToolSpec[] {
       async (args, signal) => {
         const kit = inProject(projectOf(args));
         const output = await searchFilesTool(kit).tool.execute({ query: requireString(args.query, "query") }, signal);
-        return String(output);
+        return output;
       },
     ),
     tool(
@@ -235,7 +235,7 @@ function projectTools(ctx: ToolContext, subject: Subject): ToolSpec[] {
         const mode = args.mode === "append" ? "append" : "write";
         const input = { path: requireString(args.path, "path"), content, mode };
         const output = await writeFileTool(inProject(project, confirm)).tool.execute(input, signal);
-        return String(output);
+        return output;
       },
     ),
     tool(

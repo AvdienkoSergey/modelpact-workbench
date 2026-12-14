@@ -6,12 +6,14 @@
  * Как: один раз решаем, умеет ли терминал картинки (`detectImageSupport`), и передаём это решение
  * дальше, а не проверяем окружение заново в каждом месте.
  */
+import { isTerminal } from "./terminal.js";
+
 export type ImageSupport =
   | { readonly kind: "supported" }
   | { readonly kind: "unsupported"; readonly reason: "disabled" | "not-tty" | "tmux" | "terminal" };
 
 /** WB_IMAGES=on|off задаёт принудительно. */
-export function detectImageSupport(env: NodeJS.ProcessEnv = process.env, tty = process.stdout.isTTY === true): ImageSupport {
+export function detectImageSupport(env: NodeJS.ProcessEnv = process.env, tty = isTerminal(process.stdout)): ImageSupport {
   if (env.WB_IMAGES === "off") return { kind: "unsupported", reason: "disabled" };
   if (env.WB_IMAGES === "on") return { kind: "supported" };
   if (!tty) return { kind: "unsupported", reason: "not-tty" };

@@ -66,7 +66,7 @@ test("the file on disk: read, and a broken file gives the defaults and says why"
   const loaded = await loadQuality(good);
   assert.equal(loaded.problem, null);
   assert.equal(loaded.quality.autoReview.kind, "on");
-  if (loaded.quality.autoReview.kind === "on") assert.deepEqual(loaded.quality.autoReview.words, ["реле"]);
+  assert.deepEqual(loaded.quality.autoReview.words, ["реле"]);
 
   const broken = join(dir, "broken.ts");
   await writeFile(broken, "export default { search: { junk: 'yes' } };\n");

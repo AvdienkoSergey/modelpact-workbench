@@ -62,7 +62,7 @@ test("a table — in a frame, with alignment and wrapping", () => {
 test("mermaid folds into one line, other code is printed", () => {
   const text = "Схема:\n```mermaid\nflowchart LR\n  A --> B\n```\n```c\nint x;\n```\nКонец\n";
   assert.equal(render(text), "Схема:\n▣ схема mermaid (2 стр.) — картинка под ответом, текст сохранится в конспекте\n  ┄ c\n  int x;\nКонец\n");
-  assert.match(render(text, { hideMermaid: false }), /┄ mermaid\n {2}flowchart LR\n {2}  A --> B\n/);
+  assert.match(render(text, { hideMermaid: false }), /┄ mermaid\n {2}flowchart LR\n {2} {2}A --> B\n/);
 });
 
 test("an unfinished (stopped) answer is printed to the end", () => {

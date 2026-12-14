@@ -86,6 +86,8 @@ test("snapshot: to JSON and back with no loss", () => {
   assert.deepEqual(back.value, snap);
 });
 
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access --
+   the test breaks a parsed snapshot on purpose, so it reaches into JSON with no type to follow. */
 test("snapshot: the parser rejects impossible states and says where the error is", () => {
   const json = JSON.parse(JSON.stringify(buildSnapshot(facts, 42))) as Record<string, any>;
   const broken = (patch: (j: Record<string, any>) => void): string => {
@@ -102,6 +104,7 @@ test("snapshot: the parser rejects impossible states and says where the error is
   assert.match(broken((j) => (j.version = 1)), /version/);
   assert.match(broken((j) => (j.model = "  ")), /model: пустая строка/);
 });
+/* eslint-enable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access */
 
 test("types: a chat that is closed and answering cannot be written", () => {
   // @ts-expect-error — у закрытой сессии нет answering
@@ -294,7 +297,7 @@ test("side-panel.ts: the file loads, an edit shows at once, errors come with a r
     utimesSync(file, new Date(), new Date(Date.now() + Math.random() * 1e6));
     const loaded = await loadPanelLayout(file);
     assert.equal(loaded.kind, "broken");
-    return loaded.kind === "broken" ? loaded.reason : "";
+    return loaded.reason;
   };
   assert.match(await broken("export default { notes: { count: 0 } };\n"), /^notes\.count: ожидался номер ≥ 1, а не 0$/);
   assert.match(await broken("export const width = 40;\n"), /нет export default/);
