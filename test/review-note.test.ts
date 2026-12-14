@@ -31,13 +31,38 @@ const NOTE = [
 
 test("an edit can fix a summary as well as an answer", () => {
   const note = parseNote(NOTE);
-  const { note: fixed, applied, rejected } = applyEdits(note, [
-    { target: { kind: "summary", id: 1 }, old: "Возникновение силы Лоренца", new: "Закон Ленца", reason: "это не сила Лоренца", severity: "error" },
-    { target: { kind: "summary", id: 2 }, old: "x", new: "y", reason: "нет такой", severity: "minor" },
-    { target: { kind: "turn", n: 3 }, old: "Ток противодействует", new: "Индуцированный ток противодействует", reason: "точнее", severity: "minor" },
+  const {
+    note: fixed,
+    applied,
+    rejected,
+  } = applyEdits(note, [
+    {
+      target: { kind: "summary", id: 1 },
+      old: "Возникновение силы Лоренца",
+      new: "Закон Ленца",
+      reason: "это не сила Лоренца",
+      severity: "error",
+    },
+    {
+      target: { kind: "summary", id: 2 },
+      old: "x",
+      new: "y",
+      reason: "нет такой",
+      severity: "minor",
+    },
+    {
+      target: { kind: "turn", n: 3 },
+      old: "Ток противодействует",
+      new: "Индуцированный ток противодействует",
+      reason: "точнее",
+      severity: "minor",
+    },
   ]);
   assert.equal(applied.length, 2);
-  assert.deepEqual(rejected.map((r) => r.why), ["нет выжимки [s2]"]);
+  assert.deepEqual(
+    rejected.map((r) => r.why),
+    ["нет выжимки [s2]"],
+  );
   const summary = fixed.blocks.find((b) => b.kind === "summary")!;
   assert.match(summary.text, /^Закон Ленца: вихревые токи/);
   assert.equal(targetLabel({ kind: "summary", id: 1 }), "[s1]");

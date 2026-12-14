@@ -20,7 +20,17 @@ import type { ContextUsage } from "modelpact";
 
 import type { ThinkMode } from "../chat/workbench.js";
 import { config } from "../config.js";
-import { array, boolean, literal, nullable, object, refined, tagged, where, type Decoder } from "./decode.js";
+import {
+  array,
+  boolean,
+  literal,
+  nullable,
+  object,
+  refined,
+  tagged,
+  where,
+  type Decoder,
+} from "./decode.js";
 import { contextFill, parsePositive, type ContextFill } from "./context.js";
 import {
   type Count,
@@ -45,9 +55,18 @@ export const SNAPSHOT_VERSION = 5;
 
 export type { ThinkMode };
 
-export type Session = { readonly kind: "open"; readonly answering: boolean } | { readonly kind: "closed" };
+export type Session =
+  | { readonly kind: "open"; readonly answering: boolean }
+  | { readonly kind: "closed" };
 /** `slug` — папка (`servoprivod`), `name` — как проект назвал человек (`сервопривод`, из README). */
-export type Project = { readonly kind: "none" } | { readonly kind: "chosen"; readonly slug: Label; readonly name: Label; readonly goal: Label | null };
+export type Project =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "chosen";
+      readonly slug: Label;
+      readonly name: Label;
+      readonly goal: Label | null;
+    };
 export interface NoteItem {
   readonly title: Label;
   readonly turns: Count;
@@ -55,9 +74,17 @@ export interface NoteItem {
 }
 export type CurrentNote =
   | { readonly kind: "none" }
-  | { readonly kind: "listed"; readonly ordinal: Ordinal; readonly unsaved: Count }
+  | {
+      readonly kind: "listed";
+      readonly ordinal: Ordinal;
+      readonly unsaved: Count;
+    }
   /** Привязан, но не в списке (например, файл только что создан или переименован). */
-  | { readonly kind: "unlisted"; readonly title: Label; readonly unsaved: Count };
+  | {
+      readonly kind: "unlisted";
+      readonly title: Label;
+      readonly unsaved: Count;
+    };
 export interface Notes {
   readonly items: readonly NoteItem[];
   readonly current: CurrentNote;
@@ -88,7 +115,8 @@ export interface Snapshot {
 }
 
 /** Папка конспектов выводится из проекта и рядом не хранится. */
-export const notesDir = (project: Project): string => (project.kind === "none" ? "journal/" : `projects/${project.slug}/notes/`);
+export const notesDir = (project: Project): string =>
+  project.kind === "none" ? "journal/" : `projects/${project.slug}/notes/`;
 
 /** Текущий конспект для показа: название и несохранённые ходы; номер — если он в списке. */
 export interface NoteView {
@@ -102,11 +130,19 @@ export function currentNote(notes: Notes): NoteView | null {
     case "none":
       return null;
     case "unlisted":
-      return { title: notes.current.title, unsaved: notes.current.unsaved, ordinal: null };
+      return {
+        title: notes.current.title,
+        unsaved: notes.current.unsaved,
+        ordinal: null,
+      };
     case "listed": {
       // Парсер и buildSnapshot следят, чтобы номер был в списке.
       const item = notes.items[notes.current.ordinal - 1]!;
-      return { title: item.title, unsaved: notes.current.unsaved, ordinal: notes.current.ordinal };
+      return {
+        title: item.title,
+        unsaved: notes.current.unsaved,
+        ordinal: notes.current.ordinal,
+      };
     }
   }
 }
@@ -120,10 +156,18 @@ export interface ChatFacts {
   readonly project: string | null;
   /** README проекта; из него берётся цель. */
   readonly readme: string;
-  readonly notes: readonly { readonly path: string; readonly title: string; readonly turns: number; readonly mtime: number }[];
+  readonly notes: readonly {
+    readonly path: string;
+    readonly title: string;
+    readonly turns: number;
+    readonly mtime: number;
+  }[];
   readonly linkedNote: string | null;
   readonly unsaved: number;
-  readonly skills: readonly { readonly name: string; readonly description: string }[];
+  readonly skills: readonly {
+    readonly name: string;
+    readonly description: string;
+  }[];
   readonly activeSkills: ReadonlySet<string>;
   readonly usage: ContextUsage;
   readonly attachments: number;
@@ -135,13 +179,22 @@ export interface ChatFacts {
 function chosenProject(slug: string, readme: string): Project {
   const folder = labelOr(slug, "проект");
   const heading = /^#\s+(.+)$/m.exec(readme)?.[1]?.trim() ?? "";
-  return { kind: "chosen", slug: folder, name: labelOr(heading, folder), goal: projectGoal(readme) };
+  return {
+    kind: "chosen",
+    slug: folder,
+    name: labelOr(heading, folder),
+    goal: projectGoal(readme),
+  };
 }
 
 /** Цель проекта — первая непустая строка раздела «## Цель» в README; заглушка `_(…)_` — не цель. */
 export function projectGoal(readme: string): Label | null {
-  const section = /^##\s+Цель\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(readme)?.[1] ?? "";
-  const line = section.split("\n").map((l) => l.trim()).find((l) => l !== "");
+  const section =
+    /^##\s+Цель\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(readme)?.[1] ?? "";
+  const line = section
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l !== "");
   if (line === undefined) return null;
   const isPlaceholder = /^_\(.*\)_$/.test(line);
   if (isPlaceholder) return null;
@@ -160,20 +213,39 @@ function findCurrentNote(facts: ChatFacts): CurrentNote {
   if (facts.linkedNote === null) return { kind: "none" };
   const unsaved = clampCount(facts.unsaved);
   const index = facts.notes.findIndex((n) => n.path === facts.linkedNote);
-  if (index >= 0) return { kind: "listed", ordinal: (index + 1) as Ordinal, unsaved };
-  return { kind: "unlisted", title: labelOr(basename(facts.linkedNote, ".md"), "конспект"), unsaved };
+  if (index >= 0)
+    return { kind: "listed", ordinal: (index + 1) as Ordinal, unsaved };
+  return {
+    kind: "unlisted",
+    title: labelOr(basename(facts.linkedNote, ".md"), "конспект"),
+    unsaved,
+  };
 }
 
-export function buildSnapshot(facts: ChatFacts, pid: number = process.pid, at: Instant = now()): Snapshot {
+export function buildSnapshot(
+  facts: ChatFacts,
+  pid: number = process.pid,
+  at: Instant = now(),
+): Snapshot {
   return {
     version: SNAPSHOT_VERSION,
     pid: (pid > 0 ? pid : 1) as Pid,
     at,
     session: facts.session,
     model: labelOr(facts.model, "модель"),
-    project: facts.project === null ? { kind: "none" } : chosenProject(facts.project, facts.readme),
-    notes: { items: facts.notes.map(toNoteItem), current: findCurrentNote(facts) },
-    skills: facts.skills.map((sk) => ({ name: labelOr(sk.name, "навык"), description: labelOr(sk.description, sk.name), active: facts.activeSkills.has(sk.name) })),
+    project:
+      facts.project === null
+        ? { kind: "none" }
+        : chosenProject(facts.project, facts.readme),
+    notes: {
+      items: facts.notes.map(toNoteItem),
+      current: findCurrentNote(facts),
+    },
+    skills: facts.skills.map((sk) => ({
+      name: labelOr(sk.name, "навык"),
+      description: labelOr(sk.description, sk.name),
+      active: facts.activeSkills.has(sk.name),
+    })),
     context: contextFill(facts.usage),
     attachments: clampCount(facts.attachments),
     library: { autoSearch: facts.autoSearch },
@@ -189,19 +261,37 @@ const count = refined(parseCount);
 const contextDecoder: Decoder<ContextFill> = tagged({
   unknown: object({ kind: literal("unknown") }),
   unbounded: object({ kind: literal("unbounded"), used: count }),
-  bounded: object({ kind: literal("bounded"), used: count, total: refined(parsePositive) }),
+  bounded: object({
+    kind: literal("bounded"),
+    used: count,
+    total: refined(parsePositive),
+  }),
 });
 
 const notesDecoder: Decoder<Notes> = where(
   object({
-    items: array(object({ title: label, turns: count, changed: refined(parseInstant) })),
+    items: array(
+      object({ title: label, turns: count, changed: refined(parseInstant) }),
+    ),
     current: tagged({
       none: object({ kind: literal("none") }),
-      listed: object({ kind: literal("listed"), ordinal: refined(parseOrdinal), unsaved: count }),
-      unlisted: object({ kind: literal("unlisted"), title: label, unsaved: count }),
+      listed: object({
+        kind: literal("listed"),
+        ordinal: refined(parseOrdinal),
+        unsaved: count,
+      }),
+      unlisted: object({
+        kind: literal("unlisted"),
+        title: label,
+        unsaved: count,
+      }),
     }),
   }),
-  (notes) => (notes.current.kind === "listed" && notes.current.ordinal > notes.items.length ? `current.ordinal ${notes.current.ordinal} больше числа конспектов (${notes.items.length})` : null),
+  (notes) =>
+    notes.current.kind === "listed" &&
+    notes.current.ordinal > notes.items.length
+      ? `current.ordinal ${notes.current.ordinal} больше числа конспектов (${notes.items.length})`
+      : null,
 );
 
 const snapshotDecoder: Decoder<Snapshot> = object({
@@ -215,7 +305,12 @@ const snapshotDecoder: Decoder<Snapshot> = object({
   model: label,
   project: tagged({
     none: object({ kind: literal("none") }),
-    chosen: object({ kind: literal("chosen"), slug: label, name: label, goal: nullable(label) }),
+    chosen: object({
+      kind: literal("chosen"),
+      slug: label,
+      name: label,
+      goal: nullable(label),
+    }),
   }),
   notes: notesDecoder,
   skills: array(object({ name: label, description: label, active: boolean })),
@@ -225,10 +320,14 @@ const snapshotDecoder: Decoder<Snapshot> = object({
   think: literal("auto", "on", "off"),
 });
 
-export const parseSnapshot = (input: unknown): Result<Snapshot> => snapshotDecoder(input, "");
+export const parseSnapshot = (input: unknown): Result<Snapshot> =>
+  snapshotDecoder(input, "");
 
 /** Что на диске: файла нет, файл не разобрать (и почему) или снимок. Причину ошибки храним. */
-export type Stored = { readonly kind: "missing" } | { readonly kind: "broken"; readonly reason: string } | { readonly kind: "ok"; readonly snapshot: Snapshot };
+export type Stored =
+  | { readonly kind: "missing" }
+  | { readonly kind: "broken"; readonly reason: string }
+  | { readonly kind: "ok"; readonly snapshot: Snapshot };
 
 /** Разобрать текст файла: сначала JSON, потом снимок; причина ошибки сохраняется. */
 function parseStored(text: string): Stored {
@@ -239,7 +338,9 @@ function parseStored(text: string): Stored {
     return { kind: "broken", reason: `не JSON: ${describeError(error)}` };
   }
   const parsed = parseSnapshot(json);
-  return parsed.ok ? { kind: "ok", snapshot: parsed.value } : { kind: "broken", reason: parsed.error };
+  return parsed.ok
+    ? { kind: "ok", snapshot: parsed.value }
+    : { kind: "broken", reason: parsed.error };
 }
 
 export function readSnapshot(file = SNAPSHOT_FILE): Stored {
@@ -252,7 +353,10 @@ export function readSnapshot(file = SNAPSHOT_FILE): Stored {
   return parseStored(text);
 }
 
-export async function writeSnapshot(snapshot: Snapshot, file = SNAPSHOT_FILE): Promise<void> {
+export async function writeSnapshot(
+  snapshot: Snapshot,
+  file = SNAPSHOT_FILE,
+): Promise<void> {
   await mkdir(resolve(file, ".."), { recursive: true });
   // Через временный файл: панель никогда не видит наполовину записанный JSON.
   const tmp = `${file}.${process.pid}.tmp`;

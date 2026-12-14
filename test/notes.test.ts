@@ -19,14 +19,18 @@ import {
   toHistory,
 } from "../src/notes.js";
 
-const T = (minute: number) => new Date(Date.UTC(2026, 11, 6, 15, minute)).toISOString();
+const T = (minute: number) =>
+  new Date(Date.UTC(2026, 11, 6, 15, minute)).toISOString();
 
 const sample = () => ({
   header: "# Реле\n\n_создан сегодня_",
   blocks: toBlocks(
     [
       { role: "user" as const, content: "вопрос 1" },
-      { role: "assistant" as const, content: "ответ 1\n\n### заголовок внутри ответа" },
+      {
+        role: "assistant" as const,
+        content: "ответ 1\n\n### заголовок внутри ответа",
+      },
       { role: "user" as const, content: "вопрос 2" },
       { role: "assistant" as const, content: "ответ 2" },
       { role: "user" as const, content: "вопрос 3" },
@@ -38,9 +42,15 @@ const sample = () => ({
 });
 
 test("turns are numbered as question-answer pairs", () => {
-  assert.deepEqual(sample().blocks.map((b) => (b.kind === "turn" ? `${b.n}${b.role[0]}` : "")), ["1u", "1a", "2u", "2a", "3u", "3a"]);
+  assert.deepEqual(
+    sample().blocks.map((b) => `${b.n}${b.role[0]}`),
+    ["1u", "1a", "2u", "2a", "3u", "3a"],
+  );
   assert.equal(lastTurn(sample()), 3);
-  assert.deepEqual(toBlocks([{ role: "user", content: "x" }], 8).map((b) => (b.kind === "turn" ? b.n : 0)), [8]);
+  assert.deepEqual(
+    toBlocks([{ role: "user", content: "x" }], 8).map((b) => b.n),
+    [8],
+  );
 });
 
 test("the file reads back with no loss, even with ### inside an answer", () => {
@@ -54,7 +64,10 @@ test("the file reads back with no loss, even with ### inside an answer", () => {
 
 test("choosing: ranges, exceptions, summaries, all", () => {
   const note = sample();
-  const pick = (arg: string) => note.blocks.filter((b) => isSelected(b, parseSelection(arg, note))).map((b) => (b.kind === "turn" ? b.n : -1));
+  const pick = (arg: string) =>
+    note.blocks
+      .filter((b) => isSelected(b, parseSelection(arg, note)))
+      .map((b) => b.n);
   assert.deepEqual(pick("1-3 -2"), [1, 1, 3, 3]);
   assert.deepEqual(pick("2"), [2, 2]);
   assert.deepEqual(pick(""), [1, 1, 2, 2, 3, 3]);
@@ -64,10 +77,14 @@ test("choosing: ranges, exceptions, summaries, all", () => {
 
 test("a summary takes the place of the first squeezed turn, the numbers do not move", () => {
   const note = sample();
-  const selected = note.blocks.filter((b) => isSelected(b, parseSelection("1 3", note)));
+  const selected = note.blocks.filter((b) =>
+    isSelected(b, parseSelection("1 3", note)),
+  );
   const squeezed = replaceWithSummary(note, selected, "суть", T(30));
   assert.deepEqual(
-    squeezed.blocks.map((b) => (b.kind === "turn" ? `${b.n}${b.role[0]}` : `s${b.id}`)),
+    squeezed.blocks.map((b) =>
+      b.kind === "turn" ? `${b.n}${b.role[0]}` : `s${b.id}`,
+    ),
     ["s1", "2u", "2a"],
   );
   const summary = squeezed.blocks[0]!;
@@ -77,7 +94,14 @@ test("a summary takes the place of the first squeezed turn, the numbers do not m
   assert.equal(summary.to, T(5));
   assert.equal(lastTurn(squeezed), 3);
   // Выжимку можно сжать ещё раз вместе с другими ходами.
-  const again = replaceWithSummary(squeezed, squeezed.blocks.filter((b) => isSelected(b, parseSelection("s1 2", squeezed))), "всё", T(40));
+  const again = replaceWithSummary(
+    squeezed,
+    squeezed.blocks.filter((b) =>
+      isSelected(b, parseSelection("s1 2", squeezed)),
+    ),
+    "всё",
+    T(40),
+  );
   assert.equal(again.blocks.length, 1);
   assert.ok(again.blocks[0]!.kind === "summary" && again.blocks[0]!.id === 2);
   assert.deepEqual(parseNote(renderNote(again)).blocks, again.blocks);
@@ -90,44 +114,79 @@ test("captions", () => {
 });
 
 test("check remarks under an answer: fixes, clarifications, «checked» — and the mark in the heading", async () => {
-  const { renderRemarks, verdictMark, blockLabel } = await import("../src/notes.js");
-  const both = renderRemarks([{ kind: "fix", text: "насыщение не греет" }, { kind: "note", text: "это закон Ленца" }, { kind: "checked", by: "☁ sonnet" }]);
-  assert.equal(both, "> **⚠ Поправка проверки:**\n> насыщение не греет\n\n> **ℹ Уточнения проверки:**\n> это закон Ленца");
-  assert.equal(renderRemarks([{ kind: "checked", by: "☁ sonnet" }]), "> ✓ Проверено (☁ sonnet): ошибок нет");
+  const { renderRemarks, verdictMark, blockLabel } =
+    await import("../src/notes.js");
+  const both = renderRemarks([
+    { kind: "fix", text: "насыщение не греет" },
+    { kind: "note", text: "это закон Ленца" },
+    { kind: "checked", by: "☁ sonnet" },
+  ]);
+  assert.equal(
+    both,
+    "> **⚠ Поправка проверки:**\n> насыщение не греет\n\n> **ℹ Уточнения проверки:**\n> это закон Ленца",
+  );
+  assert.equal(
+    renderRemarks([{ kind: "checked", by: "☁ sonnet" }]),
+    "> ✓ Проверено (☁ sonnet): ошибок нет",
+  );
   assert.equal(renderRemarks([]), "");
   assert.equal(verdictMark(`ответ\n\n${both}`), "⚠ поправка");
-  assert.equal(verdictMark("ответ\n\n> **ℹ Уточнения проверки:**\n> x"), "ℹ уточнения");
-  const answer = { kind: "turn" as const, n: 2, role: "assistant" as const, at: "2026-12-09T10:00:00Z", text: "ответ\n\n> ✓ Проверено (☁ sonnet): ошибок нет" };
+  assert.equal(
+    verdictMark("ответ\n\n> **ℹ Уточнения проверки:**\n> x"),
+    "ℹ уточнения",
+  );
+  const answer = {
+    kind: "turn" as const,
+    n: 2,
+    role: "assistant" as const,
+    at: "2026-12-09T10:00:00Z",
+    text: "ответ\n\n> ✓ Проверено (☁ sonnet): ошибок нет",
+  };
   assert.match(blockLabel(answer), /^\[2\] Модель · .* · ✓ проверено$/);
   assert.doesNotMatch(blockLabel({ ...answer, role: "user" }), /проверено/);
 });
 
 test("a notes search fragment is traced back to its turn; /use gets the whole turn", async () => {
-  const { parseNote, findTurnOf, turnText, noteTitle } = await import("../src/notes.js");
-  const note = parseNote([
-    "# Сервы",
-    "",
-    "<!-- wb:turn 1 user 2026-12-09T10:21:00Z -->",
-    "### [1] Я · 9 декабря",
-    "",
-    "Можно ли питать четыре сервопривода SG90 прямо от пина 5V?",
-    "",
-    "<!-- wb:turn 1 assistant 2026-12-09T10:22:00Z -->",
-    "### [1] Модель · 9 декабря",
-    "",
-    "Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.",
-    "",
-    "<details><summary>Расчёты и источники</summary>\n\n- 📚 [1] library/revich.pdf, стр. 122\n</details>",
-    "",
-    "<!-- wb:turn 2 user 2026-12-09T10:23:00Z -->",
-    "### [2] Я · 9 декабря",
-    "",
-    "Почему греется транзистор BC547 с мотором вентилятора?",
-  ].join("\n"));
+  const { parseNote, findTurnOf, turnText, noteTitle } =
+    await import("../src/notes.js");
+  const note = parseNote(
+    [
+      "# Сервы",
+      "",
+      "<!-- wb:turn 1 user 2026-12-09T10:21:00Z -->",
+      "### [1] Я · 9 декабря",
+      "",
+      "Можно ли питать четыре сервопривода SG90 прямо от пина 5V?",
+      "",
+      "<!-- wb:turn 1 assistant 2026-12-09T10:22:00Z -->",
+      "### [1] Модель · 9 декабря",
+      "",
+      "Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.",
+      "",
+      "<details><summary>Расчёты и источники</summary>\n\n- 📚 [1] library/revich.pdf, стр. 122\n</details>",
+      "",
+      "<!-- wb:turn 2 user 2026-12-09T10:23:00Z -->",
+      "### [2] Я · 9 декабря",
+      "",
+      "Почему греется транзистор BC547 с мотором вентилятора?",
+    ].join("\n"),
+  );
   // Фрагмент индекса — как его режет ingest: с заголовками ### и разметкой.
-  assert.equal(findTurnOf(note, "### [1] Модель · 9 декабря Нет. **Отдельный источник питания** для моторов, общая земля с Arduino."), 1);
-  assert.equal(findTurnOf(note, "Почему греется транзистор BC547 с мотором вентилятора?"), 2);
+  assert.equal(
+    findTurnOf(
+      note,
+      "### [1] Модель · 9 декабря Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.",
+    ),
+    1,
+  );
+  assert.equal(
+    findTurnOf(note, "Почему греется транзистор BC547 с мотором вентилятора?"),
+    2,
+  );
   assert.equal(findTurnOf(note, "# Сервы"), null);
-  assert.equal(turnText(note, 1), "Я: Можно ли питать четыре сервопривода SG90 прямо от пина 5V?\n\nМодель: Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.");
+  assert.equal(
+    turnText(note, 1),
+    "Я: Можно ли питать четыре сервопривода SG90 прямо от пина 5V?\n\nМодель: Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.",
+  );
   assert.equal(noteTitle(note, "x.md"), "Сервы");
 });

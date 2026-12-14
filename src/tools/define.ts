@@ -31,7 +31,10 @@ export interface ToolContext {
    * Показать человеку картинку, которую сделал инструмент (график симуляции): в терминале, если он
    * умеет, иначе путь к файлу. `caption` — строки под картинкой (могут быть с цветом ANSI).
    */
-  readonly showImage: (png: string, caption: readonly string[]) => Promise<void>;
+  readonly showImage: (
+    png: string,
+    caption: readonly string[],
+  ) => Promise<void>;
 }
 
 export type ToolArgs = Record<string, unknown>;
@@ -41,7 +44,10 @@ export interface ToolSpec {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: JsonSchema;
-  readonly run: (args: ToolArgs, signal: AbortSignal) => Promise<string> | string;
+  readonly run: (
+    args: ToolArgs,
+    signal: AbortSignal,
+  ) => Promise<string> | string;
 }
 
 /** Только проверяет форму типами; инструмент — обычный объект. */
@@ -49,14 +55,19 @@ export const defineTool = (spec: ToolSpec): ToolSpec => spec;
 
 /** Схема объекта с этими свойствами и никакими другими. */
 export const objectSchema = (shape: Record<string, unknown>): JsonSchema => {
-  const built = jsonSchema({ type: "object", additionalProperties: false, ...shape });
+  const built = jsonSchema({
+    type: "object",
+    additionalProperties: false,
+    ...shape,
+  });
   if (built === null) throw new Error("bad schema");
   return built;
 };
 
 /** Обязательный строковый параметр без пробелов по краям. */
 export const requireString = (value: unknown, name: string): string => {
-  if (typeof value !== "string" || value.trim() === "") throw new Error(`нужен параметр ${name} (строка)`);
+  if (typeof value !== "string" || value.trim() === "")
+    throw new Error(`нужен параметр ${name} (строка)`);
   return value.trim();
 };
 
@@ -69,10 +80,14 @@ const clipToolText = (text: string): string =>
     ? text
     : `${text.slice(0, config.maxToolChars)}\n…[обрезано, всего ${text.length} символов]`;
 
-const toToolError = (error: unknown): string => `Ошибка: ${describeError(error)}`;
+const toToolError = (error: unknown): string =>
+  `Ошибка: ${describeError(error)}`;
 
 /** spec → Tool из modelpact: показывает вызов, возвращает ошибку текстом, обрезает длинный результат. */
-export function wrapTool(spec: ToolSpec, ctx: Pick<ToolContext, "onCall" | "onResult">): Tool {
+export function wrapTool(
+  spec: ToolSpec,
+  ctx: Pick<ToolContext, "onCall" | "onResult">,
+): Tool {
   return {
     name: spec.name,
     description: spec.description,
@@ -81,8 +96,7 @@ export function wrapTool(spec: ToolSpec, ctx: Pick<ToolContext, "onCall" | "onRe
       ctx.onCall(spec.name, args);
       try {
         // Сигнал хода идёт дальше в инструмент: отменённый ход останавливает и чтение, и поиск по файлам.
-        const turnSignal = signal ?? new AbortController().signal;
-        const output = await spec.run(args, turnSignal);
+        const output = await spec.run(args, signal);
         const text = clipToolText(output);
         ctx.onResult(spec.name, true, text);
         return text;

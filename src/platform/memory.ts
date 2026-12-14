@@ -25,8 +25,15 @@ export interface MemoryUse {
 export function parseVmStat(text: string): number | null {
   const pageSize = Number(/page size of (\d+) bytes/.exec(text)?.[1]);
   if (!Number.isFinite(pageSize)) return null;
-  const pages = (name: string): number => Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0);
-  return (pages("free") + pages("inactive") + pages("speculative") + pages("purgeable")) * pageSize;
+  const pages = (name: string): number =>
+    Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0);
+  return (
+    (pages("free") +
+      pages("inactive") +
+      pages("speculative") +
+      pages("purgeable")) *
+    pageSize
+  );
 }
 
 /** `sysctl vm.swapusage` → занятый своп в байтах. */
@@ -37,29 +44,46 @@ export function parseSwapUsage(text: string): number {
 }
 
 /** /proc/meminfo → { доступно, занято свопа } в байтах. */
-export function parseMeminfo(text: string): { availableBytes: number; swapBytes: number } | null {
+export function parseMeminfo(
+  text: string,
+): { availableBytes: number; swapBytes: number } | null {
   const kb = (name: string): number | null => {
     const value = new RegExp(`^${name}:\\s+(\\d+) kB`, "m").exec(text)?.[1];
     return value === undefined ? null : Number(value) * 1024;
   };
   const available = kb("MemAvailable");
   if (available === null) return null;
-  return { availableBytes: available, swapBytes: (kb("SwapTotal") ?? 0) - (kb("SwapFree") ?? 0) };
+  return {
+    availableBytes: available,
+    swapBytes: (kb("SwapTotal") ?? 0) - (kb("SwapFree") ?? 0),
+  };
 }
 
 async function readMacMemory(): Promise<MemoryUse | null> {
-  const [{ stdout: vm }, { stdout: swap }] = await Promise.all([run("vm_stat"), run("sysctl", ["vm.swapusage"])]);
+  const [{ stdout: vm }, { stdout: swap }] = await Promise.all([
+    run("vm_stat"),
+    run("sysctl", ["vm.swapusage"]),
+  ]);
   const available = parseVmStat(vm);
-  return available === null ? null : { usedBytes: totalmem() - available, swapBytes: parseSwapUsage(swap) };
+  return available === null
+    ? null
+    : { usedBytes: totalmem() - available, swapBytes: parseSwapUsage(swap) };
 }
 
 async function readLinuxMemory(): Promise<MemoryUse | null> {
   const info = parseMeminfo(await readFile("/proc/meminfo", "utf8"));
-  return info === null ? null : { usedBytes: totalmem() - info.availableBytes, swapBytes: info.swapBytes };
+  return info === null
+    ? null
+    : {
+        usedBytes: totalmem() - info.availableBytes,
+        swapBytes: info.swapBytes,
+      };
 }
 
 /** Расход памяти всего компьютера сейчас; null, где его не прочитать. */
-export async function readMemory(platform: NodeJS.Platform = process.platform): Promise<MemoryUse | null> {
+export async function readMemory(
+  platform: NodeJS.Platform = process.platform,
+): Promise<MemoryUse | null> {
   try {
     if (platform === "darwin") return await readMacMemory();
     if (platform === "linux") return await readLinuxMemory();

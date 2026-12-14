@@ -11,7 +11,11 @@ import { resolve } from "node:path";
 import { splitHomeOption } from "./home-option.js";
 import type { Subject } from "./subject.js";
 
-export type { QuantityRules, UnitSpelling, KnownQuantity } from "./chat/check.js";
+export type {
+  QuantityRules,
+  UnitSpelling,
+  KnownQuantity,
+} from "./chat/check.js";
 export type { ReviewerBrief } from "./chat/review.js";
 export type { BookRole, KnownBook, SubjectLibrary } from "./kb/catalog.js";
 export type { ModelCheckSet } from "./model-check/cases.js";
@@ -48,11 +52,11 @@ export interface WorkbenchLaunch {
  */
 function silenceSqliteWarning(): void {
   const originalEmit = process.emitWarning.bind(process);
-  process.emitWarning = ((warning: string | Error, ...rest: unknown[]) => {
+  process.emitWarning = (warning: string | Error, ...rest: unknown[]) => {
     const text = typeof warning === "string" ? warning : warning.message;
     if (/SQLite/i.test(text)) return;
-    return (originalEmit as (...args: unknown[]) => void)(warning, ...rest);
-  }) as typeof process.emitWarning;
+    (originalEmit as (...args: unknown[]) => void)(warning, ...rest);
+  };
 }
 
 /**

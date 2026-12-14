@@ -9,7 +9,14 @@
  */
 
 /** Постоянные блоки панели в порядке по умолчанию. */
-export const BLOCKS = ["project", "note", "notes", "skills", "context", "model"] as const;
+export const BLOCKS = [
+  "project",
+  "note",
+  "notes",
+  "skills",
+  "context",
+  "model",
+] as const;
 export type BlockName = (typeof BLOCKS)[number];
 
 /** Папка мастерской в `folders`. */
@@ -54,4 +61,5 @@ export interface SidePanelConfig {
 }
 
 /** Обёртка для подсказок редактора: возвращает настройки как есть. */
-export const defineSidePanel = (config: SidePanelConfig): SidePanelConfig => config;
+export const defineSidePanel = (config: SidePanelConfig): SidePanelConfig =>
+  config;

@@ -20,11 +20,39 @@
  *
  * Другие модули пользуются им через этот файл (ui/markdown.ts берёт одну функцию из source.ts).
  */
-export { makeBrowserOpener, planOpenFile, type BrowserOpener } from "./browser.js";
-export { parseDiagramCommand, type DiagramCommand, type DiagramNumber } from "./command.js";
-export { addImageLinks, appendMissingDiagrams, describeNoteProblem, formatNoteBlockId, formatNoteBlockOrigin, type NoteBlockRef, type NoteProblem } from "./notes.js";
-export { buildDiagramRules, DIAGRAM_RULES_TAG, isDiagramRequested } from "./prompt.js";
-export { describeRenderFailure, describeSetupProblem, makeMermaidCliRenderer, type MermaidCliRenderer, type PngPath, type RenderOutcome, type Renderer } from "./render.js";
+export {
+  makeBrowserOpener,
+  planOpenFile,
+  type BrowserOpener,
+} from "./browser.js";
+export {
+  parseDiagramCommand,
+  type DiagramCommand,
+  type DiagramNumber,
+} from "./command.js";
+export {
+  addImageLinks,
+  appendMissingDiagrams,
+  describeNoteProblem,
+  formatNoteBlockId,
+  formatNoteBlockOrigin,
+  type NoteBlockRef,
+  type NoteProblem,
+} from "./notes.js";
+export {
+  buildDiagramRules,
+  DIAGRAM_RULES_TAG,
+  isDiagramRequested,
+} from "./prompt.js";
+export {
+  describeRenderFailure,
+  describeSetupProblem,
+  makeMermaidCliRenderer,
+  type MermaidCliRenderer,
+  type PngPath,
+  type RenderOutcome,
+  type Renderer,
+} from "./render.js";
 export {
   drawDiagramsInLastAnswer,
   createDiagramSession,
@@ -36,5 +64,15 @@ export {
   type DiagramState,
   type Screen,
 } from "./session.js";
-export { isMermaidFenceStart, parseMermaidSource, findMermaidBlocks, type MermaidSource } from "./source.js";
-export { describeImageSupport, detectImageSupport, readImageForTerminal, type ImageSupport } from "./terminal.js";
+export {
+  isMermaidFenceStart,
+  parseMermaidSource,
+  findMermaidBlocks,
+  type MermaidSource,
+} from "./source.js";
+export {
+  describeImageSupport,
+  detectImageSupport,
+  readImageForTerminal,
+  type ImageSupport,
+} from "./terminal.js";

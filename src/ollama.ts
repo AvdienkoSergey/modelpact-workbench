@@ -15,7 +15,9 @@ import { makeOllamaEmbeddingProvider } from "modelpact-providers";
 
 import { config } from "./config.js";
 
-const parseBody = (text: string): { options?: Record<string, unknown> } | null => {
+const parseBody = (
+  text: string,
+): { options?: Record<string, unknown> } | null => {
   try {
     return JSON.parse(text) as { options?: Record<string, unknown> };
   } catch {
@@ -24,11 +26,20 @@ const parseBody = (text: string): { options?: Record<string, unknown> } | null =
 };
 
 /** `fetch` для makeOllamaProvider, который кладёт `options.temperature` в каждое тело /api/chat; null — обычный fetch. */
-export function withTemperature(temperature: number | null, base: typeof globalThis.fetch = globalThis.fetch): typeof globalThis.fetch {
+export function withTemperature(
+  temperature: number | null,
+  base: typeof globalThis.fetch = globalThis.fetch,
+): typeof globalThis.fetch {
   if (temperature === null) return base;
   return (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (!url.endsWith("/api/chat") || typeof init?.body !== "string") return base(input, init);
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (!url.endsWith("/api/chat") || typeof init?.body !== "string")
+      return base(input, init);
     const body = parseBody(init.body);
     if (body === null) return base(input, init);
     const withOptions = { ...body, options: { ...body.options, temperature } };
@@ -43,12 +54,17 @@ let embedder: Promise<Embedder> | null = null;
 async function openEmbedder(): Promise<Embedder> {
   // Провайдер сравнивает имя с /api/tags побуквенно, а WB_EMBED_MODEL можно задать без `:latest`.
   const installed = (await listModels()) ?? [];
-  const model = installed.find((name) => hasModel([name], config.models.embed)) ?? config.models.embed;
+  const model =
+    installed.find((name) => hasModel([name], config.models.embed)) ??
+    config.models.embed;
   const provider = makeOllamaEmbeddingProvider({ model, host: config.host });
   const access = await provider.access();
   if (access.kind === "needs-download")
-    throw new Error(`модель эмбеддингов ${config.models.embed} не скачана: выполните ollama pull ${config.models.embed}`);
-  if (access.kind === "unavailable") throw new Error(`Ollama не отвечает на ${config.host}`);
+    throw new Error(
+      `модель эмбеддингов ${config.models.embed} не скачана: выполните ollama pull ${config.models.embed}`,
+    );
+  if (access.kind === "unavailable")
+    throw new Error(`Ollama не отвечает на ${config.host}`);
   const opened = await access.open();
   if (!opened.ok) throw new Error(`эмбеддинги: ${opened.error.kind}`);
   return opened.value;
@@ -87,7 +103,10 @@ export const normalize = (values: ArrayLike<number>): Float32Array => {
 
 /** Имена моделей из ответа /api/tags; запись без имени пропускается. */
 function parseModelNames(data: unknown): string[] {
-  const models = typeof data === "object" && data !== null ? (data as { models?: unknown }).models : undefined;
+  const models =
+    typeof data === "object" && data !== null
+      ? (data as { models?: unknown }).models
+      : undefined;
   if (models === undefined) return [];
   if (!Array.isArray(models)) throw new Error("/api/tags: models — не массив");
   const names = models.map((entry: unknown) => {
@@ -112,7 +131,10 @@ export async function listModels(): Promise<string[] | null> {
 }
 
 /** Имя в `ollama list` бывает с `:latest` и без. */
-export const hasModel = (installed: readonly string[], wanted: string): boolean =>
+export const hasModel = (
+  installed: readonly string[],
+  wanted: string,
+): boolean =>
   installed.some(
     (name) =>
       name === wanted ||
@@ -142,13 +164,23 @@ export function describeModelRole(role: ModelRole): string {
 }
 
 /** Ollama при старте: не отвечает, или отвечает, но каких-то моделей нет. */
-export type OllamaHealth = { readonly kind: "down" } | { readonly kind: "up"; readonly missing: readonly MissingModel[] };
+export type OllamaHealth =
+  | { readonly kind: "down" }
+  | { readonly kind: "up"; readonly missing: readonly MissingModel[] };
 
 /** Модели из `wanted`, которых нет в `installed`. Одно имя на две роли сообщается один раз. */
-export function findMissingModels(installed: readonly string[], wanted: Readonly<Partial<Record<ModelRole, string>>>): MissingModel[] {
-  const named = (Object.entries(wanted) as [ModelRole, string | undefined][]).flatMap(([role, name]) => (name === undefined ? [] : [{ role, name }]));
+export function findMissingModels(
+  installed: readonly string[],
+  wanted: Readonly<Partial<Record<ModelRole, string>>>,
+): MissingModel[] {
+  const named = (
+    Object.entries(wanted) as [ModelRole, string | undefined][]
+  ).flatMap(([role, name]) => (name === undefined ? [] : [{ role, name }]));
   const missing = named.filter((model) => !hasModel(installed, model.name));
-  return missing.filter((model, index) => missing.findIndex((other) => other.name === model.name) === index);
+  return missing.filter(
+    (model, index) =>
+      missing.findIndex((other) => other.name === model.name) === index,
+  );
 }
 
 /** Модели, которые нужны при этих настройках: без автопроверки ответов модель check не нужна. */
@@ -189,16 +221,29 @@ export interface ChatPrefix {
   readonly tools: readonly OllamaTool[];
 }
 
-const seconds = (nanoseconds: unknown): number => (typeof nanoseconds === "number" ? nanoseconds / 1e9 : 0);
+const seconds = (nanoseconds: unknown): number =>
+  typeof nanoseconds === "number" ? nanoseconds / 1e9 : 0;
 
 /** Счётчики из последней строки ответа Ollama; отсутствующий — ноль. */
 export function parseChatTiming(data: unknown): ChatTiming {
-  const record = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
-  const promptTokens = typeof record.prompt_eval_count === "number" ? record.prompt_eval_count : 0;
-  return { loadSeconds: seconds(record.load_duration), promptTokens, promptSeconds: seconds(record.prompt_eval_duration) };
+  const record =
+    typeof data === "object" && data !== null
+      ? (data as Record<string, unknown>)
+      : {};
+  const promptTokens =
+    typeof record.prompt_eval_count === "number" ? record.prompt_eval_count : 0;
+  return {
+    loadSeconds: seconds(record.load_duration),
+    promptTokens,
+    promptSeconds: seconds(record.prompt_eval_duration),
+  };
 }
 
-async function postChat(path: string, body: unknown, signal: AbortSignal): Promise<unknown> {
+async function postChat(
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+): Promise<unknown> {
   const response = await fetch(`${config.host}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -206,13 +251,22 @@ async function postChat(path: string, body: unknown, signal: AbortSignal): Promi
     signal,
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(`Ollama ${path}: ${response.status} ${text}`);
+  if (!response.ok)
+    throw new Error(`Ollama ${path}: ${response.status} ${text}`);
   return text === "" ? {} : JSON.parse(text.trim().split("\n").pop()!);
 }
 
 /** Загрузить модель в память с окном чата: другой num_ctx заставил бы Ollama перезагрузить её на первом вопросе. */
-export async function loadModel(model: string, contextWindow: number, signal: AbortSignal): Promise<ChatTiming> {
-  const data = await postChat("/api/generate", { model, prompt: "", options: { num_ctx: contextWindow } }, signal);
+export async function loadModel(
+  model: string,
+  contextWindow: number,
+  signal: AbortSignal,
+): Promise<ChatTiming> {
+  const data = await postChat(
+    "/api/generate",
+    { model, prompt: "", options: { num_ctx: contextWindow } },
+    signal,
+  );
   return parseChatTiming(data);
 }
 
@@ -222,8 +276,18 @@ export async function loadModel(model: string, contextWindow: number, signal: Ab
  * Тело повторяет `#chat` из modelpact-providers/dist/ollama.js: если они разойдутся, кэш не совпадёт
  * и прогрев молча перестанет помогать (чат не сломается).
  */
-export async function prefillChat(prefix: ChatPrefix, signal: AbortSignal): Promise<ChatTiming> {
-  const tools = prefix.tools.map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } }));
+export async function prefillChat(
+  prefix: ChatPrefix,
+  signal: AbortSignal,
+): Promise<ChatTiming> {
+  const tools = prefix.tools.map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+    },
+  }));
   const body = {
     model: prefix.model,
     messages: [{ role: "system", content: prefix.system }],

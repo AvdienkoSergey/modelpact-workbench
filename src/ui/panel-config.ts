@@ -25,13 +25,36 @@ import { resolve } from "node:path";
 import { HOME } from "../config.js";
 import { importSettings } from "../settings-file.js";
 import { BLOCKS, type BlockName } from "./panel-schema.js";
-import { array, boolean, exact, map, optional, refined, where, type Decoder } from "./decode.js";
-import { type Brand, type Columns, type Label, type Ordinal, type Result, fail, labelOr, ok, parseColumns, parseLabel, parseOrdinal } from "./refine.js";
+import {
+  array,
+  boolean,
+  exact,
+  map,
+  optional,
+  refined,
+  where,
+  type Decoder,
+} from "./decode.js";
+import {
+  type Brand,
+  type Columns,
+  type Label,
+  type Ordinal,
+  type Result,
+  fail,
+  labelOr,
+  ok,
+  parseColumns,
+  parseLabel,
+  parseOrdinal,
+} from "./refine.js";
 
 export const PANEL_CONFIG_FILE = resolve(HOME, "side-panel.ts");
 
 /** Блок, который можно выключить. Настройки есть только у включённого. */
-export type Toggle<Options extends object = object> = { readonly kind: "hidden" } | ({ readonly kind: "shown" } & Readonly<Options>);
+export type Toggle<Options extends object = object> =
+  | { readonly kind: "hidden" }
+  | ({ readonly kind: "shown" } & Readonly<Options>);
 
 /** Папка внутри мастерской: `library`, `projects/relay/notes`, `.` для корня. Без `..`. */
 export type FolderPath = Brand<string, "FolderPath">;
@@ -50,16 +73,19 @@ export interface FolderEntry {
 }
 
 /** Что в папке: отсутствующая папка — отдельный случай, а не пустой список. */
-export type FolderListing = { readonly kind: "missing" } | { readonly kind: "listed"; readonly entries: readonly FolderEntry[] };
+export type FolderListing =
+  | { readonly kind: "missing" }
+  | { readonly kind: "listed"; readonly entries: readonly FolderEntry[] };
 
 export interface FolderView {
   readonly folder: Folder;
   readonly listing: FolderListing;
 }
 
-
 /** Место в панели: блок или папка. В готовой раскладке каждый блок и папка — ровно один раз. */
-export type Slot = { readonly kind: "block"; readonly block: BlockName } | { readonly kind: "folder"; readonly folder: Folder };
+export type Slot =
+  | { readonly kind: "block"; readonly block: BlockName }
+  | { readonly kind: "folder"; readonly folder: Folder };
 
 export interface PanelLayout {
   /** null: side-panel.ts не задаёт, показывается заголовок предмета. */
@@ -87,13 +113,22 @@ export interface PanelLayout {
 
 const HIDDEN = { kind: "hidden" } as const;
 const SHOWN: Toggle = { kind: "shown" };
-const shown = <O extends object>(options: O): Toggle<O> => ({ kind: "shown", ...options });
+const shown = <O extends object>(options: O): Toggle<O> => ({
+  kind: "shown",
+  ...options,
+});
 const NOTES_COUNT = 8 as Ordinal;
 const FOLDER_COUNT = 5 as Ordinal;
 const MIN_WIDTH = 20;
 const MAX_WIDTH = 80;
 
-const DEFAULT_FOLDERS: readonly Folder[] = [{ path: "library" as FolderPath, count: 10 as Ordinal, name: labelOr("Библиотека", "Библиотека") }];
+const DEFAULT_FOLDERS: readonly Folder[] = [
+  {
+    path: "library" as FolderPath,
+    count: 10 as Ordinal,
+    name: labelOr("Библиотека", "Библиотека"),
+  },
+];
 
 export const DEFAULT_LAYOUT: PanelLayout = {
   title: null,
@@ -105,7 +140,10 @@ export const DEFAULT_LAYOUT: PanelLayout = {
   context: SHOWN,
   model: SHOWN,
   folders: DEFAULT_FOLDERS,
-  order: [...BLOCKS.map((block): Slot => ({ kind: "block", block })), ...DEFAULT_FOLDERS.map((folder): Slot => ({ kind: "folder", folder }))],
+  order: [
+    ...BLOCKS.map((block): Slot => ({ kind: "block", block })),
+    ...DEFAULT_FOLDERS.map((folder): Slot => ({ kind: "folder", folder })),
+  ],
   status: SHOWN,
 };
 
@@ -115,14 +153,20 @@ export const DEFAULT_LAYOUT: PanelLayout = {
 const parseSplitWidth = (n: unknown): Result<Columns> => {
   const columns = parseColumns(n);
   if (!columns.ok) return columns;
-  return columns.value >= MIN_WIDTH && columns.value <= MAX_WIDTH ? columns : fail(`ширина от ${MIN_WIDTH} до ${MAX_WIDTH} колонок, а не ${columns.value}`);
+  return columns.value >= MIN_WIDTH && columns.value <= MAX_WIDTH
+    ? columns
+    : fail(
+        `ширина от ${MIN_WIDTH} до ${MAX_WIDTH} колонок, а не ${columns.value}`,
+      );
 };
 
 /** `/library`, `library/`, `./library` → `library`; `/` — корень мастерской. Наружу через `..` нельзя. */
 export const parseFolderPath = (input: unknown): Result<FolderPath> => {
-  if (typeof input !== "string") return fail(`ожидался путь строкой, а не ${JSON.stringify(input)}`);
+  if (typeof input !== "string")
+    return fail(`ожидался путь строкой, а не ${JSON.stringify(input)}`);
   const parts = input.split("/").filter((part) => part !== "" && part !== ".");
-  if (parts.includes("..")) return fail(`путь ${JSON.stringify(input)} выходит за пределы мастерской`);
+  if (parts.includes(".."))
+    return fail(`путь ${JSON.stringify(input)} выходит за пределы мастерской`);
   return ok((parts.length === 0 ? "." : parts.join("/")) as FolderPath);
 };
 
@@ -130,12 +174,19 @@ export const parseFolderPath = (input: unknown): Result<FolderPath> => {
 const toggle: Decoder<Toggle> = map(boolean, (on) => (on ? SHOWN : HIDDEN));
 
 /** Блок с настройками: true — по умолчанию, false — выключен, объект — включён с этими полями. */
-function toggleWith<O extends object>(defaults: O, options: Decoder<O>): Decoder<Toggle<O>> {
+function toggleWith<O extends object>(
+  defaults: O,
+  options: Decoder<O>,
+): Decoder<Toggle<O>> {
   return (input, path) => {
     if (input === true) return ok(shown(defaults));
     if (input === false) return ok(HIDDEN);
-    const isObject = typeof input === "object" && input !== null && !Array.isArray(input);
-    if (!isObject) return fail(`${path}: ожидалось true, false или объект с настройками, а не ${JSON.stringify(input)}`);
+    const isObject =
+      typeof input === "object" && input !== null && !Array.isArray(input);
+    if (!isObject)
+      return fail(
+        `${path}: ожидалось true, false или объект с настройками, а не ${JSON.stringify(input)}`,
+      );
     const parsed = options(input, path);
     return parsed.ok ? ok(shown(parsed.value)) : parsed;
   };
@@ -144,7 +195,11 @@ function toggleWith<O extends object>(defaults: O, options: Decoder<O>): Decoder
 const ordinal = refined(parseOrdinal);
 const label = refined(parseLabel);
 
-const folderShape = exact({ path: refined(parseFolderPath), count: optional(ordinal, FOLDER_COUNT), name: optional(label, null) });
+const folderShape = exact({
+  path: refined(parseFolderPath),
+  count: optional(ordinal, FOLDER_COUNT),
+  name: optional(label, null),
+});
 
 /** Без name папка подписывается своим путём. */
 const folderDecoder: Decoder<Folder> = map(folderShape, (folder) => ({
@@ -163,29 +218,51 @@ function findRepeat(folders: readonly Folder[]): FolderPath | null {
   return null;
 }
 
-const foldersDecoder: Decoder<readonly Folder[]> = where(array(folderDecoder), (folders) => {
-  const repeat = findRepeat(folders);
-  return repeat === null ? null : `папка ${JSON.stringify(repeat)} указана дважды`;
-});
+const foldersDecoder: Decoder<readonly Folder[]> = where(
+  array(folderDecoder),
+  (folders) => {
+    const repeat = findRepeat(folders);
+    return repeat === null
+      ? null
+      : `папка ${JSON.stringify(repeat)} указана дважды`;
+  },
+);
 
 // ── Порядок ────────────────────────────────────────────────────────────────
 
 /** Запись в `order`: имя блока, `"folders"` (все папки, не названные отдельно) или путь одной папки. */
-type OrderItem = { readonly kind: "block"; readonly block: BlockName } | { readonly kind: "folders" } | { readonly kind: "folder"; readonly path: FolderPath };
+type OrderItem =
+  | { readonly kind: "block"; readonly block: BlockName }
+  | { readonly kind: "folders" }
+  | { readonly kind: "folder"; readonly path: FolderPath };
 
-const isBlockName = (name: string): name is BlockName => BLOCKS.some((block) => block === name);
+const isBlockName = (name: string): name is BlockName =>
+  BLOCKS.some((block) => block === name);
 
 const orderItem: Decoder<OrderItem> = (input, path) => {
-  if (typeof input !== "string") return fail(`${path}: ожидалось имя блока, "folders" или путь папки, а не ${JSON.stringify(input)}`);
+  if (typeof input !== "string")
+    return fail(
+      `${path}: ожидалось имя блока, "folders" или путь папки, а не ${JSON.stringify(input)}`,
+    );
   if (input === "folders") return ok({ kind: "folders" });
   if (isBlockName(input)) return ok({ kind: "block", block: input });
-  if (!input.includes("/")) return fail(`${path}: неизвестный блок ${JSON.stringify(input)}; есть: ${BLOCKS.join(", ")}, folders или путь папки ("/library")`);
+  if (!input.includes("/"))
+    return fail(
+      `${path}: неизвестный блок ${JSON.stringify(input)}; есть: ${BLOCKS.join(", ")}, folders или путь папки ("/library")`,
+    );
   const folder = parseFolderPath(input);
-  return folder.ok ? ok({ kind: "folder", path: folder.value }) : fail(`${path}: ${folder.error}`);
+  return folder.ok
+    ? ok({ kind: "folder", path: folder.value })
+    : fail(`${path}: ${folder.error}`);
 };
 
 /** Ключ для поиска повторов: `notes` и `notes` — повтор, `/library` и `library/` — тоже. */
-const itemKey = (item: OrderItem): string => (item.kind === "block" ? item.block : item.kind === "folders" ? "folders" : `/${item.path}`);
+const itemKey = (item: OrderItem): string =>
+  item.kind === "block"
+    ? item.block
+    : item.kind === "folders"
+      ? "folders"
+      : `/${item.path}`;
 
 function findRepeatedItem(items: readonly OrderItem[]): string | null {
   const seen = new Set<string>();
@@ -197,28 +274,46 @@ function findRepeatedItem(items: readonly OrderItem[]): string | null {
   return null;
 }
 
-const orderDecoder: Decoder<readonly OrderItem[]> = where(array(orderItem), (items) => {
-  const repeat = findRepeatedItem(items);
-  return repeat === null ? null : `${JSON.stringify(repeat)} указано дважды`;
-});
+const orderDecoder: Decoder<readonly OrderItem[]> = where(
+  array(orderItem),
+  (items) => {
+    const repeat = findRepeatedItem(items);
+    return repeat === null ? null : `${JSON.stringify(repeat)} указано дважды`;
+  },
+);
 
 /**
  * `order` → полный порядок. Неназванное идёт после названного: блоки в порядке по умолчанию,
  * затем папки. `"folders"` ставит на своё место все папки, не названные отдельно.
  */
-function resolveOrder(items: readonly OrderItem[], folders: readonly Folder[]): Result<readonly Slot[]> {
-  const named = new Set(items.filter((i) => i.kind === "folder").map((i) => i.path));
-  const unknown = [...named].find((path) => !folders.some((f) => f.path === path));
-  if (unknown !== undefined) return fail(`order: папки "/${unknown}" нет в folders`);
-  const blocks = (list: readonly BlockName[]): Slot[] => list.map((block) => ({ kind: "block", block }));
-  const rest = folders.filter((f) => !named.has(f.path)).map((folder): Slot => ({ kind: "folder", folder }));
+function resolveOrder(
+  items: readonly OrderItem[],
+  folders: readonly Folder[],
+): Result<readonly Slot[]> {
+  const named = new Set(
+    items.filter((i) => i.kind === "folder").map((i) => i.path),
+  );
+  const unknown = [...named].find(
+    (path) => !folders.some((f) => f.path === path),
+  );
+  if (unknown !== undefined)
+    return fail(`order: папки "/${unknown}" нет в folders`);
+  const blocks = (list: readonly BlockName[]): Slot[] =>
+    list.map((block) => ({ kind: "block", block }));
+  const rest = folders
+    .filter((f) => !named.has(f.path))
+    .map((folder): Slot => ({ kind: "folder", folder }));
   const placed = items.flatMap((item): Slot[] => {
     if (item.kind === "block") return blocks([item.block]);
     if (item.kind === "folders") return rest;
     // Выше проверено, что эта папка есть в folders.
-    return [{ kind: "folder", folder: folders.find((f) => f.path === item.path)! }];
+    return [
+      { kind: "folder", folder: folders.find((f) => f.path === item.path)! },
+    ];
   });
-  const listedBlocks = new Set(items.flatMap((i) => (i.kind === "block" ? [i.block] : [])));
+  const listedBlocks = new Set(
+    items.flatMap((i) => (i.kind === "block" ? [i.block] : [])),
+  );
   const restBlocks = blocks(BLOCKS.filter((block) => !listedBlocks.has(block)));
   const restFolders = items.some((i) => i.kind === "folders") ? [] : rest;
   return ok([...placed, ...restBlocks, ...restFolders]);
@@ -226,12 +321,30 @@ function resolveOrder(items: readonly OrderItem[], folders: readonly Folder[]): 
 
 const d = DEFAULT_LAYOUT;
 const rawLayout = exact({
-  title: optional(map(label, (value): Label | null => value), d.title),
+  title: optional(
+    map(label, (value): Label | null => value),
+    d.title,
+  ),
   width: optional(refined(parseSplitWidth), d.width),
-  project: optional(toggleWith({ goal: true }, exact({ goal: optional(boolean, true) })), d.project),
+  project: optional(
+    toggleWith({ goal: true }, exact({ goal: optional(boolean, true) })),
+    d.project,
+  ),
   note: optional(toggle, d.note),
-  notes: optional(toggleWith({ count: NOTES_COUNT }, exact({ count: optional(ordinal, NOTES_COUNT) })), d.notes),
-  skills: optional(toggleWith({ descriptions: true }, exact({ descriptions: optional(boolean, true) })), d.skills),
+  notes: optional(
+    toggleWith(
+      { count: NOTES_COUNT },
+      exact({ count: optional(ordinal, NOTES_COUNT) }),
+    ),
+    d.notes,
+  ),
+  skills: optional(
+    toggleWith(
+      { descriptions: true },
+      exact({ descriptions: optional(boolean, true) }),
+    ),
+    d.skills,
+  ),
   context: optional(toggle, d.context),
   model: optional(toggle, d.model),
   folders: optional(foldersDecoder, d.folders),
@@ -246,7 +359,8 @@ const layoutDecoder: Decoder<PanelLayout> = (input, path) => {
   return order.ok ? ok({ ...raw.value, order: order.value }) : order;
 };
 
-export const parsePanelLayout = (input: unknown): Result<PanelLayout> => layoutDecoder(input, "");
+export const parsePanelLayout = (input: unknown): Result<PanelLayout> =>
+  layoutDecoder(input, "");
 
 // ── Чтение с диска ─────────────────────────────────────────────────────────
 
@@ -257,13 +371,18 @@ export type LayoutSource =
   | { readonly kind: "broken"; readonly reason: string };
 
 /** Что рисовать: при битом файле — раскладку по умолчанию, а причину панель покажет. */
-export const layoutOf = (source: LayoutSource): PanelLayout => (source.kind === "file" ? source.layout : DEFAULT_LAYOUT);
+export const layoutOf = (source: LayoutSource): PanelLayout =>
+  source.kind === "file" ? source.layout : DEFAULT_LAYOUT;
 
 /** Загрузить side-panel.ts; модуль импортируется заново после каждого изменения, панель видит правку сразу. */
-export async function loadPanelLayout(file = PANEL_CONFIG_FILE): Promise<LayoutSource> {
+export async function loadPanelLayout(
+  file = PANEL_CONFIG_FILE,
+): Promise<LayoutSource> {
   const exported = await importSettings(file, "defineSidePanel");
   if (exported.kind === "missing") return { kind: "default" };
   if (exported.kind === "broken") return exported;
   const parsed = parsePanelLayout(exported.value);
-  return parsed.ok ? { kind: "file", layout: parsed.value } : { kind: "broken", reason: parsed.error };
+  return parsed.ok
+    ? { kind: "file", layout: parsed.value }
+    : { kind: "broken", reason: parsed.error };
 }

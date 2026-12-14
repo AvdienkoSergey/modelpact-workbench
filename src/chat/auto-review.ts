@@ -13,7 +13,12 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { quantities, type Finding, type QuantityRules, type ToolRun } from "./check.js";
+import {
+  quantities,
+  type Finding,
+  type QuantityRules,
+  type ToolRun,
+} from "./check.js";
 import { findUnbackedFileClaim } from "./claims.js";
 import type { AutoReview } from "../quality/config.js";
 import type { Checker, Issue, Review } from "./review.js";
@@ -25,18 +30,30 @@ export interface CheckedTurn {
 }
 
 /** «Ты ошибся», «проверка нашла», «а точно?» — человек спорит, ответ под вопросом. */
-const OBJECTION_RE = /ошиб|неправ|неверно|не так|проверка (нашла|говорит)|противореч|уверен\??|точно\?|не согласен|разве/iu;
+const OBJECTION_RE =
+  /ошиб|неправ|неверно|не так|проверка (нашла|говорит)|противореч|уверен\??|точно\?|не согласен|разве/iu;
 
-const hasWord = (text: string, word: string): boolean => text.toLocaleLowerCase("ru").includes(word.toLocaleLowerCase("ru"));
+const hasWord = (text: string, word: string): boolean =>
+  text.toLocaleLowerCase("ru").includes(word.toLocaleLowerCase("ru"));
 
 /** Почему этот ответ стоит проверить; пусто — не нужно. */
-export function findReviewReasons(turn: CheckedTurn, findings: readonly Finding[], rules: AutoReview, quantityRules: QuantityRules): readonly string[] {
+export function findReviewReasons(
+  turn: CheckedTurn,
+  findings: readonly Finding[],
+  rules: AutoReview,
+  quantityRules: QuantityRules,
+): readonly string[] {
   const reasons: string[] = [];
   if (findings.length > 0) reasons.push("числа без источника");
-  if (findUnbackedFileClaim(turn.answer, turn.tools) !== null) reasons.push("«записал» без инструмента");
-  if (rules.objections && OBJECTION_RE.test(turn.question)) reasons.push("человек возражает");
-  if (rules.numbers && quantities(turn.answer, quantityRules).length > 0) reasons.push("числа с единицами");
-  const word = rules.words.find((w) => hasWord(`${turn.question}\n${turn.answer}`, w));
+  if (findUnbackedFileClaim(turn.answer, turn.tools) !== null)
+    reasons.push("«записал» без инструмента");
+  if (rules.objections && OBJECTION_RE.test(turn.question))
+    reasons.push("человек возражает");
+  if (rules.numbers && quantities(turn.answer, quantityRules).length > 0)
+    reasons.push("числа с единицами");
+  const word = rules.words.find((w) =>
+    hasWord(`${turn.question}\n${turn.answer}`, w),
+  );
   if (word !== undefined) reasons.push(`слово «${word}»`);
   return reasons;
 }
@@ -51,17 +68,26 @@ export const CORRECTION_TAG = /\n*<поправка>[\s\S]*?<\/поправка>
 export function formatCorrection(issues: readonly Issue[]): string | null {
   const serious = issues.filter((i) => i.severity !== "minor");
   if (serious.length === 0) return null;
-  const lines = serious.map((i) => `- «${i.claim}» — ${i.problem}${i.correct.trim() === "" ? "" : ` Верно: ${i.correct}`}`);
+  const lines = serious.map(
+    (i) =>
+      `- «${i.claim}» — ${i.problem}${i.correct.trim() === "" ? "" : ` Верно: ${i.correct}`}`,
+  );
   return (
     "<поправка>\nПроверка твоего прошлого ответа нашла ошибки. Учти их в этом ответе и, если вопрос о том же, прямо скажи, что было неверно:\n" +
     `${lines.join("\n")}\n</поправка>`
   );
 }
 
-const checkerName = (checker: Checker): string => (checker.kind === "cloud" ? checker.side : checker.model);
+const checkerName = (checker: Checker): string =>
+  checker.kind === "cloud" ? checker.side : checker.model;
 
 /** Одна строка data/reviews.jsonl. */
-export function verdictRecord(turn: CheckedTurn, reasons: readonly string[], review: Review, at: string): string {
+export function verdictRecord(
+  turn: CheckedTurn,
+  reasons: readonly string[],
+  review: Review,
+  at: string,
+): string {
   return JSON.stringify({
     at,
     question: turn.question,

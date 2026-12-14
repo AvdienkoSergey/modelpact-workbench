@@ -9,7 +9,8 @@ import { fail, ok, type Result } from "./refine.js";
 
 export type Decoder<T> = (input: unknown, path: string) => Result<T>;
 
-const at = (path: string, error: string): Result<never> => fail(path === "" ? error : `${path}: ${error}`);
+const at = (path: string, error: string): Result<never> =>
+  fail(path === "" ? error : `${path}: ${error}`);
 
 export const refined =
   <T>(parse: (input: unknown) => Result<T>): Decoder<T> =>
@@ -18,13 +19,24 @@ export const refined =
     return result.ok ? result : at(path, result.error);
   };
 
-export const boolean: Decoder<boolean> = (input, path) => (typeof input === "boolean" ? ok(input) : at(path, `ожидалось true/false, а не ${JSON.stringify(input)}`));
-export const string: Decoder<string> = (input, path) => (typeof input === "string" ? ok(input) : at(path, `ожидалась строка, а не ${JSON.stringify(input)}`));
+export const boolean: Decoder<boolean> = (input, path) =>
+  typeof input === "boolean"
+    ? ok(input)
+    : at(path, `ожидалось true/false, а не ${JSON.stringify(input)}`);
+export const string: Decoder<string> = (input, path) =>
+  typeof input === "string"
+    ? ok(input)
+    : at(path, `ожидалась строка, а не ${JSON.stringify(input)}`);
 
 export const literal =
   <const L extends string | number>(...allowed: readonly L[]): Decoder<L> =>
   (input, path) =>
-    allowed.includes(input as L) ? ok(input as L) : at(path, `ожидалось ${allowed.map((a) => JSON.stringify(a)).join(" | ")}, а не ${JSON.stringify(input)}`);
+    allowed.includes(input as L)
+      ? ok(input as L)
+      : at(
+          path,
+          `ожидалось ${allowed.map((a) => JSON.stringify(a)).join(" | ")}, а не ${JSON.stringify(input)}`,
+        );
 
 export const nullable =
   <T>(decoder: Decoder<T>): Decoder<T | null> =>
@@ -45,12 +57,15 @@ export const array =
   };
 
 type Shape = Record<string, Decoder<unknown>>;
-type Decoded<S extends Shape> = { readonly [K in keyof S]: S[K] extends Decoder<infer T> ? T : never };
+type Decoded<S extends Shape> = {
+  readonly [K in keyof S]: S[K] extends Decoder<infer T> ? T : never;
+};
 
 export const object =
   <S extends Shape>(shape: S): Decoder<Decoded<S>> =>
   (input, path) => {
-    if (typeof input !== "object" || input === null || Array.isArray(input)) return at(path, "ожидался объект");
+    if (typeof input !== "object" || input === null || Array.isArray(input))
+      return at(path, "ожидался объект");
     const record = input as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [key, decoder] of Object.entries(shape)) {
@@ -63,11 +78,24 @@ export const object =
 
 /** Размеченное объединение по полю `kind`: у каждого варианта свой декодер. */
 export const tagged =
-  <V extends Record<string, Decoder<unknown>>>(variants: V): Decoder<{ [K in keyof V]: V[K] extends Decoder<infer T> ? T : never }[keyof V]> =>
+  <V extends Record<string, Decoder<unknown>>>(
+    variants: V,
+  ): Decoder<
+    { [K in keyof V]: V[K] extends Decoder<infer T> ? T : never }[keyof V]
+  > =>
   (input, path) => {
-    const kind = typeof input === "object" && input !== null ? (input as { kind?: unknown }).kind : undefined;
+    const kind =
+      typeof input === "object" && input !== null
+        ? (input as { kind?: unknown }).kind
+        : undefined;
     const decoder = typeof kind === "string" ? variants[kind] : undefined;
-    if (decoder === undefined) return at(path === "" ? "kind" : `${path}.kind`, `ожидалось ${Object.keys(variants).map((k) => JSON.stringify(k)).join(" | ")}, а не ${JSON.stringify(kind)}`);
+    if (decoder === undefined)
+      return at(
+        path === "" ? "kind" : `${path}.kind`,
+        `ожидалось ${Object.keys(variants)
+          .map((k) => JSON.stringify(k))
+          .join(" | ")}, а не ${JSON.stringify(kind)}`,
+      );
     return decoder(input, path) as Result<never>;
   };
 
@@ -99,14 +127,20 @@ export const map =
  * Объект ровно с этими полями: лишнее поле — ошибка, а не тишина.
  * Для файлов, которые пишут руками: иначе опечатка вроде `limt` пропала бы молча.
  */
-export const exact =
-  <S extends Shape>(shape: S): Decoder<Decoded<S>> => {
-    const known = Object.keys(shape);
-    const decode = object(shape);
-    return (input, path) => {
-      const shaped = decode(input, path);
-      if (!shaped.ok) return shaped;
-      const extra = Object.keys(input as object).find((key) => !known.includes(key));
-      return extra === undefined ? shaped : at(path, `лишнее поле ${JSON.stringify(extra)}; можно: ${known.join(", ")}`);
-    };
+export const exact = <S extends Shape>(shape: S): Decoder<Decoded<S>> => {
+  const known = Object.keys(shape);
+  const decode = object(shape);
+  return (input, path) => {
+    const shaped = decode(input, path);
+    if (!shaped.ok) return shaped;
+    const extra = Object.keys(input as object).find(
+      (key) => !known.includes(key),
+    );
+    return extra === undefined
+      ? shaped
+      : at(
+          path,
+          `лишнее поле ${JSON.stringify(extra)}; можно: ${known.join(", ")}`,
+        );
   };
+};

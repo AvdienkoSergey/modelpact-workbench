@@ -1,5 +1,14 @@
 # modelpact-workbench
 
+[![npm](https://img.shields.io/npm/v/modelpact-workbench)](https://www.npmjs.com/package/modelpact-workbench)
+[![ci](https://github.com/AvdienkoSergey/modelpact-workbench/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/AvdienkoSergey/modelpact-workbench/actions/workflows/ci.yml)
+![types: TypeScript](https://img.shields.io/badge/types-TypeScript-3178c6)
+![node: ≥22.13](https://img.shields.io/badge/node-%E2%89%A522.13-339933)
+![OS: macOS · Linux · Windows](https://img.shields.io/badge/OS-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555)
+[![license: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+📖 Есть версия на русском: [README.ru.md](README.ru.md)
+
 A terminal workbench that runs on a local [Ollama](https://ollama.com) model: a chat that
 teaches a subject, a library of your books and datasheets with search, notes, projects,
 a side panel and checks of the model's answers. The core knows nothing about the subject:
@@ -53,8 +62,17 @@ export const chemistry = defineSubject({
     files: "notes, measurements",
     sampleFile: "measurements.csv",
   },
-  quantities: { units: [], argUnit: () => undefined, definitions: () => [], known: [], unsummable: [] },
-  reviewer: { topic: "chemistry", rules: ["Flag any mixing of acids and bleach."] },
+  quantities: {
+    units: [],
+    argUnit: () => undefined,
+    definitions: () => [],
+    known: [],
+    unsummable: [],
+  },
+  reviewer: {
+    topic: "chemistry",
+    rules: ["Flag any mixing of acids and bleach."],
+  },
   tools: () => [],
 });
 ```
@@ -84,15 +102,15 @@ A full example is the electronics workshop the core was extracted from.
 
 ## Subject
 
-| Field | What it gives the core |
-| --- | --- |
-| `persona`, `summaryFocus` | The subject part of the system prompt and of `/squeeze`. |
-| `project` | How a project is named, its README template and sample files. |
-| `quantities` | Units and known numbers for the answer check. |
-| `reviewer` | The topic and the rules for the second-model review. |
-| `tools` | Your own tools (calculators); the core adds search, notes and project files. |
-| `library` | Known books and their roles in the knowledge graph. |
-| `diagramRules`, `reviewWords` | How to draw the subject's diagrams; words that send an answer to the cloud check. |
+| Field                                      | What it gives the core                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                           |
+| `project`                                  | How a project is named, its README template and sample files.                                      |
+| `quantities`                               | Units and known numbers for the answer check.                                                      |
+| `reviewer`                                 | The topic and the rules for the second-model review.                                               |
+| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                       |
+| `library`                                  | Known books and their roles in the knowledge graph.                                                |
+| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                  |
 | `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models`, slash commands, a `/help` section, `wb doctor` sections. |
 
 ## Settings files
@@ -112,10 +130,21 @@ are listed in `src/config.ts`.
 ```sh
 npm ci
 npm run typecheck
+npm run lint
+npm run format:check
 npm test     # node:test through tsx, against a fake Ollama
 npm run build
 ```
 
+## Contributing
+
+The best gift is an app on another subject, and a note of what the core did not
+give you. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — how we treat each other.
+- [`SECURITY.md`](SECURITY.md) — what leaves your machine, and how to report a
+  vulnerability privately.
+
 ## License
 
-MIT
+[MIT](LICENSE)

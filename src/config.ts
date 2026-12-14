@@ -35,7 +35,8 @@ function parsePositive(value: string | undefined, fallback: number): number {
 const DEFAULT_TEMPERATURE = 0.4;
 
 /** WB_TEMPERATURE: 0–2; "model" — null, своя у модели; нет переменной или что-то другое — по умолчанию. */
-const isTemperature = (n: number): boolean => Number.isFinite(n) && n >= 0 && n <= 2;
+const isTemperature = (n: number): boolean =>
+  Number.isFinite(n) && n >= 0 && n <= 2;
 
 function parseTemperature(value: string | undefined): number | null {
   const text = value?.trim() ?? "";
@@ -56,7 +57,8 @@ function parseThinkMode(value: string | undefined): ThinkMode {
 const MAIN_MODEL = env.WB_MAIN_MODEL ?? "gemma4:12b";
 
 /** Облачная модель Ollama (`gpt-oss:120b-cloud`, `kimi-k2:1t-cloud`): считает не этот компьютер. */
-export const isCloudModel = (name: string): boolean => /[-:]cloud$/i.test(name.trim());
+export const isCloudModel = (name: string): boolean =>
+  /[-:]cloud$/i.test(name.trim());
 
 /** Проверка ответов (WB_REVIEW): auto — только у локальной основной модели; on — всегда; off — никогда. */
 export type ReviewMode = "auto" | "on" | "off";
@@ -71,10 +73,19 @@ function parseReviewMode(value: string | undefined): ReviewMode {
  * облачная модель ошибается реже, чем её проверил бы локальный проверяющий, и платить второй раз
  * за каждый ответ незачем.
  */
-export function decideAnswerReview(mode: ReviewMode, mainModel: string): { readonly enabled: boolean; readonly reason: string } {
-  if (mode === "on") return { enabled: true, reason: "включена (WB_REVIEW=on)" };
-  if (mode === "off") return { enabled: false, reason: "выключена (WB_REVIEW=off)" };
-  if (isCloudModel(mainModel)) return { enabled: false, reason: "выключена: основная модель облачная (WB_REVIEW=on — включить)" };
+export function decideAnswerReview(
+  mode: ReviewMode,
+  mainModel: string,
+): { readonly enabled: boolean; readonly reason: string } {
+  if (mode === "on")
+    return { enabled: true, reason: "включена (WB_REVIEW=on)" };
+  if (mode === "off")
+    return { enabled: false, reason: "выключена (WB_REVIEW=off)" };
+  if (isCloudModel(mainModel))
+    return {
+      enabled: false,
+      reason: "выключена: основная модель облачная (WB_REVIEW=on — включить)",
+    };
   return { enabled: true, reason: "включена: основная модель локальная" };
 }
 
@@ -86,8 +97,13 @@ function readTunedWindow(model: string): number | undefined {
   try {
     const saved: unknown = JSON.parse(readFileSync(SETTINGS_FILE, "utf8"));
     if (typeof saved !== "object" || saved === null) return undefined;
-    const { contextWindow, model: tunedModel } = saved as Record<string, unknown>;
-    return typeof contextWindow === "number" && tunedModel === model ? contextWindow : undefined;
+    const { contextWindow, model: tunedModel } = saved as Record<
+      string,
+      unknown
+    >;
+    return typeof contextWindow === "number" && tunedModel === model
+      ? contextWindow
+      : undefined;
   } catch {
     return undefined;
   }
@@ -125,7 +141,8 @@ export const config = {
   /** Температура чата (WB_TEMPERATURE); null — своя у модели. Проверка и сборка графа берут 0.2. */
   temperature: parseTemperature(env.WB_TEMPERATURE),
   /** Потолок длины одного ответа в токенах (num_predict, рассуждения включены): WB_MAX_TOKENS, 0 — без потолка. */
-  maxTokens: env.WB_MAX_TOKENS === "0" ? 0 : parsePositive(env.WB_MAX_TOKENS, 8_192),
+  maxTokens:
+    env.WB_MAX_TOKENS === "0" ? 0 : parsePositive(env.WB_MAX_TOKENS, 8_192),
   /** Сколько копий конспекта держать в notes/.history (копия делается перед /squeeze и правкой): WB_NOTE_BACKUPS. */
   noteBackups: parsePositive(env.WB_NOTE_BACKUPS, 5),
   /** Проверка конспекта облачной моделью (/review-note): какая модель и где claude. */
@@ -183,4 +200,8 @@ export const config = {
 } as const;
 
 /** Всё, что нужно createCloud: облачные настройки плюс программа claude и адрес Ollama. */
-export const cloudSettings = (): CloudSettings => ({ ...config.cloud, claudeBin: config.review.bin, ollamaHost: config.host });
+export const cloudSettings = (): CloudSettings => ({
+  ...config.cloud,
+  claudeBin: config.review.bin,
+  ollamaHost: config.host,
+});

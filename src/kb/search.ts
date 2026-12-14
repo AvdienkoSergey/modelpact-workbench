@@ -19,10 +19,12 @@ export type Scope = "library" | "notes" | "all";
  * подкладывали к вопросу, модель получала свои старые ошибки как «материал библиотеки», поэтому
  * в них ищут только по просьбе человека: /search notes, wb search notes.
  */
-export const isNote = (path: string): boolean => path.startsWith("journal/") || /^projects\/[^/]+\/notes\//.test(path);
+export const isNote = (path: string): boolean =>
+  path.startsWith("journal/") || /^projects\/[^/]+\/notes\//.test(path);
 
 /** Путь в области поиска: конспекты — только в notes, источники — только в library. */
-const isInScope = (scope: Scope, path: string): boolean => scope === "all" || (scope === "notes") === isNote(path);
+const isInScope = (scope: Scope, path: string): boolean =>
+  scope === "all" || (scope === "notes") === isNote(path);
 
 /**
  * Вердикт «мусор» по тексту фрагмента, запомненный для этих настроек фильтра: регулярки по 8 тыс.
@@ -57,8 +59,12 @@ export async function searchKnowledge(
   const { quality } = await loadQuality();
   const junk = quality.junk;
   // Фильтруются только страницы книг: у конспекта в Markdown короткие строки нарочно.
-  const isBookJunk = (chunk: ChunkView): boolean => junk.kind === "on" && chunk.path.toLowerCase().endsWith(".pdf") && isJunkRemembered(chunk.text, junk);
-  const keep = (chunk: ChunkView): boolean => isInScope(scope, chunk.path) && !isBookJunk(chunk);
+  const isBookJunk = (chunk: ChunkView): boolean =>
+    junk.kind === "on" &&
+    chunk.path.toLowerCase().endsWith(".pdf") &&
+    isJunkRemembered(chunk.text, junk);
+  const keep = (chunk: ChunkView): boolean =>
+    isInScope(scope, chunk.path) && !isBookJunk(chunk);
   return store.search(vector, topK, minScore, keep, weighService);
 }
 
@@ -68,7 +74,8 @@ export async function searchKnowledge(
  */
 const SERVICE_WEIGHT = 0.9;
 
-const weighService = (chunk: ChunkView): number => (chunk.service ? SERVICE_WEIGHT : 1);
+const weighService = (chunk: ChunkView): number =>
+  chunk.service ? SERVICE_WEIGHT : 1;
 
 /** Как фрагмент выглядит для модели и человека: `library/platt.pdf, стр. 42`. */
 export const cite = (hit: Pick<Hit, "path" | "page">): string =>
@@ -76,5 +83,8 @@ export const cite = (hit: Pick<Hit, "path" | "page">): string =>
 
 export const formatHits = (hits: readonly Hit[]): string =>
   hits
-    .map((hit, i) => `[${i + 1}] (${cite(hit)}; похожесть ${hit.score.toFixed(2)})\n${hit.text}`)
+    .map(
+      (hit, i) =>
+        `[${i + 1}] (${cite(hit)}; похожесть ${hit.score.toFixed(2)})\n${hit.text}`,
+    )
     .join("\n\n");

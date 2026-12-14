@@ -24,24 +24,60 @@ export function resolveWithin(root: string, asked: string): string {
 }
 
 const TRANSLIT: Readonly<Record<string, string>> = {
-  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "e", ж: "zh", з: "z", и: "i", й: "y",
-  к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f",
-  х: "h", ц: "c", ч: "ch", ш: "sh", щ: "sch", ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya",
+  а: "a",
+  б: "b",
+  в: "v",
+  г: "g",
+  д: "d",
+  е: "e",
+  ё: "e",
+  ж: "zh",
+  з: "z",
+  и: "i",
+  й: "y",
+  к: "k",
+  л: "l",
+  м: "m",
+  н: "n",
+  о: "o",
+  п: "p",
+  р: "r",
+  с: "s",
+  т: "t",
+  у: "u",
+  ф: "f",
+  х: "h",
+  ц: "c",
+  ч: "ch",
+  ш: "sh",
+  щ: "sch",
+  ъ: "",
+  ы: "y",
+  ь: "",
+  э: "e",
+  ю: "yu",
+  я: "ya",
 };
 
 /** «Мигалка на 555!» → `migalka-na-555`. Латиница, цифры и дефисы. */
 export function slugify(name: string): string {
   const chars = name.toLowerCase().split("");
   const latin = chars.map((ch) => TRANSLIT[ch] ?? ch).join("");
-  const slug = latin.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  const slug = latin
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
   return slug === "" ? "project" : slug;
 }
 
-const isProjectDir = (entry: Dirent): boolean => entry.isDirectory() && !entry.name.startsWith(".");
+const isProjectDir = (entry: Dirent): boolean =>
+  entry.isDirectory() && !entry.name.startsWith(".");
 
 export async function listProjects(): Promise<string[]> {
   try {
-    const entries = await readdir(config.paths.projects, { withFileTypes: true });
+    const entries = await readdir(config.paths.projects, {
+      withFileTypes: true,
+    });
     const projectDirs = entries.filter(isProjectDir);
     return projectDirs.map((entry) => entry.name).sort();
   } catch {
@@ -49,10 +85,18 @@ export async function listProjects(): Promise<string[]> {
   }
 }
 
-const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
+const exists = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
 
 /** Папка и README по шаблону предмета `template` ({{name}}, {{date}}, {{goal}}); существующий README не трогается. Возвращает имя папки. */
-export async function createProject(name: string, goal: string, template: string): Promise<string> {
+export async function createProject(
+  name: string,
+  goal: string,
+  template: string,
+): Promise<string> {
   const slug = slugify(name);
   const dir = resolveWithin(config.paths.projects, slug);
   await mkdir(dir, { recursive: true });
@@ -69,7 +113,8 @@ const stateFilePath = (): string => resolve(config.paths.data, "state.json");
 
 /** Содержимое state.json → имя проекта, если оно там есть. */
 function parseSavedProject(json: unknown): string | null {
-  if (typeof json !== "object" || json === null || !("project" in json)) return null;
+  if (typeof json !== "object" || json === null || !("project" in json))
+    return null;
   return typeof json.project === "string" ? json.project : null;
 }
 
@@ -87,5 +132,9 @@ export async function loadCurrentProject(): Promise<string | null> {
 
 export async function saveCurrentProject(slug: string | null): Promise<void> {
   await mkdir(config.paths.data, { recursive: true });
-  await writeFile(stateFilePath(), JSON.stringify({ project: slug }, null, 2), "utf8");
+  await writeFile(
+    stateFilePath(),
+    JSON.stringify({ project: slug }, null, 2),
+    "utf8",
+  );
 }

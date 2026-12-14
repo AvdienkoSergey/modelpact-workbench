@@ -26,4 +26,10 @@ export * from "./components.js";
 export { helpView, HELP, type HelpRow, type HelpSection } from "./help.js";
 export * from "./terminal.js";
 export * from "./image.js";
-export { latexToText, MarkdownStream, renderTable, tableBlock, type MarkdownOptions } from "./markdown.js";
+export {
+  latexToText,
+  MarkdownStream,
+  renderTable,
+  tableBlock,
+  type MarkdownOptions,
+} from "./markdown.js";

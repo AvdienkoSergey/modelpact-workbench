@@ -9,7 +9,12 @@
 import { dirname, posix } from "node:path";
 
 import { command, type Command } from "./command.js";
-import { findProgram, type FileCheck, type Os, type Terminal } from "./system.js";
+import {
+  findProgram,
+  type FileCheck,
+  type Os,
+  type Terminal,
+} from "./system.js";
 
 export type GhosttyInstall =
   /** macOS: приложение в /Applications или ~/Applications, им управляет AppleScript. */
@@ -30,12 +35,17 @@ export interface GhosttySearch {
 export function detectGhosttyInstall(search: GhosttySearch): GhosttyInstall {
   if (search.os === "windows") return { kind: "absent" };
   if (search.os === "macos") {
-    const apps = ["/Applications/Ghostty.app", posix.join(search.homeDir, "Applications", "Ghostty.app")];
+    const apps = [
+      "/Applications/Ghostty.app",
+      posix.join(search.homeDir, "Applications", "Ghostty.app"),
+    ];
     const app = apps.find((path) => search.isFolder(path));
     return app === undefined ? { kind: "absent" } : { kind: "app", path: app };
   }
   const program = findProgram("ghostty", search.os, search.env, search.isFile);
-  return program === null ? { kind: "absent" } : { kind: "program", path: program };
+  return program === null
+    ? { kind: "absent" }
+    : { kind: "program", path: program };
 }
 
 /** Что нужно чату для запуска в новом окне. */
@@ -48,16 +58,25 @@ export interface ChatLaunch {
   readonly envPath: string | undefined;
 }
 
-const chatArgs = (launch: ChatLaunch): string[] => [launch.wbScript, ...(launch.home === null ? [] : ["--home", launch.home])];
+const chatArgs = (launch: ChatLaunch): string[] => [
+  launch.wbScript,
+  ...(launch.home === null ? [] : ["--home", launch.home]),
+];
 
-const quoteAppleScript = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+const quoteAppleScript = (s: string): string =>
+  `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 const quoteShell = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
 
 /** AppleScript: новое окно Ghostty с чатом (Ghostty 1.3+). */
 export function buildGhosttyWindowScript(launch: ChatLaunch): string {
   const q = quoteAppleScript;
-  const chatCommand = [launch.nodePath, ...chatArgs(launch)].map(quoteShell).join(" ");
-  const path = [dirname(launch.nodePath), launch.envPath ?? "/usr/bin:/bin"].join(":");
+  const chatCommand = [launch.nodePath, ...chatArgs(launch)]
+    .map(quoteShell)
+    .join(" ");
+  const path = [
+    dirname(launch.nodePath),
+    launch.envPath ?? "/usr/bin:/bin",
+  ].join(":");
   return [
     'tell application "Ghostty"',
     "  activate",
@@ -71,20 +90,34 @@ export function buildGhosttyWindowScript(launch: ChatLaunch): string {
 }
 
 /** Как запустить чат в Ghostty; null — Ghostty не установлен. */
-export function planGhosttyLaunch(install: GhosttyInstall, launch: ChatLaunch): Command | null {
+export function planGhosttyLaunch(
+  install: GhosttyInstall,
+  launch: ChatLaunch,
+): Command | null {
   switch (install.kind) {
     case "app":
       return command("osascript", ["-e", buildGhosttyWindowScript(launch)]);
     case "program":
-      return command(install.path, [`--working-directory=${launch.root}`, "-e", launch.nodePath, ...chatArgs(launch)]);
+      return command(install.path, [
+        `--working-directory=${launch.root}`,
+        "-e",
+        launch.nodePath,
+        ...chatArgs(launch),
+      ]);
     case "absent":
       return null;
   }
 }
 
 /** Предлагать Ghostty при старте: он стоит, мы не в нём и не внутри tmux (там человек выбрал своё). */
-export function shouldSuggestGhostty(terminal: Terminal, insideTmux: boolean, install: GhosttyInstall): boolean {
-  return install.kind !== "absent" && terminal.kind !== "ghostty" && !insideTmux;
+export function shouldSuggestGhostty(
+  terminal: Terminal,
+  insideTmux: boolean,
+  install: GhosttyInstall,
+): boolean {
+  return (
+    install.kind !== "absent" && terminal.kind !== "ghostty" && !insideTmux
+  );
 }
 
 /** Как получить Ghostty на этой ОС. */

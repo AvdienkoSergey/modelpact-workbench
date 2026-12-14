@@ -32,3 +32,10 @@ updates:
       dev-dependencies:
         dependency-type: development
         patterns: ["*"]
+    ignore:
+      # TypeScript majors wait for the linter: typescript-eslint declares
+      # `typescript <6.1.0`, so a bump to 7 fails `npm ci` with ERESOLVE before
+      # a single check runs. Drop this rule the day typescript-eslint widens
+      # that range, and take both together.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]

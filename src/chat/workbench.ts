@@ -12,20 +12,47 @@
  */
 import { extname } from "node:path";
 
-import { contextUsage, tokens, type AiFailure, type AiMessage, type AiProvider, type AiSession, type ContextUsage, type ImageInput, type ModelAccess } from "modelpact";
+import {
+  contextUsage,
+  tokens,
+  type AiFailure,
+  type AiMessage,
+  type AiProvider,
+  type AiSession,
+  type ContextUsage,
+  type ImageInput,
+  type ModelAccess,
+} from "modelpact";
 import { makeOllamaProvider } from "modelpact-providers";
 
 import { config, type ThinkMode } from "../config.js";
 import { searchKnowledge, cite } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import { makeTools, type ToolContext } from "../tools/index.js";
-import { estimateTokens, listSkills, readAgentRules, type Skill } from "../skills.js";
+import {
+  estimateTokens,
+  listSkills,
+  readAgentRules,
+  type Skill,
+} from "../skills.js";
 import { saveCurrentProject } from "../tools/workspace.js";
-import { inlineDocuments, type Attachment, type ImageAttachment } from "./attachments.js";
-import { buildDiagramRules, DIAGRAM_RULES_TAG, isDiagramRequested } from "../diagrams/index.js";
+import {
+  inlineDocuments,
+  type Attachment,
+  type ImageAttachment,
+} from "./attachments.js";
+import {
+  buildDiagramRules,
+  DIAGRAM_RULES_TAG,
+  isDiagramRequested,
+} from "../diagrams/index.js";
 import type { TurnFacts } from "./check.js";
 import { CORRECTION_TAG } from "./auto-review.js";
-import { isFileWriteRequest, WRITE_HINT_PROMPT, WRITE_HINT_TAG } from "./claims.js";
+import {
+  isFileWriteRequest,
+  WRITE_HINT_PROMPT,
+  WRITE_HINT_TAG,
+} from "./claims.js";
 import { stripLeaks } from "./leaks.js";
 import { FACTS_SUMMARY, renderRemarks, type Remark } from "../notes.js";
 import type { Subject } from "../subject.js";
@@ -34,9 +61,12 @@ import { withTemperature, type ChatPrefix } from "../ollama.js";
 
 export const describeFailure = (failure: AiFailure): string => {
   if ("detail" in failure) return failure.detail;
-  if ("reason" in failure && typeof failure.reason === "string") return failure.reason;
-  if (failure.kind === "unsupported") return "Ollama не отвечает. Запущена ли она? (ollama serve или приложение Ollama)";
-  if (failure.kind === "context-overflow") return "контекст переполнен — сделайте /compact или /new";
+  if ("reason" in failure && typeof failure.reason === "string")
+    return failure.reason;
+  if (failure.kind === "unsupported")
+    return "Ollama не отвечает. Запущена ли она? (ollama serve или приложение Ollama)";
+  if (failure.kind === "context-overflow")
+    return "контекст переполнен — сделайте /compact или /new";
   return failure.kind;
 };
 
@@ -73,15 +103,27 @@ const SOURCES_TAG = /\n*<библиотека>[\s\S]*?<\/библиотека>/g
 const ATTACH_TAG = /\n*<вложение файл="([^"]*)">[\s\S]*?<\/вложение>/g;
 
 /** «Подумай» в вопросе включает рассуждения модели на этот ход. */
-export const wantsThinking = (text: string): boolean => /(^|[^\p{L}])подумай/iu.test(text);
+export const wantsThinking = (text: string): boolean =>
+  /(^|[^\p{L}])подумай/iu.test(text);
 
 /**
  * Слова, которые сами включают рассуждения (режим auto): поиск неисправности, выбор и проектирование.
  * Расчётов здесь нет — их делают калькуляторы, а рассуждения их только тормозят.
  */
 export const THINK_TRIGGERS = [
-  "не работает", "не светится", "греется", "перегрев", "сгорел", "глючит", "сбрасывается",
-  "как собрать", "как сделать", "что выбрать", "что лучше", "сравни", "спроектируй",
+  "не работает",
+  "не светится",
+  "греется",
+  "перегрев",
+  "сгорел",
+  "глючит",
+  "сбрасывается",
+  "как собрать",
+  "как сделать",
+  "что выбрать",
+  "что лучше",
+  "сравни",
+  "спроектируй",
 ];
 /** Вопрос длиннее этого — скорее всего задача с условиями: тоже думаем. */
 export const THINK_LONG_CHARS = 300;
@@ -89,7 +131,10 @@ export const THINK_LONG_CHARS = 300;
 export type { ThinkMode };
 
 /** Почему модель будет думать в этом ходе, или null, если ответит быстро. */
-export function thinkingReason(question: string, mode: ThinkMode): string | null {
+export function thinkingReason(
+  question: string,
+  mode: ThinkMode,
+): string | null {
   if (mode === "on") return "/think on";
   if (wantsThinking(question)) return "«Подумай»";
   if (mode === "off") return null;
@@ -102,16 +147,27 @@ export function thinkingReason(question: string, mode: ThinkMode): string | null
 
 /** Результат калькулятора в одну строку: непустые строки через « · ». */
 const joinResultLines = (result: string): string =>
-  result.split("\n").map((l) => l.trim()).filter(Boolean).join(" · ");
+  result
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join(" · ");
 
 /**
  * Короткий след хода для конспекта: какие калькуляторы с какими параметрами работали и что
  * вернули, какие фрагменты библиотеки получила модель. По нему потом сверяют цитаты и числа.
  */
 function factsBlock(facts: TurnFacts | undefined): string {
-  if (facts === undefined || (facts.tools.length === 0 && facts.fragments.length === 0)) return "";
+  if (
+    facts === undefined ||
+    (facts.tools.length === 0 && facts.fragments.length === 0)
+  )
+    return "";
   const lines = [
-    ...facts.tools.map((t) => `- ⚙ \`${t.name}(${JSON.stringify(t.args)})\` → ${joinResultLines(t.result)}`),
+    ...facts.tools.map(
+      (t) =>
+        `- ⚙ \`${t.name}(${JSON.stringify(t.args)})\` → ${joinResultLines(t.result)}`,
+    ),
     ...facts.fragments.map((f) => `- 📚 [${f.n}] ${f.cite}`),
   ];
   return `\n\n<details><summary>${FACTS_SUMMARY}</summary>\n\n${lines.join("\n")}\n</details>`;
@@ -132,10 +188,20 @@ export const plainText = (content: string): string =>
  * (`num_predict`, config.maxTokens; 0 — без потолка). `reasoning` задаём всегда: без поля gemma4
  * думает в каждом ходе, а это в 3–5 раз медленнее.
  */
-const turnOptions = (reasoning: boolean): { reasoning: boolean; maxTokens?: number } =>
-  config.maxTokens > 0 ? { reasoning, maxTokens: config.maxTokens } : { reasoning };
+const turnOptions = (
+  reasoning: boolean,
+): { reasoning: boolean; maxTokens?: number } =>
+  config.maxTokens > 0
+    ? { reasoning, maxTokens: config.maxTokens }
+    : { reasoning };
 
-const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+const IMAGE_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
 
 /** Картинка-вложение как `ImageInput`; Ollama тип не читает, а другой провайдер может. */
 const toImageInput = (attachment: ImageAttachment): ImageInput => ({
@@ -146,61 +212,115 @@ const toImageInput = (attachment: ImageAttachment): ImageInput => ({
 /** Пустой вопрос с вложением значит «посмотри на него». */
 function fillEmptyQuestion(text: string, hasImages: boolean): string {
   if (text.trim() !== "") return text;
-  return hasImages ? "Посмотри на изображение и опиши, что на нём." : "Посмотри вложение.";
+  return hasImages
+    ? "Посмотри на изображение и опиши, что на нём."
+    : "Посмотри вложение.";
 }
 
 function buildSourcesBlock(sources: readonly Hit[]): string {
   if (sources.length === 0) return "";
-  const fragments = sources.map((hit, i) => `[${i + 1}] (${cite(hit)})\n${hit.text}`).join("\n\n");
-  return "\n\n<библиотека>\nФрагменты из библиотеки, найденные по этому вопросу. Опирайся на них, если они по делу, и ссылайся на источник.\n" +
+  const fragments = sources
+    .map((hit, i) => `[${i + 1}] (${cite(hit)})\n${hit.text}`)
+    .join("\n\n");
+  return (
+    "\n\n<библиотека>\nФрагменты из библиотеки, найденные по этому вопросу. Опирайся на них, если они по делу, и ссылайся на источник.\n" +
     fragments +
-    "\n</библиотека>";
+    "\n</библиотека>"
+  );
 }
 
 /** Сообщение модели: вопрос, тексты вложений, фрагменты библиотеки, правила схемы, подсказка о файле и поправка проверки. */
-function buildInput(question: string, attachments: readonly Attachment[], sources: readonly Hit[], correction: string | null, subjectDiagramRules: string): string {
-  const diagramRules = isDiagramRequested(question) ? `\n\n${buildDiagramRules(subjectDiagramRules)}` : "";
-  const writeHint = isFileWriteRequest(question) ? `\n\n${WRITE_HINT_PROMPT}` : "";
+function buildInput(
+  question: string,
+  attachments: readonly Attachment[],
+  sources: readonly Hit[],
+  correction: string | null,
+  subjectDiagramRules: string,
+): string {
+  const diagramRules = isDiagramRequested(question)
+    ? `\n\n${buildDiagramRules(subjectDiagramRules)}`
+    : "";
+  const writeHint = isFileWriteRequest(question)
+    ? `\n\n${WRITE_HINT_PROMPT}`
+    : "";
   const corrected = correction === null ? "" : `\n\n${correction}`;
-  return question + inlineDocuments(attachments) + buildSourcesBlock(sources) + diagramRules + writeHint + corrected;
+  return (
+    question +
+    inlineDocuments(attachments) +
+    buildSourcesBlock(sources) +
+    diagramRules +
+    writeHint +
+    corrected
+  );
 }
 
 /** У ошибки modelpact есть `failure` — её описание понятнее, чем message. */
 function describeThrown(error: unknown): string {
-  if (typeof error === "object" && error !== null && "failure" in error) return describeFailure((error as { failure: AiFailure }).failure);
+  if (typeof error === "object" && error !== null && "failure" in error)
+    return describeFailure((error as { failure: AiFailure }).failure);
   return describeError(error);
 }
 
 /** Сначала пробуем с картинками; модель без зрения (по /api/show) их не возьмёт — тогда только текст. */
-async function requestAccess(provider: AiProvider, tools: ReturnType<typeof makeTools>): Promise<{ access: ModelAccess; seesImages: boolean }> {
+async function requestAccess(
+  provider: AiProvider,
+  tools: ReturnType<typeof makeTools>,
+): Promise<{ access: ModelAccess; seesImages: boolean }> {
   const withTools = tools.length > 0 ? { tools } : {};
-  const withImages = await provider.access({ ...withTools, inputs: [{ type: "image" }] });
+  const withImages = await provider.access({
+    ...withTools,
+    inputs: [{ type: "image" }],
+  });
   const seesImages = withImages.kind !== "unavailable";
   const reason = withImages.kind === "unavailable" ? withImages.reason : null;
-  const refusedImages = reason?.kind === "unsupported-config" && reason.modalities?.includes("image") === true;
+  const refusedImages =
+    reason?.kind === "unsupported-config" &&
+    reason.modalities?.includes("image") === true;
   if (!refusedImages) return { access: withImages, seesImages };
   const textOnly = await provider.access(withTools);
   return { access: textOnly, seesImages };
 }
 
 /** Отдельная сессия без истории и инструментов — для служебных запросов. */
-async function openSideSession(model: string, contextWindow: number): Promise<{ kind: "opened"; session: AiSession } | { kind: "failed"; problem: string }> {
-  const provider = makeOllamaProvider({ model, host: config.host, contextWindow });
+async function openSideSession(
+  model: string,
+  contextWindow: number,
+): Promise<
+  { kind: "opened"; session: AiSession } | { kind: "failed"; problem: string }
+> {
+  const provider = makeOllamaProvider({
+    model,
+    host: config.host,
+    contextWindow,
+  });
   const access = await provider.access();
-  if (access.kind === "unavailable") return { kind: "failed", problem: describeFailure(access.reason) };
-  if (access.kind === "needs-download") return { kind: "failed", problem: "модель не скачана" };
+  if (access.kind === "unavailable")
+    return { kind: "failed", problem: describeFailure(access.reason) };
+  if (access.kind === "needs-download")
+    return { kind: "failed", problem: "модель не скачана" };
   const opened = await access.open();
-  if (!opened.ok) return { kind: "failed", problem: describeFailure(opened.error) };
+  if (!opened.ok)
+    return { kind: "failed", problem: describeFailure(opened.error) };
   return { kind: "opened", session: opened.value };
 }
 
-function buildSummaryPrompt(rules: string, focus: string, text: string): string {
+function buildSummaryPrompt(
+  rules: string,
+  focus: string,
+  text: string,
+): string {
   const rulesPart = rules === "" ? "" : `Мои правила:\n${rules}\n\n`;
-  return rulesPart + focus + " " +
-    "Markdown, по пунктам, без вступления и без обращения ко мне. Блоки ```mermaid не переписывай и не пересказывай — схемы перенесут в выжимку отдельно.\n\n" + text;
+  return (
+    rulesPart +
+    focus +
+    " " +
+    "Markdown, по пунктам, без вступления и без обращения ко мне. Блоки ```mermaid не переписывай и не пересказывай — схемы перенесут в выжимку отдельно.\n\n" +
+    text
+  );
 }
 
-const describeCatalogEntry = (skill: Skill): string => `- ${skill.name}: ${skill.description}`;
+const describeCatalogEntry = (skill: Skill): string =>
+  `- ${skill.name}: ${skill.description}`;
 
 /**
  * Общая часть системного промпта после персоны предмета: источники, схемы, уроки.
@@ -235,7 +355,10 @@ export class Workbench {
   #seesImages = false;
   #session: AiSession | null = null;
   /** Инструкция и инструменты, с которыми открыта сессия; прогрев читает те же. */
-  #opened: { readonly system: string; readonly tools: ChatPrefix["tools"] } | null = null;
+  #opened: {
+    readonly system: string;
+    readonly tools: ChatPrefix["tools"];
+  } | null = null;
   #toolsEnabled = true;
   #project: string | null = null;
   /** Время каждого сообщения истории (ISO) — для дат в конспекте. */
@@ -269,7 +392,11 @@ export class Workbench {
   /** Замечания проверок к ответам (номер в истории → замечания): идут в конспект под ответом. */
   #remarks = new Map<number, Remark[]>();
   /** Вызовы инструментов текущего хода — для проверки ответа; результат дописывается, когда придёт. */
-  #turnTools: { name: string; args: Record<string, unknown>; result: string }[] = [];
+  #turnTools: {
+    name: string;
+    args: Record<string, unknown>;
+    result: string;
+  }[] = [];
   /** Факты хода по номеру ответа в истории — для конспекта («Расчёты и источники»). */
   #facts = new Map<number, TurnFacts>();
   #last: AnsweredTurn | null = null;
@@ -302,18 +429,40 @@ export class Workbench {
   }
 
   #system(): string {
-    const project = this.#project === null ? "Текущий проект не выбран." : `Текущий проект: ${this.#project} (папка projects/${this.#project}).`;
-    return [this.#subject.persona, ...CORE_RULES, project, ...this.#systemExtras()].join("\n");
+    const project =
+      this.#project === null
+        ? "Текущий проект не выбран."
+        : `Текущий проект: ${this.#project} (папка projects/${this.#project}).`;
+    return [
+      this.#subject.persona,
+      ...CORE_RULES,
+      project,
+      ...this.#systemExtras(),
+    ].join("\n");
   }
 
   /** agent.md, каталог навыков и тексты включённых навыков. */
   #systemExtras(): string[] {
     const parts: string[] = [];
-    if (this.#agentRules !== "") parts.push("", "Постоянные правила человека (agent.md) — соблюдай всегда:", this.#agentRules);
+    if (this.#agentRules !== "")
+      parts.push(
+        "",
+        "Постоянные правила человека (agent.md) — соблюдай всегда:",
+        this.#agentRules,
+      );
     const available = this.#availableSkills();
     if (available.length > 0 && this.#toolsEnabled)
-      parts.push("", "Навыки, которые можно подключить инструментом load_skill, если вопрос по их теме:", ...available.map(describeCatalogEntry));
-    for (const skill of this.#enabledSkills()) parts.push("", `Навык «${skill.name}» (подключён) — соблюдай:`, skill.body);
+      parts.push(
+        "",
+        "Навыки, которые можно подключить инструментом load_skill, если вопрос по их теме:",
+        ...available.map(describeCatalogEntry),
+      );
+    for (const skill of this.#enabledSkills())
+      parts.push(
+        "",
+        `Навык «${skill.name}» (подключён) — соблюдай:`,
+        skill.body,
+      );
     return parts;
   }
 
@@ -330,13 +479,17 @@ export class Workbench {
   async #readRules(): Promise<void> {
     this.#agentRules = await readAgentRules();
     this.#skills = await listSkills();
-    for (const name of this.#activeSkills) if (!this.#skills.some((s) => s.name === name)) this.#activeSkills.delete(name);
+    for (const name of this.#activeSkills)
+      if (!this.#skills.some((s) => s.name === name))
+        this.#activeSkills.delete(name);
     this.#skillsChanged = false;
   }
 
   /** Включить навык по просьбе модели; null — такого навыка нет. */
   #loadSkill(name: string): string | null {
-    const skill = this.#skills.find((s) => s.name === name.normalize("NFC").trim());
+    const skill = this.#skills.find(
+      (s) => s.name === name.normalize("NFC").trim(),
+    );
     if (skill === undefined) return null;
     if (!this.#activeSkills.has(skill.name)) {
       this.#activeSkills.add(skill.name);
@@ -347,33 +500,41 @@ export class Workbench {
 
   /** Инструменты сессии; их вызовы сохраняются в #turnTools для проверки ответа. */
   #makeTools(): ReturnType<typeof makeTools> {
-    return makeTools({
-      store: this.store,
-      confirm: this.#io.confirm,
-      onCall: (name, args) => {
-        this.#turnTools.push({ name, args, result: "" });
-        this.#io.onCall(name, args);
+    return makeTools(
+      {
+        store: this.store,
+        confirm: this.#io.confirm,
+        onCall: (name, args) => {
+          this.#turnTools.push({ name, args, result: "" });
+          this.#io.onCall(name, args);
+        },
+        onResult: (name, ok, text) => {
+          const run = this.#turnTools.findLast(
+            (t) => t.name === name && t.result === "",
+          );
+          if (run !== undefined) run.result = text;
+          this.#io.onResult(name, ok, text);
+        },
+        showImage: this.#io.showImage ?? (async () => {}),
+        currentProject: () => this.#project,
+        loadSkill: (name) => this.#loadSkill(name),
+        setProject: (slug) => {
+          this.#project = slug;
+          void saveCurrentProject(slug).catch(() => {});
+        },
       },
-      onResult: (name, ok, text) => {
-        const run = this.#turnTools.findLast((t) => t.name === name && t.result === "");
-        if (run !== undefined) run.result = text;
-        this.#io.onResult(name, ok, text);
-      },
-      showImage: this.#io.showImage ?? (async () => {}),
-      currentProject: () => this.#project,
-      loadSkill: (name) => this.#loadSkill(name),
-      setProject: (slug) => {
-        this.#project = slug;
-        void saveCurrentProject(slug).catch(() => {});
-      },
-    }, this.#subject);
+      this.#subject,
+    );
   }
 
   /**
    * Новый разговор с этой историей (пустой, из конспекта, после сжатия): пометки, замечания и поправка
    * прошлого разговора к ней не относятся, даже если номера ходов совпадут.
    */
-  async start(history: readonly AiMessage[] = [], times: readonly string[] = []): Promise<string | null> {
+  async start(
+    history: readonly AiMessage[] = [],
+    times: readonly string[] = [],
+  ): Promise<string | null> {
     this.#forgetTurns();
     this.#saved = history.length;
     return this.#openWith(history, times);
@@ -384,7 +545,10 @@ export class Workbench {
     return this.#openWith(this.history(), this.times());
   }
 
-  async #openWith(history: readonly AiMessage[], times: readonly string[]): Promise<string | null> {
+  async #openWith(
+    history: readonly AiMessage[],
+    times: readonly string[],
+  ): Promise<string | null> {
     this.#times = [...times];
     await this.#readRules();
     this.close();
@@ -433,18 +597,31 @@ export class Workbench {
    * «свободно 100%» у конспекта, который не влезает в окно.
    */
   usage(): ContextUsage {
-    const measured: ContextUsage = this.#session?.usage() ?? { kind: "unknown" };
-    const notMeasuredYet = measured.kind === "bounded" && Number(measured.used) === 0 && this.history().length > 0;
+    const measured: ContextUsage = this.#session?.usage() ?? {
+      kind: "unknown",
+    };
+    const notMeasuredYet =
+      measured.kind === "bounded" &&
+      Number(measured.used) === 0 &&
+      this.history().length > 0;
     if (!notMeasuredYet) return measured;
-    const historyCost = this.history().reduce((sum, m) => sum + estimateTokens(m.content), 0);
+    const historyCost = this.history().reduce(
+      (sum, m) => sum + estimateTokens(m.content),
+      0,
+    );
     const estimated = tokens(this.#promptCost() + historyCost);
-    return estimated === null ? measured : contextUsage(estimated, Number(measured.total));
+    return estimated === null
+      ? measured
+      : contextUsage(estimated, Number(measured.total));
   }
 
   /** Инструкция и описания инструментов в токенах (оценка): они уходят с каждым вопросом. */
   #promptCost(): number {
     if (this.#opened === null) return estimateTokens(this.#system());
-    return estimateTokens(this.#opened.system) + estimateTokens(JSON.stringify(this.#opened.tools));
+    return (
+      estimateTokens(this.#opened.system) +
+      estimateTokens(JSON.stringify(this.#opened.tools))
+    );
   }
 
   /**
@@ -453,7 +630,8 @@ export class Workbench {
    * после /open оставалось место на несколько ходов, а не сразу «контекст почти закончился».
    */
   historyBudget(): number {
-    const answerReserve = config.maxTokens === 0 ? 8_192 : Math.min(config.maxTokens, 8_192);
+    const answerReserve =
+      config.maxTokens === 0 ? 8_192 : Math.min(config.maxTokens, 8_192);
     const fits = config.contextWindow - answerReserve - QUESTION_RESERVE;
     const roomy = Math.floor(config.contextWindow * HISTORY_SHARE);
     return Math.max(2_000, Math.min(fits, roomy) - this.#promptCost());
@@ -469,7 +647,12 @@ export class Workbench {
   /** Поиск по библиотеке для вопроса; если не вышло — предупреждение и пустой список. */
   async #searchSources(question: string): Promise<Hit[]> {
     try {
-      return await searchKnowledge(this.store, question, config.rag.autoTopK, config.rag.minScore);
+      return await searchKnowledge(
+        this.store,
+        question,
+        config.rag.autoTopK,
+        config.rag.minScore,
+      );
     } catch (error) {
       this.#io.warn(`поиск по библиотеке не сработал: ${describeError(error)}`);
       return [];
@@ -487,10 +670,20 @@ export class Workbench {
     this.#last = {
       question: turn.question,
       tools: this.#turnTools.map((t) => ({ ...t })),
-      fragments: turn.sources.map((hit, i) => ({ n: i + 1, cite: cite(hit), page: hit.page, text: hit.text })),
-      attachments: turn.attachments.filter((a) => a.kind === "text").map((a) => a.text),
+      fragments: turn.sources.map((hit, i) => ({
+        n: i + 1,
+        cite: cite(hit),
+        page: hit.page,
+        text: hit.text,
+      })),
+      attachments: turn.attachments
+        .filter((a) => a.kind === "text")
+        .map((a) => a.text),
       // Только слова человека: число из прошлого ответа модели — не источник, а то, что мы проверяем.
-      context: history.slice(Math.max(0, length - 10), length - 2).filter((m) => m.role === "user").map((m) => plainText(m.content)),
+      context: history
+        .slice(Math.max(0, length - 10), length - 2)
+        .filter((m) => m.role === "user")
+        .map((m) => plainText(m.content)),
       answer: plainText(history[index]?.content ?? ""),
       index,
     };
@@ -498,22 +691,40 @@ export class Workbench {
   }
 
   /** Одна попытка хода: открыть сессию, если нужно, отправить, дождаться ответа. */
-  async #attempt(turn: PreparedTurn, onDelta: (delta: string) => void, signal: AbortSignal): Promise<TurnResult> {
+  async #attempt(
+    turn: PreparedTurn,
+    onDelta: (delta: string) => void,
+    signal: AbortSignal,
+  ): Promise<TurnResult> {
     const { sources, thought, images } = turn;
-    const fail = (error: string): TurnResult => ({ ok: false, error, sources, thought });
+    const fail = (error: string): TurnResult => ({
+      ok: false,
+      error,
+      sources,
+      thought,
+    });
     if (this.#session === null) {
       const problem = await this.reopen();
       if (problem !== null) return fail(problem);
     }
     if (images.length > 0 && !this.#seesImages)
-      return fail(`модель ${config.models.main} не видит картинки. Укажите другую через WB_MAIN_MODEL.`);
-    const prompt = images.length === 0 ? turn.input : { content: turn.input, images: images.map(toImageInput) };
+      return fail(
+        `модель ${config.models.main} не видит картинки. Укажите другую через WB_MAIN_MODEL.`,
+      );
+    const prompt =
+      images.length === 0
+        ? turn.input
+        : { content: turn.input, images: images.map(toImageInput) };
     try {
-      const streamed = await this.#session!.promptStream(prompt, { signal, ...turnOptions(thought) });
+      const streamed = await this.#session!.promptStream(prompt, {
+        signal,
+        ...turnOptions(thought),
+      });
       if (!streamed.ok) return fail(describeFailure(streamed.error));
       for await (const delta of streamed.value) onDelta(delta);
       const answer = this.history().at(-1);
-      const truncated = answer?.role === "assistant" && answer.truncated === true;
+      const truncated =
+        answer?.role === "assistant" && answer.truncated === true;
       this.#recordTurn(turn, truncated);
       return { ok: true, sources, thought, truncated };
     } catch (error) {
@@ -545,18 +756,32 @@ export class Workbench {
     return this.#pending.length;
   }
 
-  async ask(text: string, onDelta: (delta: string) => void, signal: AbortSignal, options: { sources?: boolean } = {}): Promise<TurnResult> {
+  async ask(
+    text: string,
+    onDelta: (delta: string) => void,
+    signal: AbortSignal,
+    options: { sources?: boolean } = {},
+  ): Promise<TurnResult> {
     const attachments = this.#pending;
     this.#pending = [];
     const images = attachments.filter((a) => a.kind === "image");
     const question = fillEmptyQuestion(text, images.length > 0);
     // `sources: false` выключает автопоиск (например, для просьбы пересчитать числа). К просьбе о файле
     // фрагменты не подкладываются: с ними gemma печатает таблицу и не вызывает инструмент.
-    const searchOn = this.sourcesOn && options.sources !== false && !isFileWriteRequest(question);
+    const searchOn =
+      this.sourcesOn &&
+      options.sources !== false &&
+      !isFileWriteRequest(question);
     const sources = searchOn ? await this.#searchSources(question) : [];
     const turn: PreparedTurn = {
       question,
-      input: buildInput(question, attachments, sources, this.#takeCorrection(), this.#subject.diagramRules ?? ""),
+      input: buildInput(
+        question,
+        attachments,
+        sources,
+        this.#takeCorrection(),
+        this.#subject.diagramRules ?? "",
+      ),
       images,
       attachments,
       sources,
@@ -569,24 +794,35 @@ export class Workbench {
     // Если сборка модели в Ollama не умеет вызывать инструменты, работаем без них,
     // но с автопоиском по библиотеке.
     if (!result.ok && /does not support tools/i.test(result.error)) {
-      this.#io.warn("эта модель в Ollama не поддерживает инструменты — продолжаю без них (калькуляторы недоступны, поиск по библиотеке работает)");
+      this.#io.warn(
+        "эта модель в Ollama не поддерживает инструменты — продолжаю без них (калькуляторы недоступны, поиск по библиотеке работает)",
+      );
       this.#toolsEnabled = false;
       const problem = await this.reopen();
-      if (problem !== null) return { ok: false, error: problem, sources, thought: turn.thought };
+      if (problem !== null)
+        return { ok: false, error: problem, sources, thought: turn.thought };
       result = await this.#attempt(turn, onDelta, signal);
     }
     if (result.ok && this.#skillsChanged) {
       const problem = await this.reopen();
       if (problem !== null) this.#io.warn(problem);
     }
-    if (!result.ok && images.length > 0 && /image|vision|multimodal/i.test(result.error))
-      return { ...result, error: `${result.error}\nПохоже, модель не принимает картинки. Укажите другую через WB_MAIN_MODEL.` };
+    if (
+      !result.ok &&
+      images.length > 0 &&
+      /image|vision|multimodal/i.test(result.error)
+    )
+      return {
+        ...result,
+        error: `${result.error}\nПохоже, модель не принимает картинки. Укажите другую через WB_MAIN_MODEL.`,
+      };
     return result;
   }
 
   /** Сжимает разговор в пересказ и открывает с ним новую сессию. */
   async compact(): Promise<string | null> {
-    if (this.#session === null || this.history().length === 0) return "разговор пуст";
+    if (this.#session === null || this.history().length === 0)
+      return "разговор пуст";
     const summary = await this.#session.prompt(
       "Сожми весь наш разговор в конспект для продолжения работы: цель, что уже выяснили (с числами и номиналами), решения, открытые вопросы, текущий шаг. До 250 слов, Markdown. Инструменты не вызывай.",
       turnOptions(this.thinkMode === "on"),
@@ -595,7 +831,10 @@ export class Workbench {
     const now = new Date().toISOString();
     const problem = await this.start(
       [
-        { role: "user", content: `Конспект предыдущей части разговора:\n\n${summary.value}` },
+        {
+          role: "user",
+          content: `Конспект предыдущей части разговора:\n\n${summary.value}`,
+        },
         { role: "assistant", content: "Понял, продолжаем с этого места." },
       ],
       [now, now],
@@ -604,8 +843,16 @@ export class Workbench {
     return problem;
   }
 
-  skills(): { all: readonly Skill[]; active: ReadonlySet<string>; agentRules: string } {
-    return { all: this.#skills, active: this.#activeSkills, agentRules: this.#agentRules };
+  skills(): {
+    all: readonly Skill[];
+    active: ReadonlySet<string>;
+    agentRules: string;
+  } {
+    return {
+      all: this.#skills,
+      active: this.#activeSkills,
+      agentRules: this.#agentRules,
+    };
   }
 
   /** Включить или выключить навык; сессия переоткрывается с той же историей. */
@@ -617,9 +864,17 @@ export class Workbench {
 
   /** Примерно сколько токенов занимают agent.md, каталог и включённые навыки. */
   rulesCost(): { agent: number; catalog: number; active: number } {
-    const catalog = this.#availableSkills().map(describeCatalogEntry).join("\n");
-    const active = this.#enabledSkills().map((s) => s.body).join("\n");
-    return { agent: estimateTokens(this.#agentRules), catalog: estimateTokens(catalog), active: estimateTokens(active) };
+    const catalog = this.#availableSkills()
+      .map(describeCatalogEntry)
+      .join("\n");
+    const active = this.#enabledSkills()
+      .map((s) => s.body)
+      .join("\n");
+    return {
+      agent: estimateTokens(this.#agentRules),
+      catalog: estimateTokens(catalog),
+      active: estimateTokens(active),
+    };
   }
 
   /** Время сообщений вровень с историей: если время неизвестно, берём «сейчас». */
@@ -630,7 +885,9 @@ export class Workbench {
   }
 
   get note(): { path: string; saved: number } | null {
-    return this.#notePath === null ? null : { path: this.#notePath, saved: this.#saved };
+    return this.#notePath === null
+      ? null
+      : { path: this.#notePath, saved: this.#saved };
   }
 
   /** Привязать чат к конспекту; `saved` — сколько сообщений истории в нём уже есть. */
@@ -641,7 +898,9 @@ export class Workbench {
 
   /** Сколько вопросов человека ещё нигде не сохранено — с конспектом и без. */
   unsavedTurns(): number {
-    return this.history().slice(this.#saved).filter((m) => m.role === "user").length;
+    return this.history()
+      .slice(this.#saved)
+      .filter((m) => m.role === "user").length;
   }
 
   /** Факты последнего ответа для проверки или null, если ответа ещё не было. */
@@ -658,7 +917,10 @@ export class Workbench {
     const removed = history.length - 1;
     for (const map of [this.#facts, this.#remarks]) map.delete(removed);
     this.#truncated.delete(removed);
-    const problem = await this.#openWith(history.slice(0, -2), this.times().slice(0, -2));
+    const problem = await this.#openWith(
+      history.slice(0, -2),
+      this.times().slice(0, -2),
+    );
     this.#saved = Math.min(this.#saved, history.length - 2);
     this.#last = previous;
     return problem;
@@ -670,7 +932,8 @@ export class Workbench {
    */
   remark(index: number, answer: string, remarks: readonly Remark[]): boolean {
     const message = this.history()[index];
-    const sameAnswer = message !== undefined && plainText(message.content) === answer;
+    const sameAnswer =
+      message !== undefined && plainText(message.content) === answer;
     const alreadySaved = index < this.#saved;
     if (!sameAnswer || alreadySaved) return false;
     this.#remarks.set(index, [...(this.#remarks.get(index) ?? []), ...remarks]);
@@ -679,17 +942,29 @@ export class Workbench {
 
   /** Текст сообщения для конспекта: без служебных вставок, с пометкой обрезки, замечаниями и фактами хода. */
   #buildNoteText(message: AiMessage, index: number): string {
-    const truncated = this.#truncated.has(index) ? `\n\n_[ответ обрезан по длине: потолок ${config.maxTokens} токенов, WB_MAX_TOKENS]_` : "";
+    const truncated = this.#truncated.has(index)
+      ? `\n\n_[ответ обрезан по длине: потолок ${config.maxTokens} токенов, WB_MAX_TOKENS]_`
+      : "";
     const remarks = renderRemarks(this.#remarks.get(index) ?? []);
     const remarksBlock = remarks === "" ? "" : `\n\n${remarks}`;
-    return plainText(message.content) + truncated + remarksBlock + factsBlock(this.#facts.get(index));
+    return (
+      plainText(message.content) +
+      truncated +
+      remarksBlock +
+      factsBlock(this.#facts.get(index))
+    );
   }
 
   /** Сообщения, которых ещё нет в конспекте (без служебных вставок), и их время. */
   unsaved(): { messages: AiMessage[]; times: string[] } {
     const from = this.#saved;
     return {
-      messages: this.history().slice(from).map((m, i) => ({ role: m.role, content: this.#buildNoteText(m, from + i) })),
+      messages: this.history()
+        .slice(from)
+        .map((m, i) => ({
+          role: m.role,
+          content: this.#buildNoteText(m, from + i),
+        })),
       times: this.times().slice(from),
     };
   }
@@ -700,13 +975,21 @@ export class Workbench {
 
   /** Отдельный чат без инструментов и истории — для выжимок. */
   async summarize(text: string): Promise<string> {
-    const side = await openSideSession(config.models.main, config.contextWindow);
+    const side = await openSideSession(
+      config.models.main,
+      config.contextWindow,
+    );
     if (side.kind === "failed") throw new Error(side.problem);
     const notesSkill = this.#skills.find((s) => s.name === "конспекты");
-    const rules = [this.#agentRules, notesSkill?.body ?? ""].filter(Boolean).join("\n\n");
+    const rules = [this.#agentRules, notesSkill?.body ?? ""]
+      .filter(Boolean)
+      .join("\n\n");
     try {
       // Служебный запрос — без рассуждений (кроме WB_THINK=on): так во много раз быстрее.
-      const answer = await side.session.prompt(buildSummaryPrompt(rules, this.#subject.summaryFocus, text), turnOptions(config.think === "on"));
+      const answer = await side.session.prompt(
+        buildSummaryPrompt(rules, this.#subject.summaryFocus, text),
+        turnOptions(config.think === "on"),
+      );
       if (!answer.ok) throw new Error(describeFailure(answer.error));
       return answer.value.trim();
     } finally {
@@ -717,11 +1000,17 @@ export class Workbench {
   /** Отдельный запрос к модели без истории и инструментов (служебный: починить схему и т. п.); null — модель недоступна. */
   async askOnce(prompt: string): Promise<string | null> {
     // То же окно, что у чата: другой num_ctx заставляет Ollama перезагрузить модель — сейчас и на следующем вопросе.
-    const side = await openSideSession(config.models.main, config.contextWindow);
+    const side = await openSideSession(
+      config.models.main,
+      config.contextWindow,
+    );
     if (side.kind === "failed") return null;
     try {
       // Служебный запрос — без рассуждений (кроме WB_THINK=on): так во много раз быстрее.
-      const answer = await side.session.prompt(prompt, turnOptions(config.think === "on"));
+      const answer = await side.session.prompt(
+        prompt,
+        turnOptions(config.think === "on"),
+      );
       return answer.ok ? answer.value : null;
     } finally {
       side.session.close();
@@ -730,7 +1019,9 @@ export class Workbench {
 
   /** Последний ответ модели в истории или null. */
   readLastAnswer(): string | null {
-    return this.history().findLast((m) => m.role === "assistant")?.content ?? null;
+    return (
+      this.history().findLast((m) => m.role === "assistant")?.content ?? null
+    );
   }
 
   /** Заменить текст последнего ответа модели: в памяти чата и в будущем конспекте. */

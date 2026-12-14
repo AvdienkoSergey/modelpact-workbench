@@ -39,10 +39,15 @@ export function judgeGeneration(tokensPerSecond: number): Mark {
 }
 
 /** Скорость чтения промпта: медленное чтение не ломает чат, поэтому худшее — warn. */
-export const judgeReading = (tokensPerSecond: number): Mark => (tokensPerSecond >= THRESHOLDS.promptReading ? "pass" : "warn");
+export const judgeReading = (tokensPerSecond: number): Mark =>
+  tokensPerSecond >= THRESHOLDS.promptReading ? "pass" : "warn";
 
 /** Доля пройденных заданий против порогов `good` и `usable`. */
-export function judgeShare(passed: number, total: number, limits: { readonly good: number; readonly usable: number }): Mark {
+export function judgeShare(
+  passed: number,
+  total: number,
+  limits: { readonly good: number; readonly usable: number },
+): Mark {
   if (total === 0) return "skip";
   const share = passed / total;
   if (share >= limits.good - 1e-9) return "pass";
@@ -53,7 +58,11 @@ export function judgeShare(passed: number, total: number, limits: { readonly goo
  * Проверяющий нужен, чтобы ловить плохие ответы: пропустил хоть один — ! , пропустил все — ✗.
  * Ложные тревоги только раздражают: больше одной — !.
  */
-export function judgeReviewer(caught: number, bad: number, falseAlarms: number): Mark {
+export function judgeReviewer(
+  caught: number,
+  bad: number,
+  falseAlarms: number,
+): Mark {
   if (bad > 0 && caught === 0) return "fail";
   if (caught < bad || falseAlarms > 1) return "warn";
   return "pass";
@@ -61,7 +70,9 @@ export function judgeReviewer(caught: number, bad: number, falseAlarms: number):
 
 /** Итог по строкам: худшая отметка; пропущенные не считаются. */
 export function overallMark(lines: readonly CheckLine[]): Mark {
-  const marks = lines.map((line) => line.mark).filter((mark) => mark !== "skip");
+  const marks = lines
+    .map((line) => line.mark)
+    .filter((mark) => mark !== "skip");
   if (marks.length === 0) return "skip";
   if (marks.includes("fail")) return "fail";
   return marks.includes("warn") ? "warn" : "pass";

@@ -9,16 +9,29 @@
 import { copyFile, mkdir } from "node:fs/promises";
 import { basename, dirname, relative, resolve } from "node:path";
 
-import { describeRenderFailure, toSyntaxFailure, type RenderFailure, type Renderer } from "./render.js";
-import { describeSourceError, parseMermaidSource, findMermaidBlocks } from "./source.js";
+import {
+  describeRenderFailure,
+  toSyntaxFailure,
+  type RenderFailure,
+  type Renderer,
+} from "./render.js";
+import {
+  describeSourceError,
+  parseMermaidSource,
+  findMermaidBlocks,
+} from "./source.js";
 
 /** Блок конспекта, к которому относится схема: ход [7] или выжимка [s1]. */
-export type NoteBlockRef = { readonly kind: "turn"; readonly n: number } | { readonly kind: "summary"; readonly id: number };
+export type NoteBlockRef =
+  | { readonly kind: "turn"; readonly n: number }
+  | { readonly kind: "summary"; readonly id: number };
 
 /** «7» или «s1» — так подписывается картинка и называется файл. */
-export const formatNoteBlockId = (label: NoteBlockRef): string => (label.kind === "turn" ? String(label.n) : `s${label.id}`);
+export const formatNoteBlockId = (label: NoteBlockRef): string =>
+  label.kind === "turn" ? String(label.n) : `s${label.id}`;
 /** «хода [7]» или «выжимки [s1]» — откуда схема перенесена. */
-export const formatNoteBlockOrigin = (label: NoteBlockRef): string => (label.kind === "turn" ? `хода [${label.n}]` : `выжимки [s${label.id}]`);
+export const formatNoteBlockOrigin = (label: NoteBlockRef): string =>
+  label.kind === "turn" ? `хода [${label.n}]` : `выжимки [s${label.id}]`;
 
 /** Схема, которую не удалось сохранить картинкой; её текст в конспекте всё равно остаётся. */
 export interface NoteProblem {
@@ -34,7 +47,11 @@ export function describeNoteProblem(problem: NoteProblem): string {
 }
 
 /** Нарисовать схему и сохранить PNG в `imagePath`; если не вышло — вернуть причину. */
-async function copyDiagramImage(raw: string, imagePath: string, render: Renderer): Promise<{ readonly kind: "copied" } | RenderFailure> {
+async function copyDiagramImage(
+  raw: string,
+  imagePath: string,
+  render: Renderer,
+): Promise<{ readonly kind: "copied" } | RenderFailure> {
   const parsed = parseMermaidSource(raw);
   if (!parsed.ok) return toSyntaxFailure(describeSourceError(parsed.error));
   const outcome = await render(parsed.value);
@@ -54,7 +71,10 @@ export async function addImageLinks(
   label: NoteBlockRef,
   notePath: string,
   render: Renderer,
-): Promise<{ readonly text: string; readonly problems: readonly NoteProblem[] }> {
+): Promise<{
+  readonly text: string;
+  readonly problems: readonly NoteProblem[];
+}> {
   const blocks = findMermaidBlocks(text);
   if (blocks.length === 0) return { text, problems: [] };
   const noteDir = dirname(notePath);
@@ -86,7 +106,10 @@ export async function addImageLinks(
  * Схемы из сжатых блоков, которых нет в выжимке, добавляются в её конец целиком, с картинками.
  * Так /squeeze сокращает слова, но не теряет схемы. Сравниваем по тексту схемы; сломанные — как есть.
  */
-export function appendMissingDiagrams(summary: string, sources: readonly { readonly label: NoteBlockRef; readonly text: string }[]): string {
+export function appendMissingDiagrams(
+  summary: string,
+  sources: readonly { readonly label: NoteBlockRef; readonly text: string }[],
+): string {
   const summaryBlocks = findMermaidBlocks(summary);
   const summaryKeys = summaryBlocks.map((block) => sameDiagramKey(block.raw));
   const present = new Set(summaryKeys);

@@ -7,14 +7,24 @@
 import type { Interface } from "node:readline";
 
 import { paint } from "../console.js";
-import { blockToAnsi, lineToAnsi, terminal, toBlock, type Block, type Line, type Part, type Report, type Span } from "../ui/index.js";
+import {
+  blockToAnsi,
+  lineToAnsi,
+  terminal,
+  toBlock,
+  type Block,
+  type Line,
+  type Part,
+  type Report,
+  type Span,
+} from "../ui/index.js";
 
 /** Ввод строк чата: `read` ждёт следующую строку (null — ввод закончился). */
-type LineReader = {
+interface LineReader {
   readonly read: (prompt: string) => Promise<string | null>;
   /** Приглашение на экране, человек может печатать. */
   readonly isWaiting: () => boolean;
-};
+}
 
 /**
  * Своя очередь строк: так живой ввод в терминале и ввод из файла или трубы
@@ -63,7 +73,10 @@ const SPINNER_MS = 100;
 
 export interface ChatScreen {
   /** Приглашение ко вводу из частей; `blankBefore` добавляет пустую строку перед ним. null — ввод закончился. */
-  readonly ask: (prompt: Span | Line, blankBefore?: boolean) => Promise<string | null>;
+  readonly ask: (
+    prompt: Span | Line,
+    blankBefore?: boolean,
+  ) => Promise<string | null>;
   /** Текст как есть: поток ответа модели. */
   readonly write: (text: string) => void;
   /** Одна строка (или несколько) в чат. */
@@ -112,7 +125,10 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     line(...parts);
     if (promptShown) rl.prompt(true);
   };
-  const ask = (prompt: Span | Line, blankBefore = false): Promise<string | null> => {
+  const ask = (
+    prompt: Span | Line,
+    blankBefore = false,
+  ): Promise<string | null> => {
     const promptText = `${blankBefore ? "\n" : ""}${lineToAnsi(paint, isLine(prompt) ? prompt : [prompt])}`;
     return reader.read(promptText);
   };
@@ -122,7 +138,9 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     let frame = 0;
     const draw = (): void => {
       const spinner = SPINNER[frame++ % SPINNER.length]!;
-      process.stdout.write(`${terminal.clearCurrentLine}${spinner} ${lineToAnsi(paint, running(elapsed()))}`);
+      process.stdout.write(
+        `${terminal.clearCurrentLine}${spinner} ${lineToAnsi(paint, running(elapsed()))}`,
+      );
     };
     const timer = tty ? setInterval(draw, SPINNER_MS) : null;
     if (tty) {
@@ -131,7 +149,10 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     }
     const finish = (done: (seconds: number) => Line): void => {
       if (timer !== null) clearInterval(timer);
-      if (tty) process.stdout.write(`${terminal.clearCurrentLine}${terminal.showCursor}`);
+      if (tty)
+        process.stdout.write(
+          `${terminal.clearCurrentLine}${terminal.showCursor}`,
+        );
       atLineStart = true;
       printBlock([done(elapsed())]);
     };

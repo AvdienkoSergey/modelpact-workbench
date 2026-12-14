@@ -1,0 +1,38 @@
+name: I built an app on the core
+description: A subject other than electronics — to say what the core did not give you, or to have it listed.
+labels: [app]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Apps built outside this repository are how the core is tested. The
+        core was extracted from one of them, and every subject after it shows
+        what was left behind.
+
+  - type: input
+    id: subject
+    attributes:
+      label: The subject
+      description: What the app teaches.
+      placeholder: school chemistry · music theory · bike repair
+    validations:
+      required: true
+
+  - type: input
+    id: link
+    attributes:
+      label: Where it lives
+      description: A repository, or nothing at all if it is not public yet.
+    validations:
+      required: false
+
+  - type: textarea
+    id: missing
+    attributes:
+      label: What the core did not give you
+      description: >
+        The most valuable field in this form. Anything you had to work around,
+        copy out of the core, or reach past `exports` for — and what you did
+        instead. This is where the next field of `defineSubject` comes from.
+    validations:
+      required: true

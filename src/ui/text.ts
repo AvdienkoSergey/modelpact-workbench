@@ -5,10 +5,17 @@
  * Зачем: так не теряется информация. Ширина считается по самому тексту, а не вырезанием кодов
  * регулярным выражением. Один блок можно напечатать в цвете, без цвета (NO_COLOR, труба) или проверить в тесте.
  */
-import { type Brand, type Columns, type Count, type Ordinal, clampCount } from "./refine.js";
+import {
+  type Brand,
+  type Columns,
+  type Count,
+  type Ordinal,
+  clampCount,
+} from "./refine.js";
 
 /** Смысл куска текста. Как он выглядит, решает тема (theme.ts). */
-export type Tone = "plain" | "muted" | "strong" | "accent" | "good" | "warn" | "bad" | "extra";
+export type Tone =
+  "plain" | "muted" | "strong" | "accent" | "good" | "warn" | "bad" | "extra";
 
 /** Начертание поверх тона: жирный, курсив, подчёркивание. Там, где их несколько сразу (Markdown). */
 export interface Marks {
@@ -18,11 +25,13 @@ export interface Marks {
 }
 
 /** Кусок одной строки в одном тоне. Получить его можно только через `s()`: в тексте уже нет переносов и управляющих кодов. */
-export type Span = Brand<{ readonly text: string; readonly tone: Tone; readonly marks?: Marks }, "Span">;
+export type Span = Brand<
+  { readonly text: string; readonly tone: Tone; readonly marks?: Marks },
+  "Span"
+>;
 export type Line = readonly Span[];
 export type Block = readonly Line[];
 
-// eslint-disable-next-line no-control-regex
 const CONTROL = /\x1b\[[0-9;]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f\u007f]/g;
 
 /**
@@ -31,15 +40,25 @@ const CONTROL = /\x1b\[[0-9;]*[A-Za-z]|[\u0000-\u0008\u000b-\u001f\u007f]/g;
  */
 const NOT_A_STRING = {
   toString(): never {
-    throw new TypeError("Span попал в строку: используйте Line/Block и печатайте через theme (lineToAnsi/blockToAnsi)");
+    throw new TypeError(
+      "Span попал в строку: используйте Line/Block и печатайте через theme (lineToAnsi/blockToAnsi)",
+    );
   },
 };
 
-const hasMarks = (marks: Marks | undefined): marks is Marks => marks !== undefined && (marks.bold === true || marks.italic === true || marks.underline === true);
+const hasMarks = (marks: Marks | undefined): marks is Marks =>
+  marks !== undefined &&
+  (marks.bold === true || marks.italic === true || marks.underline === true);
 
 /** Кусок текста. Переносы и табуляции становятся пробелами: Line — ровно одна строка экрана. */
 export const s = (tone: Tone, text: string | number, marks?: Marks): Span => {
-  const span = { text: String(text).replace(CONTROL, "").replace(/[\n\t]/g, " "), tone, ...(hasMarks(marks) ? { marks } : {}) };
+  const span = {
+    text: String(text)
+      .replace(CONTROL, "")
+      .replace(/[\n\t]/g, " "),
+    tone,
+    ...(hasMarks(marks) ? { marks } : {}),
+  };
   Object.setPrototypeOf(span, NOT_A_STRING);
   return span as Span;
 };
@@ -55,7 +74,10 @@ export const extra = (text: string | number): Span => s("extra", text);
 
 /** Многострочный текст → блок строк, каждая в одном тоне. */
 /** Число со словом в нужной форме: plural(2, ["ход", "хода", "ходов"]) → «2 хода». */
-export function plural(n: number, forms: readonly [one: string, few: string, many: string]): string {
+export function plural(
+  n: number,
+  forms: readonly [one: string, few: string, many: string],
+): string {
   return `${n} ${forms[pluralForm(n)]}`;
 }
 
@@ -69,13 +91,16 @@ function pluralForm(n: number): 0 | 1 | 2 {
   return 2;
 }
 
-export const paragraph = (tone: Tone, text: string): Block => text.split("\n").map((row) => [s(tone, row)]);
+export const paragraph = (tone: Tone, text: string): Block =>
+  text.split("\n").map((row) => [s(tone, row)]);
 
 /** Ширина в колонках. Кириллица и символы рамок (█ ░ ● ─) занимают по одной колонке. */
-export const width = (line: Line): Count => clampCount(line.reduce((n, span) => n + [...span.text].length, 0));
+export const width = (line: Line): Count =>
+  clampCount(line.reduce((n, span) => n + [...span.text].length, 0));
 
 /** Склеить куски через разделитель (например, « · » в строке состояния). */
-export const joinWith = (separator: Span, parts: readonly Line[]): Line => parts.flatMap((part, i) => (i === 0 ? part : [separator, ...part]));
+export const joinWith = (separator: Span, parts: readonly Line[]): Line =>
+  parts.flatMap((part, i) => (i === 0 ? part : [separator, ...part]));
 
 /** Обрезать строку по ширине; последний видимый знак — «…». Тоны кусков сохраняются. */
 export function fit(line: Line, columns: Columns): Line {
@@ -97,7 +122,11 @@ export function fit(line: Line, columns: Columns): Line {
  * Переносит текст по словам на строки не шире `columns`. Слово длиннее строки режется.
  * Если не влезает в `maxLines`, последняя строка кончается «…».
  */
-export function wrapWords(text: string, columns: Columns, maxLines: Ordinal): string[] {
+export function wrapWords(
+  text: string,
+  columns: Columns,
+  maxLines: Ordinal,
+): string[] {
   const rows: string[] = [];
   let row = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
@@ -122,7 +151,8 @@ export function wrapWords(text: string, columns: Columns, maxLines: Ordinal): st
   return kept;
 }
 
-export const indent = (block: Block, by: number): Block => block.map((line) => [plain(" ".repeat(by)), ...line]);
+export const indent = (block: Block, by: number): Block =>
+  block.map((line) => [plain(" ".repeat(by)), ...line]);
 
 /**
  * Что можно напечатать: кусок с тоном, готовую строку из кусков или простой текст.

@@ -11,7 +11,10 @@ import { plainText } from "../src/chat/workbench.js";
 import { resolveWithin, slugify } from "../src/tools/workspace.js";
 
 test("resolveWithin does not let you out of the folder", () => {
-  assert.equal(resolveWithin("/root/projects", "led/README.md"), "/root/projects/led/README.md");
+  assert.equal(
+    resolveWithin("/root/projects", "led/README.md"),
+    "/root/projects/led/README.md",
+  );
   assert.throws(() => resolveWithin("/root/projects", "../secret"));
   assert.throws(() => resolveWithin("/root/projects", "/etc/passwd"));
   assert.throws(() => resolveWithin("/root/projects", ""));
@@ -24,7 +27,12 @@ test("slugify", () => {
 });
 
 test("splitWords reads paths from Ghostty", () => {
-  assert.deepEqual(splitWords("что это /Users/me/My\\ Shot.png ?"), ["что", "это", "/Users/me/My Shot.png", "?"]);
+  assert.deepEqual(splitWords("что это /Users/me/My\\ Shot.png ?"), [
+    "что",
+    "это",
+    "/Users/me/My Shot.png",
+    "?",
+  ]);
   assert.deepEqual(splitWords(`'/tmp/a b.pdf' "x y"`), ["/tmp/a b.pdf", "x y"]);
 });
 
@@ -38,16 +46,26 @@ test("findPaths finds existing files and keeps the question", () => {
 });
 
 test("plainText removes service inserts", () => {
-  const raw = 'Вопрос\n\n<вложение файл="a.pdf">\nмного текста\n</вложение>\n\n<библиотека>\n[1] ...\n</библиотека>';
+  const raw =
+    'Вопрос\n\n<вложение файл="a.pdf">\nмного текста\n</вложение>\n\n<библиотека>\n[1] ...\n</библиотека>';
   assert.equal(plainText(raw), "Вопрос\n[вложение: a.pdf]");
 });
 
 test("Windows paths: backslashes stay, quotes join words, C:\\ is found", () => {
-  assert.deepEqual(splitWords(`что это "C:\\Users\\me\\My Shot.png" ?`, false), ["что", "это", "C:\\Users\\me\\My Shot.png", "?"]);
+  assert.deepEqual(
+    splitWords(`что это "C:\\Users\\me\\My Shot.png" ?`, false),
+    ["что", "это", "C:\\Users\\me\\My Shot.png", "?"],
+  );
   assert.deepEqual(splitWords("C:\\lab\\a.pdf", false), ["C:\\lab\\a.pdf"]);
   const files = new Set(["C:\\Users\\me\\My Shot.png"]);
-  const place = { os: "windows" as const, isFile: (path: string) => files.has(path) };
-  assert.deepEqual(findPaths(`что это "C:\\Users\\me\\My Shot.png" ?`, place), { text: "что это ?", paths: ["C:\\Users\\me\\My Shot.png"] });
+  const place = {
+    os: "windows" as const,
+    isFile: (path: string) => files.has(path),
+  };
+  assert.deepEqual(findPaths(`что это "C:\\Users\\me\\My Shot.png" ?`, place), {
+    text: "что это ?",
+    paths: ["C:\\Users\\me\\My Shot.png"],
+  });
   assert.deepEqual(findPaths("делитель 5/3.3 вольта", place).paths, []);
 });
 

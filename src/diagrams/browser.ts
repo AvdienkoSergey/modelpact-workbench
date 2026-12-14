@@ -13,7 +13,8 @@ import { command, runCommand, type Command } from "../platform/command.js";
 import { detectOs, type Os } from "../platform/system.js";
 import type { Brand } from "./source.js";
 
-const escapeHtml = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * Принимает сырой текст: сломанную схему тоже показываем в браузере — mermaid.js сам
@@ -34,7 +35,11 @@ mermaid.initialize({ startOnLoad: true, securityLevel: "strict" });</script></bo
 export type HtmlPath = Brand<string, "HtmlPath">;
 
 /** Порт «открыть в браузере»: тесты подставляют подделку. */
-export type BrowserOpener = (text: string, title: string, name: string) => Promise<HtmlPath>;
+export type BrowserOpener = (
+  text: string,
+  title: string,
+  name: string,
+) => Promise<HtmlPath>;
 
 export const makeBrowserOpener =
   (dir: string): BrowserOpener =>

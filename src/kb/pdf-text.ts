@@ -15,8 +15,24 @@ const HYPHEN_BREAK = /(\p{L})[-‑]\s*\n\s*(\p{L})/gu;
 
 /** Латинские буквы, которые OCR путает с русскими, и их кириллические пары. */
 const CYRILLIC_TWIN: Readonly<Record<string, string>> = {
-  a: "а", e: "е", o: "о", p: "р", c: "с", x: "х", y: "у",
-  A: "А", B: "В", E: "Е", K: "К", M: "М", H: "Н", O: "О", P: "Р", C: "С", T: "Т", X: "Х",
+  a: "а",
+  e: "е",
+  o: "о",
+  p: "р",
+  c: "с",
+  x: "х",
+  y: "у",
+  A: "А",
+  B: "В",
+  E: "Е",
+  K: "К",
+  M: "М",
+  H: "Н",
+  O: "О",
+  P: "Р",
+  C: "С",
+  T: "Т",
+  X: "Х",
 };
 
 /** Токен из одних латинских двойников, до 4 букв: «P», «Bo», «ec». Знаки по краям — отдельно. */
@@ -34,7 +50,8 @@ export function cleanPdfText(text: string): string {
 function restoreCyrillicTwins(text: string): string {
   const tokens = text.split(" ");
   const restored = tokens.map((token, i) => {
-    const between = CYRILLIC.test(tokens[i - 1] ?? "") && CYRILLIC.test(tokens[i + 1] ?? "");
+    const between =
+      CYRILLIC.test(tokens[i - 1] ?? "") && CYRILLIC.test(tokens[i + 1] ?? "");
     return between ? toCyrillic(token) : token;
   });
   return restored.join(" ");
@@ -44,6 +61,8 @@ function toCyrillic(token: string): string {
   const match = TWIN_TOKEN.exec(token);
   if (match === null) return token;
   const [, before, letters, after] = match;
-  const cyrillic = [...letters!].map((letter) => CYRILLIC_TWIN[letter]!).join("");
+  const cyrillic = [...letters!]
+    .map((letter) => CYRILLIC_TWIN[letter]!)
+    .join("");
   return `${before}${cyrillic}${after}`;
 }

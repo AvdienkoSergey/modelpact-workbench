@@ -30,9 +30,18 @@ export interface SubjectLibrary {
   readonly goalExample: string;
 }
 
-export const NO_LIBRARY: SubjectLibrary = { topic: "", books: [], labRule: "начальный уровень, что сделать и что увидеть", topicExample: "основы темы", goalExample: "первый проект" };
+export const NO_LIBRARY: SubjectLibrary = {
+  topic: "",
+  books: [],
+  labRule: "начальный уровень, что сделать и что увидеть",
+  topicExample: "основы темы",
+  goalExample: "первый проект",
+};
 
-export const findKnownBook = (library: SubjectLibrary, id: string): KnownBook | undefined => library.books.find((book) => book.id === id);
+export const findKnownBook = (
+  library: SubjectLibrary,
+  id: string,
+): KnownBook | undefined => library.books.find((book) => book.id === id);
 
 /** Короткое имя книги для граф.md: часть названия до «, «» — «Платт». */
 export const shortTitle = (title: string): string => title.split(", «")[0]!;

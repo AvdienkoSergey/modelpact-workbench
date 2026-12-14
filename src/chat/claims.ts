@@ -10,7 +10,11 @@
  */
 import type { ToolRun } from "./check.js";
 
-const FILE_TOOLS = new Set(["write_project_file", "create_project", "save_lesson_note"]);
+const FILE_TOOLS = new Set([
+  "write_project_file",
+  "create_project",
+  "save_lesson_note",
+]);
 
 const CLAIM_RE =
   /(?<![\p{L}])(?:записал|обновил|дописал|сохранил|создал|добавил|внёс|внес|занёс|занес|заполнил|изменил|вызвал|появил(?:ась|ся|ось|ись)|создан|записан|обновлён|обновлен)(?:а|и|о|ы)?(?![\p{L}])[^.!?\n]{0,80}?(?:файл|readme|\.md(?![\p{L}])|write_project_file|таблиц|раздел)[\p{L}\w-]*(?:\s+[\w-]+\.md)?/iu;
@@ -19,7 +23,8 @@ const WRITE_REQUEST_RE =
   /(?<![\p{L}])(?:запиш|допиш|создай|добав|сохрани|внеси|обнови|заполни)[\p{L}]*[^.!?\n]{0,80}?(?:файл|readme|\.md(?![\p{L}])|\.txt(?![\p{L}])|в проект|таблиц|раздел)/iu;
 
 /** Человек просит изменить файл проекта («Запишите в README таблицу…»). */
-export const isFileWriteRequest = (text: string): boolean => WRITE_REQUEST_RE.test(text);
+export const isFileWriteRequest = (text: string): boolean =>
+  WRITE_REQUEST_RE.test(text);
 
 /** Служебная вставка к просьбе о файле; вырезается из конспекта, как правила схем. */
 export const WRITE_HINT_TAG = /\n*<запись>[\s\S]*?<\/запись>/g;
@@ -33,7 +38,10 @@ export const WRITE_HINT_PROMPT =
   "Содержимое файла в ответе не печатай, пока инструмент не ответил, что записал.\n</запись>";
 
 /** Слова заявления, если ответ говорит, что файл изменён, а файловый инструмент не работал; иначе null. */
-export function findUnbackedFileClaim(answer: string, tools: readonly ToolRun[]): string | null {
+export function findUnbackedFileClaim(
+  answer: string,
+  tools: readonly ToolRun[],
+): string | null {
   if (tools.some((t) => FILE_TOOLS.has(t.name))) return null;
   const match = CLAIM_RE.exec(answer);
   return match === null ? null : match[0].trim();

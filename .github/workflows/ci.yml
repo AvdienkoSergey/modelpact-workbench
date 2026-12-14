@@ -45,6 +45,10 @@ jobs:
       # names every problem instead of only the first.
       - run: npm run typecheck
       - if: ${{ !cancelled() }}
+        run: npm run lint
+      - if: ${{ !cancelled() }}
+        run: npm run format:check
+      - if: ${{ !cancelled() }}
         run: npm test
       # What ships is not what the checks above read: the build emits
       # declarations, and only this step compiles that set.
