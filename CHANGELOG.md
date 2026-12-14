@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.2](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.0.1...v1.0.2) (2026-12-14)
+
+
+### Documentation
+
+* badges and a Russian README, like modelpact ([77ee1c5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/77ee1c5f19ef15d7b873da92b9b3a4f41b688825))
+* security policy, contributing guide, code of conduct and templates ([52f2127](https://github.com/AvdienkoSergey/modelpact-workbench/commit/52f21279a3c8f8a3abf7e22a24307ae3d59a4de8))
+
+
+### Build System
+
+* lint with eslint, like the sibling packages ([9fc588d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9fc588d7b0d261d26032c954aa8eef233835070c))
+
+
+### CI
+
+* lint, format check and CodeQL, like the sibling packages ([02cbd75](https://github.com/AvdienkoSergey/modelpact-workbench/commit/02cbd752823ed304ed2ab5f6355b1261d4d3a295))
+
 ## [1.0.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.0.0...v1.0.1) (2026-12-14)
 
 
