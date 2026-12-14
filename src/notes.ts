@@ -435,6 +435,34 @@ const turnNumbersOf = (note: Note): number[] =>
 const summaryIdsOf = (note: Note): number[] =>
   note.blocks.flatMap((block) => (block.kind === "summary" ? [block.id] : []));
 
+/** /squeeze: какие блоки сжать и пожелание к выжимке своими словами. */
+export interface SqueezeRequest {
+  /** Слова выбора для `parseSelection`: `3-10 -7 s1`; пусто — весь конспект. */
+  readonly selection: string;
+  /** Что сохранить или убрать в выжимке; пусто — без пожеланий. */
+  readonly wish: string;
+}
+
+/** `3`, `3-10`, `-7`, `s1`, `all` и они же через запятую: слово выбора, а не начало пожелания. */
+const isSelectionToken = (token: string): boolean =>
+  token
+    .split(",")
+    .filter(Boolean)
+    .every((part) => /^(s\d+|-?\d+(?:[-–]\d+)?|all|все|всё)$/i.test(part));
+
+/**
+ * `/squeeze 1-6 оставь мои вопросы` → выбор «1-6» и пожелание «оставь мои вопросы».
+ * Выбор — слова в начале, пожелание — всё с первого другого слова.
+ */
+export function parseSqueezeRequest(arg: string): SqueezeRequest {
+  const tokens = arg.trim().split(/\s+/).filter(Boolean);
+  const wishStart = tokens.findIndex((token) => !isSelectionToken(token));
+  const selectionEnd = wishStart < 0 ? tokens.length : wishStart;
+  const selection = tokens.slice(0, selectionEnd).join(" ");
+  const wish = tokens.slice(selectionEnd).join(" ");
+  return { selection, wish };
+}
+
 /**
  * Что сжать: `3-10 -7 s1 12` — ходы 3–10 кроме 7, выжимка s1 и ход 12.
  * Пусто или `all` — всё; только исключения — все ходы, кроме них.
@@ -709,6 +737,20 @@ export async function backupNote(
   await copyFile(path, copy);
   await dropOldBackups(dir, stem, keep);
   return copy;
+}
+
+/** Откат правки: конспект снова как в копии, сама копия удаляется. */
+export async function restoreBackup(
+  path: string,
+  backup: string,
+): Promise<void> {
+  await copyFile(backup, path);
+  await rm(backup, { force: true });
+}
+
+/** Правку оставили: копия до неё больше не нужна. */
+export async function dropBackup(backup: string): Promise<void> {
+  await rm(backup, { force: true });
 }
 
 /** Копии одного конспекта: `<имя>-<ISO-время>.md`; время в имени сортируется как строка. */

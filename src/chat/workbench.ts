@@ -307,14 +307,20 @@ async function openSideSession(
 function buildSummaryPrompt(
   rules: string,
   focus: string,
+  wish: string,
   text: string,
 ): string {
   const rulesPart = rules === "" ? "" : `Мои правила:\n${rules}\n\n`;
+  const wishPart =
+    wish === ""
+      ? ""
+      : `Пожелание к этой выжимке (важнее общих правил): ${wish}\n\n`;
   return (
     rulesPart +
     focus +
     " " +
     "Markdown, по пунктам, без вступления и без обращения ко мне. Блоки ```mermaid не переписывай и не пересказывай — схемы перенесут в выжимку отдельно.\n\n" +
+    wishPart +
     text
   );
 }
@@ -974,7 +980,8 @@ export class Workbench {
   }
 
   /** Отдельный чат без инструментов и истории — для выжимок. */
-  async summarize(text: string): Promise<string> {
+  /** Выжимка текста конспекта; `wish` — пожелание человека к этой выжимке (что сохранить, что убрать). */
+  async summarize(text: string, wish = ""): Promise<string> {
     const side = await openSideSession(
       config.models.main,
       config.contextWindow,
@@ -987,7 +994,7 @@ export class Workbench {
     try {
       // Служебный запрос — без рассуждений (кроме WB_THINK=on): так во много раз быстрее.
       const answer = await side.session.prompt(
-        buildSummaryPrompt(rules, this.#subject.summaryFocus, text),
+        buildSummaryPrompt(rules, this.#subject.summaryFocus, wish, text),
         turnOptions(config.think === "on"),
       );
       if (!answer.ok) throw new Error(describeFailure(answer.error));

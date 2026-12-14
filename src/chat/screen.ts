@@ -83,6 +83,8 @@ export interface ChatScreen {
   readonly line: (...parts: Part[]) => void;
   /** Готовый компонент в чат. */
   readonly show: (block: Block) => void;
+  /** Очистить экран терминала; без терминала (файл, труба) ничего не делает. */
+  readonly clear: () => void;
   /**
    * Строки, пришедшие, пока ждёт приглашение (проверка, закончившаяся в фоне): печатаются над
    * приглашением, и приглашение с уже набранным текстом рисуется заново.
@@ -100,6 +102,10 @@ export interface ChatScreen {
 
 const isLine = (part: Span | Line): part is Line => Array.isArray(part);
 
+/** Ответ «да» на вопрос [y/N]: y, yes, д, да; всё остальное, и пустой ввод тоже, — нет. */
+export const isYesAnswer = (answer: string | null): boolean =>
+  answer !== null && /^(y|yes|д|да)$/i.test(answer.trim());
+
 export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
   const reader = createLineReader(rl, tty);
   let atLineStart = true;
@@ -116,6 +122,11 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     write(`${blockToAnsi(paint, block)}\n`);
   };
   const line = (...parts: Part[]): void => printBlock(toBlock(parts));
+  const clear = (): void => {
+    if (!tty) return;
+    process.stdout.write(terminal.clearScreen);
+    atLineStart = true;
+  };
   const aside = (...parts: Part[]): void => {
     const promptShown = tty && reader.isWaiting();
     if (promptShown) {
@@ -171,6 +182,7 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     write,
     line,
     show: printBlock,
+    clear,
     aside,
     report,
     progress,
