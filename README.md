@@ -1,5 +1,14 @@
 # modelpact-workbench
 
+[![npm](https://img.shields.io/npm/v/modelpact-workbench)](https://www.npmjs.com/package/modelpact-workbench)
+[![ci](https://github.com/AvdienkoSergey/modelpact-workbench/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/AvdienkoSergey/modelpact-workbench/actions/workflows/ci.yml)
+![types: TypeScript](https://img.shields.io/badge/types-TypeScript-3178c6)
+![node: ≥22.13](https://img.shields.io/badge/node-%E2%89%A522.13-339933)
+![OS: macOS · Linux · Windows](https://img.shields.io/badge/OS-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-555)
+[![license: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
+📖 Есть версия на русском: [README.ru.md](README.ru.md)
+
 A terminal workbench that runs on a local [Ollama](https://ollama.com) model: a chat that
 teaches a subject, a library of your books and datasheets with search, notes, projects,
 a side panel and checks of the model's answers. The core knows nothing about the subject:
@@ -121,10 +130,21 @@ are listed in `src/config.ts`.
 ```sh
 npm ci
 npm run typecheck
+npm run lint
+npm run format:check
 npm test     # node:test through tsx, against a fake Ollama
 npm run build
 ```
 
+## Contributing
+
+The best gift is an app on another subject, and a note of what the core did not
+give you. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — how we treat each other.
+- [`SECURITY.md`](SECURITY.md) — what leaves your machine, and how to report a
+  vulnerability privately.
+
 ## License
 
-MIT
+[MIT](LICENSE)
