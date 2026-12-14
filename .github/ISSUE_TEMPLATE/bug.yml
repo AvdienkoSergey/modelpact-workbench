@@ -1,0 +1,60 @@
+name: Something does not work
+description: A command, a check, a tool or the side panel doing the wrong thing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The fastest possible bug report is a failing test against the fake
+        Ollama in `test/fake-ollama.ts`. If you have one, paste it below and
+        skip most of this form.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where it went wrong
+      options:
+        - the chat
+        - the library, search or the knowledge graph
+        - notes or projects
+        - the answer check or the review
+        - the side panel
+        - wb doctor or wb tune
+        - something else
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: modelpact-workbench version
+      description: "`npm ls modelpact-workbench`, or the version in your lockfile."
+      placeholder: 1.0.1
+    validations:
+      required: true
+
+  - type: input
+    id: where
+    attributes:
+      label: Where it ran
+      description: OS, terminal, Node version, and the model from `WB_MAIN_MODEL`.
+      placeholder: macOS 15 · Ghostty · Node 22.14 · gemma4:12b
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The commands and messages, in order. `WB_*` variables you changed, if any.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what you expected instead
+      description: The exact message, if there was one. `wb doctor` output helps when something is missing.
+    validations:
+      required: true
