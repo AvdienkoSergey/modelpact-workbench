@@ -49,7 +49,7 @@ interface TurnBlock {
   readonly text: string;
 }
 
-interface SummaryBlock {
+export interface SummaryBlock {
   readonly kind: "summary";
   readonly id: number;
   /** Номера ходов, сжатых в эту выжимку. */
@@ -399,11 +399,16 @@ type SelectionWord =
       readonly to: number;
     };
 
+/** Слова выбора: одна грамматика для разбора (`parseSelectionWord`) и для поиска пожелания (`parseSqueezeRequest`). */
+const SUMMARY_WORD = /^s(\d+)$/i;
+const TURNS_WORD = /^(-)?(\d+)(?:[-–](\d+))?$/;
+const WHOLE_NOTE_WORD = /^(all|все|всё)$/i;
+
 /** `s1` · `3` · `3-10` · `-7` → слово выбора; иначе ошибка с подсказкой. */
 function parseSelectionWord(word: string): SelectionWord {
-  const summary = /^s(\d+)$/i.exec(word);
+  const summary = SUMMARY_WORD.exec(word);
   if (summary) return { kind: "summary", id: Number(summary[1]) };
-  const match = /^(-)?(\d+)(?:[-–](\d+))?$/.exec(word);
+  const match = TURNS_WORD.exec(word);
   if (!match)
     throw new Error(
       `не понимаю «${word}»: пишите номера ходов (3, 3-10), выжимки (s1) и исключения (-7)`,
@@ -426,8 +431,7 @@ const turnsIn = (
   );
 
 const isWholeNoteRequest = (words: readonly string[]): boolean =>
-  words.length === 0 ||
-  (words.length === 1 && /^(all|все|всё)$/i.test(words[0]!));
+  words.length === 0 || (words.length === 1 && WHOLE_NOTE_WORD.test(words[0]!));
 
 const turnNumbersOf = (note: Note): number[] =>
   note.blocks.flatMap((block) => (block.kind === "turn" ? [block.n] : []));
@@ -443,12 +447,14 @@ export interface SqueezeRequest {
   readonly wish: string;
 }
 
+const isSelectionWord = (word: string): boolean =>
+  SUMMARY_WORD.test(word) ||
+  TURNS_WORD.test(word) ||
+  WHOLE_NOTE_WORD.test(word);
+
 /** `3`, `3-10`, `-7`, `s1`, `all` и они же через запятую: слово выбора, а не начало пожелания. */
 const isSelectionToken = (token: string): boolean =>
-  token
-    .split(",")
-    .filter(Boolean)
-    .every((part) => /^(s\d+|-?\d+(?:[-–]\d+)?|all|все|всё)$/i.test(part));
+  token.split(",").filter(Boolean).every(isSelectionWord);
 
 /**
  * `/squeeze 1-6 оставь мои вопросы` → выбор «1-6» и пожелание «оставь мои вопросы».
@@ -497,7 +503,8 @@ export const isSelected = (block: Block, selection: Selection): boolean =>
     ? selection.turns.has(block.n)
     : selection.summaries.has(block.id);
 
-const nextSummaryId = (note: Note): number =>
+/** Номер следующей выжимки конспекта: s1, s2, … */
+export const nextSummaryId = (note: Note): number =>
   note.blocks.reduce(
     (max, block) => (block.kind === "summary" ? Math.max(max, block.id) : max),
     0,
