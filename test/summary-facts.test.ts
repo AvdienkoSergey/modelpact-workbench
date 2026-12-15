@@ -10,9 +10,11 @@ import { test } from "node:test";
 import { parseNote } from "../src/notes.js";
 import {
   addSummaryFacts,
+  cleanModelSummary,
   findCitedSources,
   findQuestions,
   markUncitedPages,
+  buildSummaryPromptText,
 } from "../src/summary-facts.js";
 
 const BOOK = "library/landsberg.pdf";
@@ -98,4 +100,82 @@ ${summary}
     /- \[1\] Почему гильза отталкивается\?\n- \[2\] А трение\?/,
   );
   assert.match(twice, /- library\/landsberg.pdf: стр\. 19, 63$/);
+});
+
+// Прогон 2026-12-15: повторный /squeeze переписал заголовок прежней выжимки «[s1] Выжимка ходов 1–8»
+// и вывел свой «### Расчёты и источники» с найденными, но не процитированными страницами.
+const squeezedAgain = parseNote(`# Электричество
+
+<!-- wb:summary s1 1,2 2026-12-14T19:05:35.440Z 2026-12-14T19:09:57.181Z 2026-12-14T19:49:10.582Z -->
+### [s1] Выжимка ходов 1–2 · 15 декабря 2026, 00:05 – 00:09 · сжато 00:49
+
+- электроны уходят на палочку [Landsberg, стр. 19]
+
+### Расчёты и источники
+- 📚 [1] ${OTHER}, стр. 84
+
+#### Мои вопросы
+
+- [1] Почему гильза отталкивается?
+
+#### Источники
+
+- ${BOOK}: стр. 19
+
+<!-- wb:turn 3 user 2026-12-15T04:25:13.222Z -->
+### [3] Я · 15 декабря 2026, 09:25
+
+Что такое диэлектрик?
+
+<!-- wb:turn 3 assistant 2026-12-15T04:26:15.785Z -->
+### [3] Модель · 15 декабря 2026, 09:26
+
+Стекло — диэлектрик [Purcell, стр. 102].
+
+<details><summary>Расчёты и источники</summary>
+
+- 📚 [1] ${OTHER}, стр. 102
+- 📚 [2] ${OTHER}, стр. 178
+</details>
+`);
+
+test("squeezing again: the model sees the old summary without its title, code sections and found-only pages", () => {
+  const prompt = buildSummaryPromptText(squeezedAgain.blocks);
+  assert.match(prompt, /^Прежняя выжимка:\n- электроны уходят на палочку/);
+  assert.match(prompt, /Стекло — диэлектрик \[Purcell, стр\. 102\]/);
+  assert.doesNotMatch(prompt, /\[s1\] Выжимка ходов/);
+  assert.doesNotMatch(
+    prompt,
+    /Мои вопросы|#### Источники|📚|стр\. 84|стр\. 178/,
+  );
+});
+
+test("the model's own title echo and found-pages list do not reach the summary", () => {
+  const answer = `[s1] Выжимка ходов 1–3 · 15 декабря 2026, 00:05 – 00:09 · сжато 00:49
+
+- электроны уходят на палочку [Landsberg, стр. 19]
+- стекло — диэлектрик [Purcell, стр. 102]
+
+### Расчёты и источники
+- 📚 [1] ${OTHER}, стр. 10, 178
+
+### Открытые вопросы
+- механизм перехода электронов`;
+  const cleaned = cleanModelSummary(answer);
+  assert.doesNotMatch(cleaned, /Выжимка ходов|Расчёты и источники|178/);
+  assert.match(cleaned, /^- электроны уходят на палочку/);
+  assert.match(
+    cleaned,
+    /### Открытые вопросы\n- механизм перехода электронов$/,
+  );
+
+  const summary = addSummaryFacts(answer, squeezedAgain.blocks);
+  assert.match(
+    summary,
+    /- \[1\] Почему гильза отталкивается\?\n- \[3\] Что такое диэлектрик\?/,
+  );
+  assert.match(
+    summary,
+    /- library\/landsberg.pdf: стр\. 19\n- library\/purcell.pdf: стр\. 102$/,
+  );
 });
