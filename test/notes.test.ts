@@ -6,14 +6,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
+  backupNote,
+  dropBackup,
   formatTurns,
   isSelected,
   lastTurn,
   parseNote,
   parseSelection,
+  parseSqueezeRequest,
   renderNote,
   replaceWithSummary,
+  restoreBackup,
   formatSpan,
   toBlocks,
   toHistory,
@@ -189,4 +197,48 @@ test("a notes search fragment is traced back to its turn; /use gets the whole tu
     "Я: Можно ли питать четыре сервопривода SG90 прямо от пина 5V?\n\nМодель: Нет. **Отдельный источник питания** для моторов, общая земля с Arduino.",
   );
   assert.equal(noteTitle(note, "x.md"), "Сервы");
+});
+
+test("/squeeze: the turn numbers come first, the wish is the rest of the line", () => {
+  assert.deepEqual(parseSqueezeRequest(""), { selection: "", wish: "" });
+  assert.deepEqual(parseSqueezeRequest("1-6 -3 s1"), {
+    selection: "1-6 -3 s1",
+    wish: "",
+  });
+  assert.deepEqual(parseSqueezeRequest("всё"), { selection: "всё", wish: "" });
+  assert.deepEqual(parseSqueezeRequest("оставь мои вопросы"), {
+    selection: "",
+    wish: "оставь мои вопросы",
+  });
+  // Число внутри пожелания — уже часть пожелания, а не ход.
+  assert.deepEqual(parseSqueezeRequest("1,2  убери стр. 19 и ссылки"), {
+    selection: "1,2",
+    wish: "убери стр. 19 и ссылки",
+  });
+});
+
+test("roll back after /squeeze: the note is byte for byte as before and its copy is gone", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wb-notes-"));
+  const path = join(dir, "rele.md");
+  await writeFile(path, "оригинал\n");
+  const backup = await backupNote(path, 5);
+  await writeFile(path, "выжимка\n");
+
+  await restoreBackup(path, backup);
+
+  assert.equal(await readFile(path, "utf8"), "оригинал\n");
+  assert.deepEqual(await readdir(join(dir, ".history")), []);
+});
+
+test("keep after /squeeze: the summary stays and the copy of the original is gone", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wb-notes-"));
+  const path = join(dir, "rele.md");
+  await writeFile(path, "оригинал\n");
+  const backup = await backupNote(path, 5);
+  await writeFile(path, "выжимка\n");
+
+  await dropBackup(backup);
+
+  assert.equal(await readFile(path, "utf8"), "выжимка\n");
+  assert.deepEqual(await readdir(join(dir, ".history")), []);
 });

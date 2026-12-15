@@ -95,7 +95,7 @@ import {
   withReviewWords,
 } from "../quality/config.js";
 import { guessCommand, resultLine } from "./hints.js";
-import { createChatScreen } from "./screen.js";
+import { createChatScreen, isYesAnswer } from "./screen.js";
 import { describeStartupProblems } from "./startup.js";
 import { createRewarmer, planWarmUp, runWarmUp } from "./warmup.js";
 import { thinkingReason, Workbench, type AnsweredTurn } from "./workbench.js";
@@ -236,7 +236,7 @@ export async function chat(
       confirm: async (question) => {
         line(warn(`? ${question} [y/N]`));
         const answer = await ask(muted("  › "));
-        return answer !== null && /^(y|yes|д|да)$/i.test(answer.trim());
+        return isYesAnswer(answer);
       },
       onCall: (name, args) => line(muted(`  ⚙ ${name}(${preview(args)})`)),
       onResult: (name, ok, text) =>
@@ -855,6 +855,11 @@ export async function chat(
         ? "облако: выключено (WB_CLOUD=off)"
         : `облако (${config.cloud.chain}): потрачено $${cloud.spent().toFixed(2)} из $${config.cloud.budgetUsd.toFixed(2)} за сессию`,
     review,
+    printMarkdown: (text) => {
+      const answer = startAnswer(false);
+      answer.push(text);
+      answer.end();
+    },
     ask: turn,
     subjectCommands: subjectCommands ?? {},
     subjectHelp: subject.help === undefined ? [] : [subject.help],

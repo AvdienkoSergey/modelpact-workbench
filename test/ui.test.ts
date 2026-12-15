@@ -307,7 +307,10 @@ test("/help: the command column is aligned, commands are highlighted", () => {
   const block = helpView();
   const out = text(block);
   assert.match(out, /^ {2}\/notes {13}список конспектов$/m);
-  assert.match(out, /^ {21}оригинал сохраняется в notes\/\.history\/$/m);
+  assert.match(
+    out,
+    /^ {21}покажет выжимку и спросит, откатить ли: Y — всё как было, N — копия в notes\/\.history\/ удаляется$/m,
+  );
   const save = block.find((l) => l.some((sp) => sp.text === "/save new"));
   assert.ok(
     save?.some((sp) => sp.tone === "accent" && sp.text === "/save"),
@@ -705,4 +708,13 @@ test("a typo gets a command suggestion; a calculator result line skips the circu
     "Vout = Vin·R2/(R1+R2) = 3.11 V",
   );
   assert.equal(resultLine("R = 150 Ω\nP = 0.06 Вт"), "R = 150 Ω");
+});
+
+test("Y/N questions: only an explicit yes is yes; Enter and the end of input are no", async () => {
+  const { isYesAnswer } = await import("../src/chat/screen.js");
+  for (const yes of ["y", "Y", "yes", "д", "Да", " y "])
+    assert.equal(isYesAnswer(yes), true, yes);
+  for (const no of ["", "n", "N", "нет", "/notes", "yep"])
+    assert.equal(isYesAnswer(no), false, no);
+  assert.equal(isYesAnswer(null), false);
 });
