@@ -123,3 +123,29 @@ test("parseChatTiming: Ollama counters in seconds, a missing one is zero", () =>
     answerSeconds: 0,
   });
 });
+
+test("a book hit becomes its whole page, two hits of one page become one, notes stay as they are", async () => {
+  const { expandToPages } = await import("../src/kb/search.js");
+  const pages: Record<string, string> = {
+    "library/platt.pdf#183":
+      "частота = 1440 / ((R1 + (2 * R2)) * C1)\nДобавим диод: он пропускает ток в одном направлении.",
+  };
+  const hits = [
+    { path: "library/platt.pdf", page: 183, text: "Добавим диод", score: 0.8 },
+    { path: "journal/2026.md", page: null, text: "конспект", score: 0.7 },
+    {
+      path: "library/platt.pdf",
+      page: 183,
+      text: "он пропускает ток",
+      score: 0.6,
+    },
+  ];
+  const expanded = expandToPages(
+    hits,
+    (path, page) => pages[`${path}#${page}`] ?? "",
+  );
+  assert.equal(expanded.length, 2);
+  assert.match(expanded[0]!.text, /1440/);
+  assert.equal(expanded[0]!.score, 0.8);
+  assert.equal(expanded[1]!.text, "конспект");
+});

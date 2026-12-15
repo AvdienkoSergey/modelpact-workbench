@@ -354,7 +354,8 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
   };
   assert.deepEqual(record.summary.calculatorCalled, { passed: 1, total: 1 });
   assert.deepEqual(record.summary.calcRight, { passed: 1, total: 1 });
-  assert.equal(record.cases[0]!.cost!.requests, 2);
+  // Признаки вопроса, вызов калькулятора, ответ.
+  assert.equal(record.cases[0]!.cost!.requests, 3);
   assert.equal(record.cache.kind, "measured");
 });
 

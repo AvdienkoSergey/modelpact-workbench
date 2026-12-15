@@ -27,7 +27,7 @@ import {
 import { makeOllamaProvider } from "modelpact-providers";
 
 import { config, type ThinkMode } from "../config.js";
-import { searchKnowledge, cite } from "../kb/search.js";
+import { cite, expandToPages, searchKnowledge } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import { makeToolGroups, makeTools, type ToolContext } from "../tools/index.js";
 import {
@@ -61,6 +61,7 @@ import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
 import {
   buildSignalsPrompt,
+  needsWholePages,
   parseSignals,
   SIGNALS_SCHEMA,
   type QuestionSignal,
@@ -679,11 +680,13 @@ export class Workbench {
   }
 
   /**
-   * Признаки вопроса узким запросом со схемой JSON. Без правил хода и образцов запрос не нужен;
+   * Признаки вопроса узким запросом со схемой JSON: по ним включаются правила хода и глубина поиска;
    * модель недоступна или ответила не по схеме — признаков нет, ход идёт без правил хода.
    */
   async #readSignals(question: string): Promise<QuestionSignal[]> {
-    if (!hasSignalRules(this.#rules)) return [];
+    // Признаки нужны правилам хода и глубине поиска; нет ни того, ни другого — запрос лишний.
+    const needed = hasSignalRules(this.#rules) || this.sourcesOn;
+    if (!needed) return [];
     const previous = this.#last?.question ?? null;
     const prompt = buildSignalsPrompt(question, previous);
     const answer = await this.askOnce(prompt, SIGNALS_SCHEMA);
@@ -839,7 +842,10 @@ export class Workbench {
 
   /** Поиск по библиотеке для вопроса; если не вышло — предупреждение и пустой список. */
   /** Автопоиск по вопросу; поиск не сработал — как выключенный: о пустой библиотеке модели не говорим. */
-  async #searchSources(question: string): Promise<LibrarySearch> {
+  async #searchSources(
+    question: string,
+    signals: readonly QuestionSignal[],
+  ): Promise<LibrarySearch> {
     try {
       const hits = await searchKnowledge(
         this.store,
@@ -847,7 +853,11 @@ export class Workbench {
         config.rag.autoTopK,
         config.rag.minScore,
       );
-      return { kind: "searched", hits };
+      if (!needsWholePages(signals)) return { kind: "searched", hits };
+      const pages = expandToPages(hits, (path, page) =>
+        this.store.pageText(path, page),
+      );
+      return { kind: "searched", hits: pages };
     } catch (error) {
       this.#io.warn(`поиск по библиотеке не сработал: ${describeError(error)}`);
       return { kind: "off" };
@@ -969,14 +979,14 @@ export class Workbench {
       this.sourcesOn &&
       options.sources !== false &&
       !isFileWriteRequest(question);
-    const search: LibrarySearch = searchOn
-      ? await this.#searchSources(question)
-      : { kind: "off" };
-    const sources = search.kind === "searched" ? [...search.hits] : [];
-    await this.#pickToolsFor(question);
     // Служебный ход (пересчёт, запись файла по просьбе проверки) правил хода не получает.
     const serviceTurn = options.sources === false;
     this.#signals = serviceTurn ? [] : await this.#readSignals(question);
+    const search: LibrarySearch = searchOn
+      ? await this.#searchSources(question, this.#signals)
+      : { kind: "off" };
+    const sources = search.kind === "searched" ? [...search.hits] : [];
+    await this.#pickToolsFor(question);
     const turnRules = pickTurnRules(this.#rules, this.#signals);
     const examples = pickExamples(this.#rules, this.#signals);
     this.#firedRules = [...turnRules, ...examples].map((rule) => rule.name);
