@@ -62,14 +62,15 @@ export const isReadable = (path: string): boolean => {
 export const isImage = (path: string): boolean =>
   IMAGE_EXTENSIONS.has(extname(path).toLowerCase());
 
+/** `&amp;` раскрывается последним: иначе `&amp;lt;` раскроется дважды и станет `<`. */
 const stripHtml = (html: string): string =>
   html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style)\b[\s\S]*?<\/\1\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
     .replace(/[ \t]+/g, " ");
 
 export async function extractPages(path: string): Promise<Page[]> {
