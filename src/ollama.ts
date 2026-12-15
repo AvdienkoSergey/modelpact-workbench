@@ -201,8 +201,11 @@ export async function readOllamaHealth(): Promise<OllamaHealth> {
 /** Сколько шли этапы запроса по счётчикам Ollama (секунды). */
 export interface ChatTiming {
   readonly loadSeconds: number;
+  /** Сколько токенов запроса Ollama прочитала заново: начало, взятое из кэша, сюда не входит. */
   readonly promptTokens: number;
   readonly promptSeconds: number;
+  readonly answerTokens: number;
+  readonly answerSeconds: number;
 }
 
 /** Инструмент так, как его видит Ollama в поле `tools`. */
@@ -224,18 +227,21 @@ export interface ChatPrefix {
 const seconds = (nanoseconds: unknown): number =>
   typeof nanoseconds === "number" ? nanoseconds / 1e9 : 0;
 
+const count = (value: unknown): number =>
+  typeof value === "number" ? value : 0;
+
 /** Счётчики из последней строки ответа Ollama; отсутствующий — ноль. */
 export function parseChatTiming(data: unknown): ChatTiming {
   const record =
     typeof data === "object" && data !== null
       ? (data as Record<string, unknown>)
       : {};
-  const promptTokens =
-    typeof record.prompt_eval_count === "number" ? record.prompt_eval_count : 0;
   return {
     loadSeconds: seconds(record.load_duration),
-    promptTokens,
+    promptTokens: count(record.prompt_eval_count),
     promptSeconds: seconds(record.prompt_eval_duration),
+    answerTokens: count(record.eval_count),
+    answerSeconds: seconds(record.eval_duration),
   };
 }
 

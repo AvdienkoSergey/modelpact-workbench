@@ -111,7 +111,7 @@ A full example is the electronics workshop the core was extracted from.
 | `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                       |
 | `library`                                  | Known books and their roles in the knowledge graph.                                                |
 | `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                  |
-| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models`, slash commands, a `/help` section, `wb doctor` sections. |
+| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections. |
 
 ## Settings files
 

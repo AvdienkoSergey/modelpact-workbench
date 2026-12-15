@@ -1,0 +1,87 @@
+/**
+ * Задания `wb bench` и как судить ответ на них.
+ *
+ * Зачем: замер должен идти на тех же заданиях, что `wb doctor --models`, но через настоящий чат:
+ * с его инструкцией, инструментами, поиском по библиотеке и проверками. Тогда «до» и «после»
+ * любой правки харнеса сравниваются на одном наборе.
+ *
+ * Как: задания берутся из эталонов предмета (ModelCheckSet). Здесь только чистые функции:
+ * список заданий и вердикт по фактам хода.
+ */
+import {
+  checkAnswer,
+  isNumberFinding,
+  type QuantityRules,
+  type TurnFacts,
+} from "../chat/check.js";
+import type {
+  KnowledgeQuestion,
+  ModelCheckSet,
+  ToolTask,
+} from "../model-check/cases.js";
+import { isAnswerRight } from "../model-check/probe.js";
+
+export type BenchCase =
+  | { readonly kind: "calc"; readonly id: string; readonly task: ToolTask }
+  | {
+      readonly kind: "question";
+      readonly id: string;
+      readonly question: KnowledgeQuestion;
+    };
+
+export const caseText = (benchCase: BenchCase): string =>
+  benchCase.kind === "calc"
+    ? benchCase.task.question
+    : benchCase.question.question;
+
+export function listBenchCases(set: ModelCheckSet): BenchCase[] {
+  const calcs = set.toolTasks.map((task): BenchCase => ({
+    kind: "calc",
+    id: task.tool,
+    task,
+  }));
+  const questions = set.questions.map((question): BenchCase => ({
+    kind: "question",
+    id: question.topic,
+    question,
+  }));
+  return [...calcs, ...questions];
+}
+
+/** Что показал ответ на задание. `calculator` — только у задачи на расчёт. */
+export type CaseVerdict =
+  | {
+      readonly kind: "calc";
+      readonly right: boolean;
+      readonly calculator: "called" | "skipped";
+      readonly unsourced: number;
+    }
+  | {
+      readonly kind: "question";
+      readonly right: boolean;
+      readonly unsourced: number;
+    };
+
+const countUnsourced = (facts: TurnFacts, rules: QuantityRules): number =>
+  checkAnswer(facts, rules).filter(isNumberFinding).length;
+
+export function judgeCase(
+  benchCase: BenchCase,
+  facts: TurnFacts,
+  rules: QuantityRules,
+): CaseVerdict {
+  const unsourced = countUnsourced(facts, rules);
+  if (benchCase.kind === "question")
+    return {
+      kind: "question",
+      right: isAnswerRight(benchCase.question, facts.answer),
+      unsourced,
+    };
+  const called = facts.tools.some((run) => run.name === benchCase.task.tool);
+  return {
+    kind: "calc",
+    right: benchCase.task.answer.test(facts.answer),
+    calculator: called ? "called" : "skipped",
+    unsourced,
+  };
+}

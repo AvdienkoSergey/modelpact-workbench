@@ -112,7 +112,7 @@ process.exitCode = await runWorkbench({
 | `tools`                                    | Ваши инструменты (калькуляторы); ядро добавляет поиск, конспекты и файлы проекта.             |
 | `library`                                  | Известные книги и их роли в графе знаний.                                                     |
 | `diagramRules`, `reviewWords`              | Как рисовать схемы предмета; слова, по которым ответ уходит на облачную проверку.             |
-| `modelCheck`, `commands`, `help`, `doctor` | Эталонные задачи для `wb doctor --models`, слэш-команды, раздел `/help`, разделы `wb doctor`. |
+| `modelCheck`, `commands`, `help`, `doctor` | Эталонные задачи для `wb doctor --models` и `wb bench` (замер харнеса чата), слэш-команды, раздел `/help`, разделы `wb doctor`. |
 
 ## Файлы настроек
 

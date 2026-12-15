@@ -285,6 +285,7 @@ async function requestAccess(
 async function openSideSession(
   model: string,
   contextWindow: number,
+  fetch: typeof globalThis.fetch,
 ): Promise<
   { kind: "opened"; session: AiSession } | { kind: "failed"; problem: string }
 > {
@@ -292,6 +293,7 @@ async function openSideSession(
     model,
     host: config.host,
     contextWindow,
+    fetch,
   });
   const access = await provider.access();
   if (access.kind === "unavailable")
@@ -406,11 +408,19 @@ export class Workbench {
   /** Факты хода по номеру ответа в истории — для конспекта («Расчёты и источники»). */
   #facts = new Map<number, TurnFacts>();
   #last: AnsweredTurn | null = null;
+  /** Чем ходить в Ollama: обычный fetch или счётчик `wb bench` (bench/meter.ts). */
+  readonly #fetch: typeof globalThis.fetch;
 
-  constructor(store: KnowledgeStore, io: WorkbenchIO, subject: Subject) {
+  constructor(
+    store: KnowledgeStore,
+    io: WorkbenchIO,
+    subject: Subject,
+    options: { readonly fetch?: typeof globalThis.fetch } = {},
+  ) {
     this.store = store;
     this.#io = io;
     this.#subject = subject;
+    this.#fetch = options.fetch ?? globalThis.fetch;
   }
 
   /** Чему учит мастерская: персона, шаблон проекта, инструменты предмета. */
@@ -564,7 +574,7 @@ export class Workbench {
       host: config.host,
       contextWindow: config.contextWindow,
       maxToolRounds: 6,
-      fetch: withTemperature(config.temperature),
+      fetch: withTemperature(config.temperature, this.#fetch),
     });
     const tools = this.#toolsEnabled ? this.#makeTools() : [];
     const { access, seesImages } = await requestAccess(provider, tools);
@@ -985,6 +995,7 @@ export class Workbench {
     const side = await openSideSession(
       config.models.main,
       config.contextWindow,
+      this.#fetch,
     );
     if (side.kind === "failed") throw new Error(side.problem);
     const notesSkill = this.#skills.find((s) => s.name === "конспекты");
@@ -1010,6 +1021,7 @@ export class Workbench {
     const side = await openSideSession(
       config.models.main,
       config.contextWindow,
+      this.#fetch,
     );
     if (side.kind === "failed") return null;
     try {

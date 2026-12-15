@@ -78,21 +78,29 @@ test("parseChatTiming: Ollama counters in seconds, a missing one is zero", () =>
       load_duration: 6_300_000_000,
       prompt_eval_count: 3217,
       prompt_eval_duration: 15_800_000_000,
+      eval_count: 40,
+      eval_duration: 2_000_000_000,
     }),
     {
       loadSeconds: 6.3,
       promptTokens: 3217,
       promptSeconds: 15.8,
+      answerTokens: 40,
+      answerSeconds: 2,
     },
   );
   assert.deepEqual(parseChatTiming({}), {
     loadSeconds: 0,
     promptTokens: 0,
     promptSeconds: 0,
+    answerTokens: 0,
+    answerSeconds: 0,
   });
   assert.deepEqual(parseChatTiming(null), {
     loadSeconds: 0,
     promptTokens: 0,
     promptSeconds: 0,
+    answerTokens: 0,
+    answerSeconds: 0,
   });
 });
