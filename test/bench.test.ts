@@ -197,7 +197,12 @@ test("the summary counts shares and survives the bench file", async () => {
         unsourced: ["4,7 кОм"],
         tail: true,
       },
-      layers: { confirmed: [], wrong: [], unconfirmed: ["4,7 кОм"] },
+      layers: {
+        confirmed: [],
+        wrong: [],
+        unconfirmed: ["4,7 кОм"],
+        outcomes: [],
+      },
     },
     {
       kind: "answered",

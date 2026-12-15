@@ -242,11 +242,18 @@ test("the bench line names what the layers did with each number", async () => {
         source: "даташит",
       },
       { kind: "unconfirmed", claim: claim("50 кОм"), tried: ["opus"] },
+      {
+        kind: "wrong",
+        claim: claim("6 В"),
+        layer: "sonnet",
+        correct: "3,8 В",
+        source: "расчёт",
+      },
     ],
     skipped: [],
   });
   assert.equal(
     describeTally(tally),
-    "слои: подтверждено 4.2 В; нужен источник 50 кОм",
+    "слои: подтверждено 4.2 В; опровергнуто 6 В (sonnet: верно 3,8 В); нужен источник 50 кОм",
   );
 });

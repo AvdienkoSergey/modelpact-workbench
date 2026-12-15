@@ -81,24 +81,54 @@ const weighService = (chunk: ChunkView): number =>
 export const MAX_PAGE_CHARS = 5_000;
 
 /**
- * Фрагменты книги → их страницы целиком: ответ часто в соседнем фрагменте той же страницы
- * (формула 555 у Платта стоит над абзацем про диод, который нашёлся). Две находки с одной
- * страницы дают одну, на месте первой. Конспекты и файлы без страниц остаются как были.
+ * Сколько знаков следующей страницы добавлять: книга объясняет, а вывод (формула, число) часто
+ * стоит сразу за переносом страницы. Замер 2026-12-15: у Платта и у Ревича формула частоты 555
+ * в начале страницы, следующей за найденной; сама эта страница в пятёрку поиска не попала.
  */
-export function expandToPages(
-  hits: readonly Hit[],
-  readPage: (path: string, page: number) => string,
-): Hit[] {
-  const pageKey = (hit: Hit): string => `${hit.path}#${hit.page ?? ""}`;
-  const firstOfPage = hits.filter(
+export const NEXT_PAGE_CHARS = 1_500;
+
+type ReadPage = (path: string, page: number) => string;
+
+const pageKey = (hit: Pick<Hit, "path" | "page">): string =>
+  `${hit.path}#${hit.page ?? ""}`;
+
+/** Находка книги → её страница целиком; без страницы или если страница не длиннее — как была. */
+function readWholePage(hit: Hit, readPage: ReadPage): Hit {
+  if (hit.page === null) return hit;
+  const page = readPage(hit.path, hit.page);
+  if (page.length <= hit.text.length) return hit;
+  return { ...hit, text: page.slice(0, MAX_PAGE_CHARS) };
+}
+
+/** Начало следующей страницы отдельной находкой — со своим номером, чтобы ссылка была верной. */
+function readNextPageStart(hit: Hit, readPage: ReadPage): Hit | null {
+  if (hit.page === null) return null;
+  const next = hit.page + 1;
+  const text = readPage(hit.path, next).slice(0, NEXT_PAGE_CHARS);
+  if (text.trim() === "") return null;
+  return { ...hit, page: next, text };
+}
+
+/** Одна страница — один раз, на месте первого появления. */
+const dropRepeatedPages = (hits: readonly Hit[]): Hit[] =>
+  hits.filter(
     (hit, i) => hits.findIndex((h) => pageKey(h) === pageKey(hit)) === i,
   );
-  return firstOfPage.map((hit) => {
-    if (hit.page === null) return hit;
-    const page = readPage(hit.path, hit.page);
-    if (page.length <= hit.text.length) return hit;
-    return { ...hit, text: page.slice(0, MAX_PAGE_CHARS) };
+
+/**
+ * Фрагменты книги → их страницы целиком и начало следующей страницы: ответ часто в соседнем
+ * фрагменте или сразу за переносом. Страница, которая нашлась сама, идёт целиком, а не началом.
+ * Конспекты и файлы без страниц остаются как были.
+ */
+export function expandToPages(hits: readonly Hit[], readPage: ReadPage): Hit[] {
+  const foundPages = new Set(hits.map(pageKey));
+  const expanded = hits.flatMap((hit) => {
+    const whole = readWholePage(hit, readPage);
+    const start = readNextPageStart(hit, readPage);
+    const startIsNew = start !== null && !foundPages.has(pageKey(start));
+    return startIsNew ? [whole, start] : [whole];
   });
+  return dropRepeatedPages(expanded);
 }
 
 /** Как фрагмент выглядит для модели и человека: `library/platt.pdf, стр. 42`. */

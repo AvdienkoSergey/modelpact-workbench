@@ -124,28 +124,46 @@ test("parseChatTiming: Ollama counters in seconds, a missing one is zero", () =>
   });
 });
 
-test("a book hit becomes its whole page, two hits of one page become one, notes stay as they are", async () => {
-  const { expandToPages } = await import("../src/kb/search.js");
+test("a book hit becomes its whole page plus the start of the next one; a page comes once", async () => {
+  const { expandToPages, NEXT_PAGE_CHARS } =
+    await import("../src/kb/search.js");
+  // Как в замере 2026-12-15: нашлись стр. 182 (таблица) и 185, а формула — в начале стр. 183.
   const pages: Record<string, string> = {
+    "library/platt.pdf#182":
+      "Таблица 4.2. Частота выходного сигнала. Таймер 555.",
     "library/platt.pdf#183":
-      "частота = 1440 / ((R1 + (2 * R2)) * C1)\nДобавим диод: он пропускает ток в одном направлении.",
+      "частота = 1440 / ((R1 + (2 * R2)) * C1)\n" + "о диоде ".repeat(400),
+    "library/platt.pdf#185":
+      "Добавим диод: он пропускает ток в одном направлении.",
+    "library/platt.pdf#186": "Делители напряжения.",
   };
   const hits = [
-    { path: "library/platt.pdf", page: 183, text: "Добавим диод", score: 0.8 },
+    { path: "library/platt.pdf", page: 182, text: "Таблица 4.2", score: 0.8 },
     { path: "journal/2026.md", page: null, text: "конспект", score: 0.7 },
-    {
-      path: "library/platt.pdf",
-      page: 183,
-      text: "он пропускает ток",
-      score: 0.6,
-    },
+    { path: "library/platt.pdf", page: 185, text: "Добавим диод", score: 0.6 },
+    { path: "library/platt.pdf", page: 185, text: "он пропускает", score: 0.5 },
   ];
   const expanded = expandToPages(
     hits,
     (path, page) => pages[`${path}#${page}`] ?? "",
   );
-  assert.equal(expanded.length, 2);
-  assert.match(expanded[0]!.text, /1440/);
-  assert.equal(expanded[0]!.score, 0.8);
-  assert.equal(expanded[1]!.text, "конспект");
+  assert.deepEqual(
+    expanded.map((h) => h.page),
+    [182, 183, null, 185, 186],
+  );
+  assert.match(expanded[0]!.text, /Частота выходного сигнала/);
+  assert.match(expanded[1]!.text, /^частота = 1440/);
+  assert.equal(expanded[1]!.text.length, NEXT_PAGE_CHARS);
+  assert.equal(expanded[2]!.text, "конспект");
+
+  // Следующая страница, которая нашлась сама, идёт целиком, а не началом.
+  const both = expandToPages(
+    [hits[0]!, { ...hits[0]!, page: 183, score: 0.5 }],
+    (path, page) => pages[`${path}#${page}`] ?? "",
+  );
+  assert.deepEqual(
+    both.map((h) => h.page),
+    [182, 183],
+  );
+  assert.ok(both[1]!.text.length > NEXT_PAGE_CHARS);
 });

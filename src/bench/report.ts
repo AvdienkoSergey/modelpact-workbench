@@ -190,9 +190,15 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
 
 /** «слои: подтверждено 4.2 В; опровергнуто 4.35 В; нужен источник 50 кОм» — только непустые. */
 export function describeTally(tally: LayerTally): string {
+  // У опровергнутого — кто и что считает верным: по этому видно, прав ли слой.
+  const wrong = tally.outcomes.flatMap((o) =>
+    o.kind === "wrong"
+      ? [`${o.claim.raw} (${o.layer}: верно ${o.correct})`]
+      : [],
+  );
   const parts = [
     ["подтверждено", tally.confirmed],
-    ["опровергнуто", tally.wrong],
+    ["опровергнуто", wrong],
     ["нужен источник", tally.unconfirmed],
   ] as const;
   const filled = parts.filter(([, raws]) => raws.length > 0);
