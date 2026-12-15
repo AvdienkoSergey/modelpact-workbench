@@ -67,6 +67,11 @@ export interface Subject {
   readonly title: string;
   /** Предметная часть системного промпта: кто такая модель и её правила по теме. Одно правило — одна строка. */
   readonly persona: string;
+  /**
+   * Правила модели (rules.md предмета, формат — в rules.ts): в инструкцию всегда или в ход по словам
+   * вопроса. Правило с именем правила ядра заменяет его. Без файла — только правила ядра.
+   */
+  readonly rules?: string;
   /** Что сохраняет /squeeze: первые предложения промпта выжимки. */
   readonly summaryFocus: string;
   readonly project: SubjectProject;
