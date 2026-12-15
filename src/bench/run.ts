@@ -10,7 +10,8 @@
  * служебного запроса в той же сессии, который потом убирается из истории.
  */
 import { describeError } from "../errors.js";
-import type { QuantityRules } from "../chat/check.js";
+import type { QuantityRules, TurnFacts } from "../chat/check.js";
+import type { LayerTally } from "../chat/layers.js";
 import type { TurnResult, Workbench } from "../chat/workbench.js";
 import type { ChatTiming } from "../ollama.js";
 import {
@@ -38,6 +39,8 @@ export type CaseRun =
       readonly cost: TurnCost;
       /** Текст ответа без служебных вставок: по неверному видно, в чём ошибка. */
       readonly answer: string;
+      /** Что слои цикла уточнений сказали о числах без источника; null — не сверяли. */
+      readonly layers: LayerTally | null;
     }
   | {
       readonly kind: "failed";
@@ -138,12 +141,19 @@ async function startChat(bench: Workbench): Promise<void> {
   if (problem !== null) throw new Error(problem);
 }
 
+/** Сверка чисел без источника слоями после ответа; null — сверять нечего или нечем. */
+export type SettleNumbers = (
+  facts: TurnFacts,
+  unsourced: readonly string[],
+) => Promise<LayerTally | null>;
+
 export async function runCase(
   bench: Workbench,
   meter: ChatMeter,
   benchCase: BenchCase,
   rules: QuantityRules,
   signal: AbortSignal,
+  settle: SettleNumbers | null = null,
 ): Promise<CaseRun> {
   try {
     await startChat(bench);
@@ -151,7 +161,19 @@ export async function runCase(
     const facts = bench.lastFacts();
     if (facts === null) throw new Error("ответа нет в истории");
     const verdict = judgeCase(benchCase, facts, rules);
-    return { kind: "answered", benchCase, verdict, cost, answer: facts.answer };
+    const hasNumbers = verdict.unsourced.length > 0;
+    const layers =
+      settle !== null && hasNumbers
+        ? await settle(facts, verdict.unsourced)
+        : null;
+    return {
+      kind: "answered",
+      benchCase,
+      verdict,
+      cost,
+      answer: facts.answer,
+      layers,
+    };
   } catch (error) {
     return { kind: "failed", benchCase, error: describeError(error) };
   }

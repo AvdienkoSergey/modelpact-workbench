@@ -14,7 +14,7 @@
  */
 import { jsonSchema, type JsonSchema } from "modelpact";
 
-import { describeLink, type CloudLink } from "../cloud.js";
+import { describeLink, type Cloud, type CloudLink } from "../cloud.js";
 import type { Remark } from "../notes.js";
 import type { TurnFacts } from "./check.js";
 
@@ -272,6 +272,54 @@ export async function escalateClaims(
     tried,
   }));
   return { outcomes: [...settled, ...unconfirmed], skipped };
+}
+
+/** Чем спрашивать слои: модель чата — через её сессию (то же окно), остальные — звеном облака. */
+export interface LayerTransport {
+  /** Модель чата в Ollama: слой с ней не открывает вторую модель в памяти. */
+  readonly chatModel: string;
+  readonly askChat: (
+    prompt: string,
+    schema: JsonSchema,
+  ) => Promise<string | null>;
+  readonly cloud: Cloud;
+  readonly signal?: AbortSignal;
+}
+
+export function makeAskLayer(transport: LayerTransport): AskLayer {
+  return async (layer, request) => {
+    const isChatModel =
+      layer.kind === "ollama" && layer.model === transport.chatModel;
+    if (isChatModel) {
+      const prompt = `${request.system}\n\n${request.prompt}`;
+      const text = await transport.askChat(prompt, request.schema);
+      return text === null
+        ? { kind: "unavailable", reason: "модель не ответила" }
+        : { kind: "answered", text };
+    }
+    return transport.cloud.askLink(layer, {
+      ...request,
+      accept: isLayerJson,
+      ...(transport.signal === undefined ? {} : { signal: transport.signal }),
+    });
+  };
+}
+
+/** Итог слоёв по числам одного ответа: для замера, без источников и поправок. */
+export interface LayerTally {
+  readonly confirmed: readonly string[];
+  readonly wrong: readonly string[];
+  readonly unconfirmed: readonly string[];
+}
+
+export function tallyEscalation(escalation: Escalation): LayerTally {
+  const rawsOf = (kind: ClaimOutcome["kind"]): string[] =>
+    escalation.outcomes.flatMap((o) => (o.kind === kind ? [o.claim.raw] : []));
+  return {
+    confirmed: rawsOf("confirmed"),
+    wrong: rawsOf("wrong"),
+    unconfirmed: rawsOf("unconfirmed"),
+  };
 }
 
 // ── Числа ответа и итог для человека ───────────────────────────────────────

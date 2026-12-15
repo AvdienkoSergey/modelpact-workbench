@@ -185,3 +185,25 @@ test("quality.ts sets how many layers there are and which models sit on them", (
   assert.ok(!typo.ok);
   assert.match(typo.error, /^layers\[0\]: «sonet»/);
 });
+
+test("the bench line names what the layers did with each number", async () => {
+  const { describeTally } = await import("../src/bench/report.js");
+  const { tallyEscalation } = await import("../src/chat/layers.js");
+  const claim = (raw: string) => ({ raw, sentence: raw });
+  const tally = tallyEscalation({
+    outcomes: [
+      {
+        kind: "confirmed",
+        claim: claim("4.2 В"),
+        layer: "sonnet",
+        source: "даташит",
+      },
+      { kind: "unconfirmed", claim: claim("50 кОм"), tried: ["opus"] },
+    ],
+    skipped: [],
+  });
+  assert.equal(
+    describeTally(tally),
+    "слои: подтверждено 4.2 В; нужен источник 50 кОм",
+  );
+});

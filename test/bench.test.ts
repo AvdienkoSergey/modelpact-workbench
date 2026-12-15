@@ -197,6 +197,7 @@ test("the summary counts shares and survives the bench file", async () => {
         unsourced: ["4,7 кОм"],
         tail: true,
       },
+      layers: { confirmed: [], wrong: [], unconfirmed: ["4,7 кОм"] },
     },
     {
       kind: "answered",
@@ -210,6 +211,7 @@ test("the summary counts shares and survives the bench file", async () => {
         unsourced: [],
         tail: false,
       },
+      layers: null,
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
   ] as const;
@@ -221,6 +223,7 @@ test("the summary counts shares and survives the bench file", async () => {
     id: "x",
     verdict: runs[1].verdict,
     cost: runs[1].cost,
+    layers: null,
     answer: "неверно",
   });
   // Медиана не даёт одному зависшему ходу решить итог.
@@ -231,12 +234,13 @@ test("the summary counts shares and survives the bench file", async () => {
   assert.deepEqual(summary.questionsRight, { passed: 0, total: 0 });
   assert.equal(summary.unsourced, 1);
   assert.equal(summary.tails, 1);
+  assert.deepEqual(summary.layers, { confirmed: 0, wrong: 0, unconfirmed: 1 });
   assert.equal(summary.failed, 1);
   assert.equal(summary.medianSeconds, 3);
   assert.equal(summary.medianReadSeconds, 1);
   assert.match(
     describeSummary(summary),
-    /калькулятор вызван 1\/2.*чтение 1,0 с.*сбоев 1/,
+    /калькулятор вызван 1\/2.*чисел без источника 1 \(слои: подтверждено 0, опровергнуто 0, нужен источник 1\).*чтение 1,0 с.*сбоев 1/,
   );
 
   const file = join(home, "data", "summary-test.jsonl");
@@ -333,17 +337,18 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
     runs: 3,
     cache: false,
     cites: false,
+    layers: true,
   });
-  assert.deepEqual(parseBenchOptions(["--runs", "ноль", "--cites"]), {
-    runs: 1,
-    cache: true,
-    cites: true,
-  });
+  assert.deepEqual(
+    parseBenchOptions(["--runs", "ноль", "--cites", "--no-layers"]),
+    { runs: 1, cache: true, cites: true, layers: false },
+  );
 
   const ok = await benchCommand({} as never, subject, {
     runs: 1,
     cache: true,
     cites: false,
+    layers: false,
   });
   assert.ok(ok);
   const lines = (await readFile(BENCH_FILE, "utf8")).trim().split("\n");
