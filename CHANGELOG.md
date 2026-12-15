@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.9.0...v1.10.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** /review checks the answer's book cites page by page, and an empty library search tells the model to cite nothing ([c217852](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c217852781afeaacacaaaca1f371e3a06b07f199))
+* **chat:** /review checks the answer's book cites page by page, and an empty library search tells the model to cite nothing ([2b7f35b](https://github.com/AvdienkoSergey/modelpact-workbench/commit/2b7f35b44b72326481ab46a34ffec4d453058482))
+
 ## [1.9.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.8.1...v1.9.0) (2026-12-15)
 
 
