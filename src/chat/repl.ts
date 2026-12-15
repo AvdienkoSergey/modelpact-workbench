@@ -175,8 +175,8 @@ async function readProjectReadme(project: string | null): Promise<string> {
 }
 
 /** Каждая автопроверка: вопрос, ответ, причины, вердикт — база, по которой подстраивать quality.ts. */
-/** Сколько ссылок ответа проверять по /review: каждая — один-два запроса к модели. */
-const MAX_ANSWER_CITES = 3;
+/** Сколько ссылок ответа проверять по /review: каждая — один-четыре запроса к модели. */
+const MAX_ANSWER_CITES = 6;
 const VERDICTS_FILE = resolve(config.paths.data, "reviews.jsonl");
 
 const isQuitCommand = (text: string): boolean =>
@@ -585,12 +585,16 @@ export async function chat(
     return findings;
   };
 
+  /** Ответ, ссылки которого уже сверены: /review не спрашивает модель о них второй раз. */
+  let citesCheckedFor: AnsweredTurn | null = null;
+
   /**
    * Ссылки ответа на книги: номера фрагментов — ссылками [книга, стр.], каждая ссылка — узким
    * вопросом «есть ли это на странице». Неверная заменяется найденной страницей или убирается;
    * исправленный ответ идёт в память чата и в конспект, итог — замечаниями под ответом.
    */
   const reviewCitations = async (facts: AnsweredTurn): Promise<void> => {
+    citesCheckedFor = facts;
     const named = replaceFragmentNumbers(facts.answer, facts.fragments);
     const known = findFragmentPages(facts.fragments);
     const checked = await citeFixer.fixCitations(named, known, {
@@ -600,6 +604,7 @@ export async function chat(
 
     const replaced = await bench.replaceLastAnswer(checked.text);
     if (replaced === null) return;
+    citesCheckedFor = replaced;
     if (lastVerdict?.facts === facts)
       lastVerdict = { ...lastVerdict, facts: replaced };
     line(good("✓ ссылки в ответе исправлены — так он и попадёт в конспект"));
@@ -613,7 +618,7 @@ export async function chat(
       bench.remark(replaced.index, replaced.answer, remarks);
   };
 
-  /** /review: пересчёт калькулятором, если есть числа без источника → проверка чисел кодом → проверка моделью. */
+  /** /review: пересчёт калькулятором, если есть числа без источника → проверка чисел кодом → проверка моделью → ссылки на книги. */
   const review = async (arg: string): Promise<void> => {
     await finishAutoCheck();
     const facts = bench.lastFacts();
@@ -621,31 +626,16 @@ export async function chat(
       line(muted("проверять пока нечего — сначала задайте вопрос"));
       return;
     }
-    if (lastVerdict?.facts === facts && arg.trim() !== "again") {
-      const { review: done } = lastVerdict;
-      const what =
-        done.issues.length === 0
-          ? "ошибок нет"
-          : `замечаний: ${done.issues.length}, они выше и в конспекте`;
-      line(
-        muted(
-          `этот ответ уже проверен (${describeChecker(done.checker)}): ${what} — /review again проверит заново`,
-        ),
-      );
-      return;
-    }
+    // Фоновая проверка уже прошла: смысл не проверяем снова, а ссылки на книги она не сверяла.
+    const done = lastVerdict?.facts === facts ? lastVerdict.review : null;
+    const reviewed = done !== null && arg.trim() !== "again";
+    if (reviewed) showDoneReview(done);
     busy = new AbortController();
     try {
-      const recomputed = await recompute(facts, busy.signal);
-      if (!busy.signal.aborted) {
-        const final = recomputed ?? facts;
-        const findings = reviewByCode(final);
-        await reviewByModel(final, findings, busy.signal);
-      }
-      if (!busy.signal.aborted) {
-        const reviewed = bench.lastFacts();
-        if (reviewed !== null) await reviewCitations(reviewed);
-      }
+      if (!reviewed) await reviewMeaning(facts, busy.signal);
+      const answered = bench.lastFacts();
+      const citesPending = answered !== null && citesCheckedFor !== answered;
+      if (!busy.signal.aborted && citesPending) await reviewCitations(answered);
     } catch (error) {
       if (!busy.signal.aborted)
         line(bad(`✗ проверка не удалась: ${describeError(error)}`));
@@ -653,6 +643,31 @@ export async function chat(
       busy = null;
     }
     await status();
+  };
+
+  /** Вердикт, который уже есть у этого ответа: /review его показывает, а не платит снова. */
+  const showDoneReview = (done: Review): void => {
+    const what =
+      done.issues.length === 0
+        ? "ошибок нет"
+        : `замечаний: ${done.issues.length}, они выше и в конспекте`;
+    line(
+      muted(
+        `этот ответ уже проверен (${describeChecker(done.checker)}): ${what} — /review again проверит заново`,
+      ),
+    );
+  };
+
+  /** Числа и смысл: пересчёт калькулятором, проверка чисел кодом, проверка моделью. */
+  const reviewMeaning = async (
+    facts: AnsweredTurn,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const recomputed = await recompute(facts, signal);
+    if (signal.aborted) return;
+    const final = recomputed ?? facts;
+    const findings = reviewByCode(final);
+    await reviewByModel(final, findings, signal);
   };
 
   /**
