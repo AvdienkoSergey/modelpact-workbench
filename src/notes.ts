@@ -556,7 +556,6 @@ export function replaceWithSummary(
   return { header: note.header, blocks };
 }
 
-/** Текст блоков для модели, которая сжимает. */
 /**
  * Текст блока для экрана: блок «Расчёты и источники» записан в файл HTML-тегами
  * `<details><summary>`, на экране вместо тегов — его заголовок строкой.
@@ -566,6 +565,7 @@ export const toScreenText = (text: string): string =>
     .replace(/<details><summary>(.*?)<\/summary>/g, "_$1:_")
     .replace(/<\/details>/g, "");
 
+/** Текст блоков для модели, которая сжимает. */
 export const blocksForPrompt = (blocks: readonly Block[]): string =>
   blocks.map((b) => `${blockLabel(b)}\n${b.text}`).join("\n\n");
 

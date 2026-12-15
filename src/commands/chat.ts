@@ -193,6 +193,12 @@ interface OpenedNote {
   readonly fitted: FittedNote;
 }
 
+/** «✓ открыт «Реле»: 12 сообщений в контексте…» */
+function describeOpened(title: string, loaded: number): string {
+  const messages = plural(loaded, ["сообщение", "сообщения", "сообщений"]);
+  return `✓ открыт «${title}»: ${messages} в контексте, /save будет дописывать сюда`;
+}
+
 /** Строка о том, что конспект не влез в окно целиком. */
 const describeCut = (fitted: FittedNote & { kind: "cut" }): Part[] => [
   warn(
@@ -460,7 +466,6 @@ export function createChatCommands(
     if (problem !== null) line(bad(`✗ ${problem}`));
   };
 
-  /** Экран после отката: сжатые ходы как были и как сжать заново с пожеланием. */
   /** Блоки конспекта на экране: подпись хода или выжимки и текст, как ответ модели. */
   const printBlocks = (blocks: readonly NoteBlock[]): void => {
     for (const block of blocks) {
@@ -470,6 +475,24 @@ export function createChatCommands(
     }
   };
 
+  /** Экран после /open: конспект на чистом экране, итог открытия — внизу, у приглашения к вопросу. */
+  const showOpenedNote = async (
+    arg: string,
+    title: string,
+    note: Note,
+    opened: OpenedNote,
+  ): Promise<void> => {
+    screen.clear();
+    line(muted(`› /open ${arg.trim()}`));
+    line(strong(title));
+    printBlocks(note.blocks);
+    line("");
+    line(good(describeOpened(title, opened.loaded)));
+    if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
+    await ctx.status();
+  };
+
+  /** Экран после отката: сжатые ходы как были и как сжать заново с пожеланием. */
   const showRolledBack = async (
     selected: readonly NoteBlock[],
     selectionArg: string,
@@ -610,19 +633,7 @@ export function createChatCommands(
         line(bad(`✗ ${opened.problem}`));
         return;
       }
-      // Конспект на чистом экране, итог открытия — внизу, у приглашения к вопросу.
-      screen.clear();
-      line(muted(`› /open ${arg.trim()}`));
-      line(strong(picked.title));
-      printBlocks(note.blocks);
-      line("");
-      line(
-        good(
-          `✓ открыт «${picked.title}»: ${plural(opened.loaded, ["сообщение", "сообщения", "сообщений"])} в контексте, /save будет дописывать сюда`,
-        ),
-      );
-      if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
-      await ctx.status();
+      await showOpenedNote(arg, picked.title, note, opened);
     },
     note: async () => {
       if (bench.note === null) {
