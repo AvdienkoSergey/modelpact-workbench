@@ -18,6 +18,7 @@ import { isCacheKept } from "./run.js";
 export interface LayerCounts {
   readonly confirmed: number;
   readonly wrong: number;
+  readonly imprecise: number;
   readonly unconfirmed: number;
 }
 
@@ -110,6 +111,7 @@ function countLayers(tallies: readonly LayerTally[]): LayerCounts | null {
   return {
     confirmed: sum((t) => t.confirmed),
     wrong: sum((t) => t.wrong),
+    imprecise: sum((t) => t.imprecise),
     unconfirmed: sum((t) => t.unconfirmed),
   };
 }
@@ -157,7 +159,7 @@ export function describeSummary(summary: BenchSummary): string {
   const layers =
     summary.layers === null
       ? ""
-      : ` (слои: подтверждено ${summary.layers.confirmed}, опровергнуто ${summary.layers.wrong}, нужен источник ${summary.layers.unconfirmed})`;
+      : ` (слои: подтверждено ${summary.layers.confirmed}, опровергнуто ${summary.layers.wrong}, неточно ${summary.layers.imprecise}, нужен источник ${summary.layers.unconfirmed})`;
   return (
     `калькулятор вызван ${formatShare(summary.calculatorCalled)}, ` +
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
@@ -199,6 +201,7 @@ export function describeTally(tally: LayerTally): string {
   const parts = [
     ["подтверждено", tally.confirmed],
     ["опровергнуто", wrong],
+    ["неточно", tally.imprecise],
     ["нужен источник", tally.unconfirmed],
   ] as const;
   const filled = parts.filter(([, raws]) => raws.length > 0);
@@ -289,8 +292,10 @@ function parseLayerCounts(value: unknown): LayerCounts | null {
   const confirmed = readNumber(r, "confirmed");
   const wrong = readNumber(r, "wrong");
   const unconfirmed = readNumber(r, "unconfirmed");
+  // У замеров до вердикта «неточно» поля нет: там его не было.
+  const imprecise = readNumber(r, "imprecise") ?? 0;
   if (confirmed === null || wrong === null || unconfirmed === null) return null;
-  return { confirmed, wrong, unconfirmed };
+  return { confirmed, wrong, imprecise, unconfirmed };
 }
 
 /** Итог из строки файла; строка старого или чужого вида — null. */

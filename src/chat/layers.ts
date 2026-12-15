@@ -47,6 +47,12 @@ export type ClaimVerdict =
       readonly correct: string;
       readonly source: string;
     }
+  /** По сути верно для этого места, но есть уточнение: округление, другой стандарт, старое название. */
+  | {
+      readonly kind: "imprecise";
+      readonly note: string;
+      readonly source: string;
+    }
   | { readonly kind: "unknown"; readonly brief: Brief | null };
 
 /** Итог по числу после всех слоёв. */
@@ -62,6 +68,13 @@ export type ClaimOutcome =
       readonly claim: Claim;
       readonly layer: string;
       readonly correct: string;
+      readonly source: string;
+    }
+  | {
+      readonly kind: "imprecise";
+      readonly claim: Claim;
+      readonly layer: string;
+      readonly note: string;
       readonly source: string;
     }
   /** Ни один слой не подтвердил и не опроверг; `tried` — какие слои спрашивали. */
@@ -100,7 +113,7 @@ export interface Escalation {
 
 // ── Запрос слою ────────────────────────────────────────────────────────────
 
-const VERDICTS = ["подтверждено", "неверно", "не_знаю"] as const;
+const VERDICTS = ["подтверждено", "неточно", "неверно", "не_знаю"] as const;
 
 const SCHEMA = jsonSchema({
   type: "object",
@@ -146,7 +159,9 @@ const CLOUD_RULE =
 export function buildLayerSystem(layer: CloudLink): string {
   return [
     "Ты сверяешь числа в ответе учебного помощника. Отвечай по-русски, строго по схеме.",
-    "По каждому числу: «подтверждено», «неверно» (тогда в correct — верное значение) или «не_знаю».",
+    "По каждому числу: «подтверждено», «неточно», «неверно» или «не_знаю».",
+    "«неверно» — число ошибочно и вводит в заблуждение здесь; в correct — верное значение.",
+    "«неточно» — для этого места число по сути верно, но есть уточнение (округление, другой стандарт, устаревшее название); в correct — уточнение. Придирка — это «неточно», а не «неверно».",
     layer.kind === "ollama" ? LOCAL_RULE : CLOUD_RULE,
     "В source — откуда ты знаешь: книга и страница, расчёт, даташит, формула. Без источника ответ — «не_знаю».",
   ].join("\n");
@@ -238,6 +253,8 @@ function parseVerdict(item: Record<string, unknown>): ClaimVerdict {
   if (item.verdict === "подтверждено") return { kind: "confirmed", source };
   if (item.verdict === "неверно" && correct !== "")
     return { kind: "wrong", correct, source };
+  if (item.verdict === "неточно" && correct !== "")
+    return { kind: "imprecise", note: correct, source };
   return unknown;
 }
 
@@ -289,6 +306,14 @@ function settle(
       claim,
       layer,
       correct: verdict.correct,
+      source: verdict.source,
+    };
+  if (verdict.kind === "imprecise")
+    return {
+      kind: "imprecise",
+      claim,
+      layer,
+      note: verdict.note,
       source: verdict.source,
     };
   return null;
@@ -400,6 +425,7 @@ export function makeAskLayer(transport: LayerTransport): AskLayer {
 export interface LayerTally {
   readonly confirmed: readonly string[];
   readonly wrong: readonly string[];
+  readonly imprecise: readonly string[];
   readonly unconfirmed: readonly string[];
   /** Подробности в файл замера: какой слой, верное значение, источник, что ушло облаку. */
   readonly outcomes: readonly ClaimOutcome[];
@@ -411,10 +437,33 @@ export function tallyEscalation(escalation: Escalation): LayerTally {
   return {
     confirmed: rawsOf("confirmed"),
     wrong: rawsOf("wrong"),
+    imprecise: rawsOf("imprecise"),
     unconfirmed: rawsOf("unconfirmed"),
     outcomes: escalation.outcomes,
   };
 }
+
+/**
+ * Просьба к модели чата исправить числа, которые слой опроверг: расчёт — калькулятором, факт — по
+ * проверке. null — опровергнутых нет.
+ */
+export function buildFixRequest(
+  outcomes: readonly ClaimOutcome[],
+): string | null {
+  const wrong = outcomes.flatMap((o) =>
+    o.kind === "wrong" ? [`${o.claim.raw} (проверка: ${o.correct})`] : [],
+  );
+  if (wrong.length === 0) return null;
+  return (
+    `[автопроверка] Проверка нашла неверные числа: ${wrong.join("; ")}. ` +
+    "Если число — результат расчёта, посчитай его калькулятором (инструментом); если это факт — исправь по проверке. " +
+    "Дай исправленный ответ целиком, без извинений."
+  );
+}
+
+/** Опровергнутые числа так, как они написаны в ответе. */
+export const refutedRaws = (outcomes: readonly ClaimOutcome[]): string[] =>
+  outcomes.flatMap((o) => (o.kind === "wrong" ? [o.claim.raw] : []));
 
 // ── Числа ответа и итог для человека ───────────────────────────────────────
 
@@ -465,6 +514,11 @@ export function describeEscalation(escalation: Escalation): Remark[] {
       remarks.push({
         kind: "note",
         text: `${raw} — подтвердил ${outcome.layer}; источник: ${outcome.source}`,
+      });
+    if (outcome.kind === "imprecise")
+      remarks.push({
+        kind: "note",
+        text: `${raw} — уточнение (${outcome.layer}): ${outcome.note}; источник: ${outcome.source}`,
       });
   }
   const unconfirmed = escalation.outcomes.flatMap((o) =>

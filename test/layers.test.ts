@@ -257,3 +257,64 @@ test("the bench line names what the layers did with each number", async () => {
     "слои: подтверждено 4.2 В; опровергнуто 6 В (sonnet: верно 3,8 В); нужен источник 50 кОм",
   );
 });
+
+test("«imprecise» is a refinement, not an error; a refuted number asks for a fix that must remove it", async () => {
+  const { judgeRefutedFix } = await import("../src/chat/check.js");
+  const { buildFixRequest, refutedRaws } =
+    await import("../src/chat/layers.js");
+  const verdicts = parseLayerVerdicts(
+    reply([
+      {
+        n: 1,
+        verdict: "неточно",
+        correct: "230 В по ГОСТ 29322-2014",
+        source: "ГОСТ 29322-2014",
+      },
+    ]),
+    1,
+  );
+  assert.deepEqual(verdicts, [
+    {
+      kind: "imprecise",
+      note: "230 В по ГОСТ 29322-2014",
+      source: "ГОСТ 29322-2014",
+    },
+  ]);
+
+  const ask: AskLayer = () =>
+    Promise.resolve({
+      kind: "answered",
+      text: reply([
+        { n: 1, verdict: "неточно", correct: "230 В", source: "ГОСТ" },
+        { n: 2, verdict: "неверно", correct: "≈13,6 мА", source: "закон Ома" },
+      ]),
+    });
+  const answer = "Сеть 220 В опасна. Ток 15 мА.";
+  const escalation = await escalateClaims(
+    buildClaims(answer, ["220 В", "15 мА"]),
+    { ...FACTS, answer },
+    [SONNET],
+    ask,
+  );
+  const remarks = describeEscalation(escalation);
+  // 220 В — уточнение, а не поправка; 15 мА — поправка.
+  assert.deepEqual(
+    remarks.map((r) => r.kind),
+    ["note", "fix"],
+  );
+  assert.deepEqual(refutedRaws(escalation.outcomes), ["15 мА"]);
+  assert.match(
+    buildFixRequest(escalation.outcomes) ?? "",
+    /неверные числа: 15 мА \(проверка: ≈13,6 мА\)/,
+  );
+  assert.equal(buildFixRequest([]), null);
+
+  assert.deepEqual(judgeRefutedFix(["15 мА"], "Ток ≈13,6 мА."), {
+    kind: "keep",
+  });
+  assert.deepEqual(judgeRefutedFix(["15 мА"], "Ток 15 мА."), {
+    kind: "not-better",
+    before: 1,
+    after: 1,
+  });
+});
