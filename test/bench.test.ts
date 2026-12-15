@@ -425,7 +425,7 @@ test("cite bench summary: a false «yes» and a missed one are counted apart", a
 });
 
 test("an offer to help at the end is a tail, a check question is not", async () => {
-  const { hasOfferTail } = await import("../src/bench/cases.js");
+  const { hasOfferTail, cutOfferTail } = await import("../src/chat/tail.js");
   assert.ok(
     hasOfferTail(
       "Резистор 150 Ом.\n\nХочешь попробовать рассчитать частоту для своих номиналов?",
@@ -436,4 +436,22 @@ test("an offer to help at the end is a tail, a check question is not", async () 
     !hasOfferTail("Ток 20 мА.\n\nПонимаешь, почему R2 умножается на два?"),
   );
   assert.ok(!hasOfferTail("Хочешь — бери 220 Ом. Так безопаснее."));
+  // Хвост в том же абзаце: срезается только последнее предложение.
+  assert.deepEqual(
+    cutOfferTail(
+      "Резистор 150 Ом. Он ограничит ток. Хочешь, посчитаю мощность?\n",
+    ),
+    {
+      answer: "Резистор 150 Ом. Он ограничит ток.",
+      tail: "Хочешь, посчитаю мощность?",
+    },
+  );
+  assert.deepEqual(cutOfferTail("Ток 20 мА.\n\nМогу посчитать мощность?"), {
+    answer: "Ток 20 мА.",
+    tail: "Могу посчитать мощность?",
+  });
+  assert.deepEqual(cutOfferTail("Понимаешь, почему?"), {
+    answer: "Понимаешь, почему?",
+    tail: null,
+  });
 });

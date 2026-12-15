@@ -129,11 +129,23 @@ async function askMeasured(
   signal: AbortSignal,
   options: { readonly sources?: boolean } = {},
 ): Promise<TurnCost> {
+  const turn = await askTurnMeasured(bench, meter, text, signal, options);
+  return turn.cost;
+}
+
+/** Ход чата с замером и срезанным хвостом «Хочешь…?»; неудачный ход — ошибка с текстом Workbench. */
+async function askTurnMeasured(
+  bench: Workbench,
+  meter: ChatMeter,
+  text: string,
+  signal: AbortSignal,
+  options: { readonly sources?: boolean } = {},
+): Promise<{ readonly cost: TurnCost; readonly cutTail: string | null }> {
   const { value, cost } = await measure<TurnResult>(meter, (onDelta) =>
     bench.ask(text, onDelta, signal, options),
   );
   if (!value.ok) throw new Error(value.error);
-  return cost;
+  return { cost, cutTail: value.cutTail };
 }
 
 async function startChat(bench: Workbench): Promise<void> {
@@ -157,10 +169,15 @@ export async function runCase(
 ): Promise<CaseRun> {
   try {
     await startChat(bench);
-    const cost = await askMeasured(bench, meter, caseText(benchCase), signal);
+    const { cost, cutTail } = await askTurnMeasured(
+      bench,
+      meter,
+      caseText(benchCase),
+      signal,
+    );
     const facts = bench.lastFacts();
     if (facts === null) throw new Error("ответа нет в истории");
-    const verdict = judgeCase(benchCase, facts, rules);
+    const verdict = judgeCase(benchCase, facts, rules, cutTail);
     const hasNumbers = verdict.unsourced.length > 0;
     const layers =
       settle !== null && hasNumbers

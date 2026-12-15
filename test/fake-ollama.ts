@@ -327,6 +327,8 @@ export async function startFakeOllama(): Promise<FakeOllama> {
         } else if (/запиши в readme/i.test(last.content)) {
           // Говорит, что записал файл, не вызвав инструмент, — так делала gemma в прогонах 2026-12-08.
           say("Я обновил файл README.md, таблицы заполнены.");
+        } else if (/предложи помощь/i.test(last.content)) {
+          say("Резистор 150 Ом.\n\nХочешь, посчитаю мощность резистора?");
         } else if (/выдумай резистор/i.test(last.content)) {
           say("Для питания 9 В возьми резистор 47 Ом.");
         } else if (/расскажи бесконечно/i.test(last.content)) {
