@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.17.0...v1.18.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** layers tell «imprecise» from «wrong»; refuted numbers get fixed right away ([7145bbd](https://github.com/AvdienkoSergey/modelpact-workbench/commit/7145bbdb5f32cdec0109ba32bd9a5aa2c07ae072))
+
 ## [1.17.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.16.0...v1.17.0) (2026-12-15)
 
 
