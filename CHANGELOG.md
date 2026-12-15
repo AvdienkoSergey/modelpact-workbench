@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.19.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.19.0...v1.19.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **chat:** deliver a background answer check to its own note, not the open one ([4850879](https://github.com/AvdienkoSergey/modelpact-workbench/commit/4850879726d969dd45613a39fb73e4489f719811))
+* **chat:** фоновая проверка ответа ложится в свой конспект, а не в открытый ([42b781e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/42b781eece832ac9e87f6245e76072d66c6f7b7a))
+
 ## [1.19.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.18.0...v1.19.0) (2026-12-15)
 
 
