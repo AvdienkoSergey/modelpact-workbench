@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.7.0...v1.8.0) (2026-12-15)
+
+
+### Features
+
+* **rules:** one rules file for the model, and wb bench judges the cache by reading time ([71778bd](https://github.com/AvdienkoSergey/modelpact-workbench/commit/71778bdbfa711a1cfde043a228f5098795d1358c))
+* **rules:** one rules file for the model: instruction rules always, turn rules only when the question has their words, /rules shows them ([3084a86](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3084a861ffa552a90229ede6e2a05194576fa535))
+
+
+### Bug Fixes
+
+* **bench:** judge the Ollama cache by reading time, report medians and keep the text of a wrong answer ([c266121](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c2661214fd5d03e891beb28a7af56283c295c141))
+
 ## [1.7.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.6.0...v1.7.0) (2026-12-15)
 
 
