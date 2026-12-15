@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.6.0...v1.7.0) (2026-12-15)
+
+
+### Features
+
+* **bench:** wb bench measures the chat harness and the Ollama cache ([d117de4](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d117de4defe68a8ab398c513733009f0a4bf641c))
+* **bench:** wb bench measures the chat on the subject's reference tasks and whether a side request costs the Ollama cache ([f0db110](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f0db1109e5a896c2296335d7ef206f3781b07421))
+
 ## [1.6.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.5.0...v1.6.0) (2026-12-15)
 
 
