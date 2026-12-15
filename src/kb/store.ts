@@ -252,6 +252,16 @@ export class KnowledgeStore {
     return rows.map((row) => readText(row, "text")).join("\n");
   }
 
+  /** Номера страниц книги по порядку, без служебных (оглавление, указатель): для замера проверки ссылок. */
+  pages(path: string): number[] {
+    const rows = this.#db
+      .prepare(
+        "SELECT DISTINCT page FROM chunks WHERE path = ? AND page IS NOT NULL AND service = 0 ORDER BY page",
+      )
+      .all(path);
+    return rows.map((row) => readNumber(row, "page"));
+  }
+
   docs(): DocInfo[] {
     const rows = this.#db
       .prepare(

@@ -3,15 +3,18 @@
  *
  * Зачем: одна и та же проверка нужна выжимке (/squeeze) и ответу чата (/review). Чистые шаги лежат
  * в citation-check.ts, а здесь — то, что их связывает с библиотекой и моделью: текст страницы,
- * поиск похожих страниц и узкий вопрос «да или нет».
+ * поиск похожих страниц и узкий вопрос «да или нет» с цитатой (JSON по схеме).
  *
  * Как: для каждой ссылки — вопрос модели про её страницу, при «нет» — про лучшие страницы поиска
  * по утверждению. Ход проверки уходит в `report`, итог — исправленный текст и список итогов.
  */
+import type { JsonSchema } from "modelpact";
+
 import type { BookPages } from "./book-ref.js";
 import {
   applyCiteFixes,
   buildCheckPrompt,
+  CHECK_SCHEMA,
   type CheckVerdict,
   type CitationCheck,
   describeCiteFix,
@@ -39,8 +42,11 @@ export interface CiteReport {
 
 export interface CiteFixerDeps {
   readonly store: KnowledgeStore;
-  /** Отдельный запрос к модели; null — модель недоступна. */
-  readonly askOnce: (prompt: string) => Promise<string | null>;
+  /** Отдельный запрос к модели, ответ по JSON-схеме; null — модель недоступна. */
+  readonly askOnce: (
+    prompt: string,
+    schema: JsonSchema,
+  ) => Promise<string | null>;
   readonly minScore: number;
   readonly report: CiteReport;
 }
@@ -84,8 +90,9 @@ export function makeCiteFixer(deps: CiteFixerDeps): CiteFixer {
       text: store.pageText(page.path, page.page),
     }));
     const prompt = buildCheckPrompt(claim, texts);
-    const answer = await deps.askOnce(prompt);
-    return answer === null ? null : parseCheckVerdict(answer);
+    const answer = await deps.askOnce(prompt, CHECK_SCHEMA);
+    if (answer === null) return null;
+    return parseCheckVerdict(answer, texts);
   };
 
   const searchCandidatePages = async (
