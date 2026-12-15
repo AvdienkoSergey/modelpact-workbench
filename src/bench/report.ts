@@ -100,7 +100,10 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
     calculatorCalled: share(calcs.map((v) => v.calculator === "called")),
     calcRight: share(calcs.map((v) => v.right)),
     questionsRight: share(questions.map((run) => run.verdict.right)),
-    unsourced: answered.reduce((sum, run) => sum + run.verdict.unsourced, 0),
+    unsourced: answered.reduce(
+      (sum, run) => sum + run.verdict.unsourced.length,
+      0,
+    ),
     failed: runs.length - answered.length,
     medianSeconds: median(answered.map((run) => run.cost.seconds)),
     medianReadSeconds: median(
@@ -140,7 +143,9 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
         : " · без калькулятора"
       : "";
   const unsourced =
-    verdict.unsourced === 0 ? "" : ` · без источника: ${verdict.unsourced}`;
+    verdict.unsourced.length === 0
+      ? ""
+      : ` · без источника: ${verdict.unsourced.join(", ")}`;
   return `${mark} ${run.benchCase.id}${calculator}${unsourced}`;
 }
 

@@ -396,6 +396,8 @@ interface PreparedTurn {
   readonly images: readonly ImageAttachment[];
   readonly attachments: readonly Attachment[];
   readonly sources: Hit[];
+  /** Тексты правил хода, которые ушли с вопросом. */
+  readonly rules: readonly string[];
   readonly thought: boolean;
   readonly askedAt: string;
 }
@@ -842,6 +844,7 @@ export class Workbench {
         .slice(Math.max(0, length - 10), length - 2)
         .filter((m) => m.role === "user")
         .map((m) => plainText(m.content)),
+      rules: turn.rules,
       answer: plainText(history[index]?.content ?? ""),
       index,
     };
@@ -950,6 +953,7 @@ export class Workbench {
       images,
       attachments,
       sources,
+      rules: turnRules.map((rule) => rule.text),
       thought: thinkingReason(question, this.thinkMode) !== null,
       askedAt: new Date().toISOString(),
     };
