@@ -155,7 +155,7 @@ export function findCitedSources(blocks: readonly Block[]): CitedFile[] {
 // ── Выжимка ─────────────────────────────────────────────────────────────────
 
 /** Текст раздела `#### Заголовок` до следующего `####` или до конца; пусто — раздела нет. */
-function findSection(text: string, heading: string): string {
+export function findSection(text: string, heading: string): string {
   const start = text.indexOf(`${heading}\n`);
   if (start < 0) return "";
   const body = text.slice(start + heading.length + 1);
@@ -188,10 +188,10 @@ const describeSources = (sources: readonly CitedFile[]): string =>
 
 // ── Текст для модели и её ответ ─────────────────────────────────────────────
 
-const isHeading = (line: string): boolean => /^#{1,4} /.test(line);
+export const isHeading = (line: string): boolean => /^#{1,4} /.test(line);
 
 /** Текст без раздела `heading`: от заголовка до следующего заголовка. */
-function dropSection(text: string, heading: string): string {
+export function dropSection(text: string, heading: string): string {
   const kept: string[] = [];
   let inside = false;
   for (const line of text.split("\n")) {
@@ -201,11 +201,11 @@ function dropSection(text: string, heading: string): string {
   return kept.join("\n");
 }
 
-const collapseBlankLines = (text: string): string =>
+export const collapseBlankLines = (text: string): string =>
   text.replace(/\n{3,}/g, "\n\n").trim();
 
 /** Прежняя выжимка для модели: без разделов, которые код соберёт заново, и без её списка найденного. */
-function buildPreviousSummaryText(text: string): string {
+export function buildPreviousSummaryText(text: string): string {
   const withoutQuestions = dropSection(text, QUESTIONS_HEADING);
   const withoutSources = dropSection(withoutQuestions, SOURCES_HEADING);
   return collapseBlankLines(dropSection(withoutSources, MODEL_SOURCES_HEADING));
