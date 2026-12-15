@@ -58,6 +58,16 @@ import { FACTS_SUMMARY, renderRemarks, type Remark } from "../notes.js";
 import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
 import { withTemperature, type ChatPrefix } from "../ollama.js";
+import {
+  buildTurnRulesBlock,
+  DEFAULT_RULES,
+  listInstructionTexts,
+  mergeRules,
+  parseRules,
+  pickTurnRules,
+  TURN_RULES_TAG,
+  type Rule,
+} from "../rules.js";
 
 export const describeFailure = (failure: AiFailure): string => {
   if ("detail" in failure) return failure.detail;
@@ -180,6 +190,7 @@ export const plainText = (content: string): string =>
     .replace(DIAGRAM_RULES_TAG, "")
     .replace(WRITE_HINT_TAG, "")
     .replace(CORRECTION_TAG, "")
+    .replace(TURN_RULES_TAG, "")
     .replace(ATTACH_TAG, (_, name: string) => `\n[вложение: ${name}]`)
     .trim();
 
@@ -236,6 +247,7 @@ function buildInput(
   sources: readonly Hit[],
   correction: string | null,
   subjectDiagramRules: string,
+  turnRules: readonly Rule[],
 ): string {
   const diagramRules = isDiagramRequested(question)
     ? `\n\n${buildDiagramRules(subjectDiagramRules)}`
@@ -250,6 +262,7 @@ function buildInput(
     buildSourcesBlock(sources) +
     diagramRules +
     writeHint +
+    buildTurnRulesBlock(turnRules) +
     corrected
   );
 }
@@ -330,16 +343,17 @@ function buildSummaryPrompt(
 const describeCatalogEntry = (skill: Skill): string =>
   `- ${skill.name}: ${skill.description}`;
 
-/**
- * Общая часть системного промпта после персоны предмета: источники, схемы, уроки.
- * Персона идёт первой: её первая строка — главное правило (gemma4 лучше всего слушается первой строки).
- */
-const CORE_RULES = [
-  "Факты из книг и документов ищи в библиотеке (search_library) и указывай источник в квадратных скобках: [файл, стр.]. Если в библиотеке нет ответа — так и скажи, а потом отвечай из общих знаний, пометив это.",
-  "Схемы (блоки ```mermaid) не рисуй, пока человек не напишет «Нужна схема». Стрелки в тексте пиши символом →, без LaTeX.",
-  "Файлы меняй только инструментом write_project_file. Не пиши «записал», «обновил» или «добавил в файл», пока инструмент не ответил, что записал; если человек отказался — так и скажи.",
-  "Когда человек хочет учиться — задавай короткий проверочный вопрос в конце. Когда урок закончен или найден важный вывод — предложи сохранить конспект (save_lesson_note).",
-];
+/** Правила ядра и предмета вместе и что не так в файле предмета. */
+function readSubjectRules(subject: Subject): {
+  readonly rules: Rule[];
+  readonly problems: readonly string[];
+} {
+  const parsed = parseRules(subject.rules ?? "");
+  return {
+    rules: mergeRules(DEFAULT_RULES, parsed.rules),
+    problems: parsed.problems,
+  };
+}
 
 /** Факты хода и номер ответа в истории. */
 export type AnsweredTurn = TurnFacts & { readonly index: number };
@@ -410,6 +424,11 @@ export class Workbench {
   #last: AnsweredTurn | null = null;
   /** Чем ходить в Ollama: обычный fetch или счётчик `wb bench` (bench/meter.ts). */
   readonly #fetch: typeof globalThis.fetch;
+  /** Правила ядра и предмета (rules.ts) и ошибки в файле предмета. */
+  readonly #rules: readonly Rule[];
+  readonly #rulesProblems: readonly string[];
+  /** Имена правил хода, сработавших на последний вопрос, — для /rules. */
+  #firedRules: readonly string[] = [];
 
   constructor(
     store: KnowledgeStore,
@@ -421,6 +440,9 @@ export class Workbench {
     this.#io = io;
     this.#subject = subject;
     this.#fetch = options.fetch ?? globalThis.fetch;
+    const { rules, problems } = readSubjectRules(subject);
+    this.#rules = rules;
+    this.#rulesProblems = problems;
   }
 
   /** Чему учит мастерская: персона, шаблон проекта, инструменты предмета. */
@@ -449,9 +471,10 @@ export class Workbench {
       this.#project === null
         ? "Текущий проект не выбран."
         : `Текущий проект: ${this.#project} (папка projects/${this.#project}).`;
+    // Персона идёт первой: её первая строка — главное правило (gemma4 лучше всего слушается первой строки).
     return [
       this.#subject.persona,
-      ...CORE_RULES,
+      ...listInstructionTexts(this.#rules),
       project,
       ...this.#systemExtras(),
     ].join("\n");
@@ -789,6 +812,8 @@ export class Workbench {
       options.sources !== false &&
       !isFileWriteRequest(question);
     const sources = searchOn ? await this.#searchSources(question) : [];
+    const turnRules = pickTurnRules(this.#rules, question);
+    this.#firedRules = turnRules.map((rule) => rule.name);
     const turn: PreparedTurn = {
       question,
       input: buildInput(
@@ -797,6 +822,7 @@ export class Workbench {
         sources,
         this.#takeCorrection(),
         this.#subject.diagramRules ?? "",
+        turnRules,
       ),
       images,
       attachments,
@@ -868,6 +894,19 @@ export class Workbench {
       all: this.#skills,
       active: this.#activeSkills,
       agentRules: this.#agentRules,
+    };
+  }
+
+  /** Правила модели, ошибки в rules.md предмета и какие правила хода сработали на последний вопрос. */
+  rules(): {
+    readonly all: readonly Rule[];
+    readonly problems: readonly string[];
+    readonly fired: readonly string[];
+  } {
+    return {
+      all: this.#rules,
+      problems: this.#rulesProblems,
+      fired: this.#firedRules,
     };
   }
 

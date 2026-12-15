@@ -10,7 +10,6 @@
  * служебного запроса в той же сессии, который потом убирается из истории.
  */
 import { describeError } from "../errors.js";
-import { estimateTokens } from "../skills.js";
 import type { QuantityRules } from "../chat/check.js";
 import type { TurnResult, Workbench } from "../chat/workbench.js";
 import type { ChatTiming } from "../ollama.js";
@@ -37,6 +36,8 @@ export type CaseRun =
       readonly benchCase: BenchCase;
       readonly verdict: CaseVerdict;
       readonly cost: TurnCost;
+      /** Текст ответа без служебных вставок: по неверному видно, в чём ошибка. */
+      readonly answer: string;
     }
   | {
       readonly kind: "failed";
@@ -44,23 +45,24 @@ export type CaseRun =
       readonly error: string;
     };
 
-/** Ход и сколько токенов было бы в запросе без кэша. */
-export interface PromptRead {
-  readonly cost: TurnCost;
-  readonly promptEstimate: number;
-}
-
 /** Служебный запрос и следующий за ним ход чата. */
 export interface SideRequest {
   readonly side: TurnCost;
-  readonly next: PromptRead;
+  readonly next: TurnCost;
 }
 
+/**
+ * Ollama считает в `prompt_eval_count` и токены, взятые из кэша (замер 2026-12-15: 4067 токенов
+ * за 0,5 с при чтении ~210 ток/с). Поэтому о кэше судим по времени чтения, сравнивая с двумя
+ * образцами: новый разговор (инструкция читается заново) и обычный следующий ход.
+ */
 export type CacheProbe =
   | {
       readonly kind: "measured";
+      /** Первый ход нового разговора: так выглядит чтение без кэша. */
+      readonly opening: TurnCost;
       /** Обычный следующий ход: так выглядит кэш, который сохранился. */
-      readonly followUp: PromptRead;
+      readonly followUp: TurnCost;
       /** Отдельная сессия без истории, как у /squeeze. */
       readonly separate: SideRequest;
       /** Тот же разговор плюс служебный вопрос, который потом убирается. */
@@ -80,30 +82,20 @@ const AFTER_SHARED_TURN = "И ещё один совет, одним предл�
 /** Служебный вопрос: короткий, как будущие узкие шаги (да/нет, JSON). */
 const SIDE_PROMPT = "Ответь одним словом: да или нет. Небо синее?";
 
-/** Меньше этой доли запроса прочитано заново — начало взято из кэша. */
-const CACHED_SHARE = 0.5;
+/** Во сколько раз дольше обычного следующего хода ещё можно читать, чтобы кэш считался целым. */
+const CACHED_SLOWDOWN = 2;
+/** Запас на разброс: доли секунды на коротком чтении не говорят о сброшенном кэше. */
+const CACHED_SLACK_SECONDS = 1;
 
 const secondsSince = (start: number): number =>
   (performance.now() - start) / 1000;
 
 const NO_SOURCES = { sources: false } as const;
 
-/** Сколько токенов в запросе следующего хода без кэша: инструкция, инструменты и история. */
-function estimatePrompt(bench: Workbench): number {
-  const prefix = bench.chatPrefix();
-  const head =
-    prefix === null
-      ? 0
-      : estimateTokens(prefix.system) +
-        estimateTokens(JSON.stringify(prefix.tools));
-  const history = bench
-    .history()
-    .reduce((sum, message) => sum + estimateTokens(message.content), 0);
-  return head + history;
-}
-
-export const isCacheKept = (read: PromptRead): boolean =>
-  read.cost.timing.promptTokens < read.promptEstimate * CACHED_SHARE;
+/** Кэш цел, если ход после служебного запроса читается почти так же быстро, как обычный следующий. */
+export const isCacheKept = (next: TurnCost, followUp: TurnCost): boolean =>
+  next.timing.promptSeconds <=
+  followUp.timing.promptSeconds * CACHED_SLOWDOWN + CACHED_SLACK_SECONDS;
 
 async function measure<T>(
   meter: ChatMeter,
@@ -141,17 +133,6 @@ async function askMeasured(
   return cost;
 }
 
-async function readNextTurn(
-  bench: Workbench,
-  meter: ChatMeter,
-  text: string,
-  signal: AbortSignal,
-): Promise<PromptRead> {
-  const promptEstimate = estimatePrompt(bench);
-  const cost = await askMeasured(bench, meter, text, signal, NO_SOURCES);
-  return { cost, promptEstimate };
-}
-
 async function startChat(bench: Workbench): Promise<void> {
   const problem = await bench.start();
   if (problem !== null) throw new Error(problem);
@@ -170,7 +151,7 @@ export async function runCase(
     const facts = bench.lastFacts();
     if (facts === null) throw new Error("ответа нет в истории");
     const verdict = judgeCase(benchCase, facts, rules);
-    return { kind: "answered", benchCase, verdict, cost };
+    return { kind: "answered", benchCase, verdict, cost, answer: facts.answer };
   } catch (error) {
     return { kind: "failed", benchCase, error: describeError(error) };
   }
@@ -206,25 +187,18 @@ async function measureCache(
   meter: ChatMeter,
   signal: AbortSignal,
 ): Promise<CacheProbe> {
+  const ask = (text: string): Promise<TurnCost> =>
+    askMeasured(bench, meter, text, signal, NO_SOURCES);
   await startChat(bench);
-  await askMeasured(bench, meter, OPENING_TURN, signal, NO_SOURCES);
-  const followUp = await readNextTurn(bench, meter, FOLLOW_UP_TURN, signal);
+  const opening = await ask(OPENING_TURN);
+  const followUp = await ask(FOLLOW_UP_TURN);
   const separateSide = await askSeparately(bench, meter);
-  const separateNext = await readNextTurn(
-    bench,
-    meter,
-    AFTER_SEPARATE_TURN,
-    signal,
-  );
+  const separateNext = await ask(AFTER_SEPARATE_TURN);
   const sharedSide = await askOnSharedPrefix(bench, meter, signal);
-  const sharedNext = await readNextTurn(
-    bench,
-    meter,
-    AFTER_SHARED_TURN,
-    signal,
-  );
+  const sharedNext = await ask(AFTER_SHARED_TURN);
   return {
     kind: "measured",
+    opening,
     followUp,
     separate: { side: separateSide, next: separateNext },
     shared: { side: sharedSide, next: sharedNext },

@@ -90,6 +90,7 @@ import {
   mergeCitedFiles,
 } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
+import type { Rule } from "../rules.js";
 import { estimateTokens } from "../skills.js";
 import { tokens as contextTokens } from "../ui/context.js";
 import { createProject, listProjects, slugify } from "../tools/workspace.js";
@@ -298,6 +299,18 @@ const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
   block.kind === "turn"
     ? { kind: "turn", n: block.n }
     : { kind: "summary", id: block.id };
+
+/** Строка /rules: имя, где правило действует и откуда оно; ● — сработало на последний вопрос. */
+function describeRule(rule: Rule, fired: boolean): string {
+  const mark = fired ? "●" : rule.enabled ? "·" : "○";
+  const where =
+    rule.kind === "instruction"
+      ? "инструкция"
+      : `ход, когда: ${rule.when.join(", ")}`;
+  const origin = rule.origin === "core" ? "ядро" : "предмет";
+  const off = rule.enabled ? "" : ", выключено";
+  return `  ${mark} ${rule.name} — ${where} (${origin}${off})`;
+}
 
 export function createChatCommands(
   ctx: ChatContext,
@@ -783,6 +796,13 @@ export function createChatCommands(
           ? good(`✓ навык «${name}» ${off === null ? "включён" : "выключен"}`)
           : bad(`✗ ${problem}`),
       );
+    },
+    rules: () => {
+      const { all, problems, fired } = bench.rules();
+      line(muted("правила модели (● — сработало на последний вопрос):"));
+      for (const rule of all)
+        line(describeRule(rule, fired.includes(rule.name)));
+      for (const problem of problems) line(warn(`  ! rules.md: ${problem}`));
     },
     notes: showNotes,
     save: (arg) => save(arg),

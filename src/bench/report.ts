@@ -10,13 +10,7 @@ import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import type { CaseVerdict } from "./cases.js";
-import type {
-  CacheProbe,
-  CaseRun,
-  PromptRead,
-  SideRequest,
-  TurnCost,
-} from "./run.js";
+import type { CacheProbe, CaseRun, SideRequest, TurnCost } from "./run.js";
 import { isCacheKept } from "./run.js";
 
 export interface Share {
@@ -31,8 +25,15 @@ export interface BenchSummary {
   /** Числа без источника во всех ответах вместе. */
   readonly unsourced: number;
   readonly failed: number;
-  readonly meanSeconds: number;
-  readonly meanPromptTokens: number;
+  /**
+   * Медианы, а не средние: один ход, на котором Mac ушёл в своп (замер 2026-12-15: 720 с вместо
+   * 50), не должен решать итог.
+   */
+  readonly medianSeconds: number;
+  /** Чтение запроса: инструкция, инструменты, история, вопрос. */
+  readonly medianReadSeconds: number;
+  /** Написание ответа. */
+  readonly medianAnswerSeconds: number;
 }
 
 /** Задание в файле замеров: без регулярных выражений эталона, только итог. */
@@ -42,18 +43,23 @@ export type SavedCase =
       readonly id: string;
       readonly verdict: CaseVerdict;
       readonly cost: TurnCost;
+      /** Только у неверного ответа: верные файл не раздувают. */
+      readonly answer?: string;
     }
   | { readonly kind: "failed"; readonly id: string; readonly error: string };
 
-export const toSavedCase = (run: CaseRun): SavedCase =>
-  run.kind === "answered"
-    ? {
-        kind: "answered",
-        id: run.benchCase.id,
-        verdict: run.verdict,
-        cost: run.cost,
-      }
-    : { kind: "failed", id: run.benchCase.id, error: run.error };
+export function toSavedCase(run: CaseRun): SavedCase {
+  if (run.kind === "failed")
+    return { kind: "failed", id: run.benchCase.id, error: run.error };
+  const answer = run.verdict.right ? {} : { answer: run.answer };
+  return {
+    kind: "answered",
+    id: run.benchCase.id,
+    verdict: run.verdict,
+    cost: run.cost,
+    ...answer,
+  };
+}
 
 export interface BenchRecord {
   readonly at: string;
@@ -74,10 +80,13 @@ const share = (flags: readonly boolean[]): Share => ({
   total: flags.length,
 });
 
-const mean = (values: readonly number[]): number =>
-  values.length === 0
-    ? 0
-    : values.reduce((sum, value) => sum + value, 0) / values.length;
+export function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length === 0) return 0;
+  if (sorted.length % 2 === 1) return sorted[middle]!;
+  return (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
 
 export function summarize(runs: readonly CaseRun[]): BenchSummary {
   const answered = runs.flatMap((run) =>
@@ -93,8 +102,13 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
     questionsRight: share(questions.map((run) => run.verdict.right)),
     unsourced: answered.reduce((sum, run) => sum + run.verdict.unsourced, 0),
     failed: runs.length - answered.length,
-    meanSeconds: mean(answered.map((run) => run.cost.seconds)),
-    meanPromptTokens: mean(answered.map((run) => run.cost.timing.promptTokens)),
+    medianSeconds: median(answered.map((run) => run.cost.seconds)),
+    medianReadSeconds: median(
+      answered.map((run) => run.cost.timing.promptSeconds),
+    ),
+    medianAnswerSeconds: median(
+      answered.map((run) => run.cost.timing.answerSeconds),
+    ),
   };
 }
 
@@ -110,8 +124,9 @@ export function describeSummary(summary: BenchSummary): string {
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
     `вопросы верны ${formatShare(summary.questionsRight)}, ` +
     `чисел без источника ${summary.unsourced}, ` +
-    `ход в среднем ${formatSeconds(summary.meanSeconds)}, ` +
-    `прочитано ${Math.round(summary.meanPromptTokens)} ток.${failed}`
+    `ход (медиана) ${formatSeconds(summary.medianSeconds)}: ` +
+    `чтение ${formatSeconds(summary.medianReadSeconds)}, ` +
+    `ответ ${formatSeconds(summary.medianAnswerSeconds)}${failed}`
   );
 }
 
@@ -138,20 +153,24 @@ export function describeCase(run: CaseRun): string {
       : `, первый текст через ${formatSeconds(cost.firstTokenSeconds)}`;
   return (
     `${describeVerdict(run)} — ${formatSeconds(cost.seconds)}${first}, ` +
-    `запросов ${cost.requests}, прочитано ${cost.timing.promptTokens} ток.`
+    `запросов ${cost.requests}, чтение ${describeReading(cost)}, ` +
+    `ответ ${cost.timing.answerTokens} ток. за ${formatSeconds(cost.timing.answerSeconds)}`
   );
 }
 
-function describeRead(read: PromptRead): string {
-  const kept = isCacheKept(read) ? "кэш цел" : "кэш сброшен";
-  const { promptTokens, promptSeconds } = read.cost.timing;
-  return `${kept}: прочитано ${promptTokens} из ~${read.promptEstimate} ток. за ${formatSeconds(promptSeconds)}`;
-}
+/** «4067 ток. за 0,5 с»: сколько токенов в запросе (с кэшем вместе) и сколько секунд их читали. */
+const describeReading = (cost: TurnCost): string =>
+  `${cost.timing.promptTokens} ток. за ${formatSeconds(cost.timing.promptSeconds)}`;
 
-function describeSide(label: string, request: SideRequest): string {
+function describeSide(
+  label: string,
+  request: SideRequest,
+  followUp: TurnCost,
+): string {
+  const kept = isCacheKept(request.next, followUp) ? "кэш цел" : "кэш сброшен";
   return (
     `${label}: сам ${formatSeconds(request.side.seconds)}; ` +
-    `следующий ход — ${describeRead(request.next)}`
+    `следующий ход — ${kept}, чтение ${describeReading(request.next)}`
   );
 }
 
@@ -160,9 +179,18 @@ export function describeCache(probe: CacheReport): string[] {
   if (probe.kind === "failed")
     return [`проверка кэша не прошла: ${probe.error}`];
   return [
-    `обычный следующий ход — ${describeRead(probe.followUp)}`,
-    describeSide("отдельный служебный запрос (как /squeeze)", probe.separate),
-    describeSide("служебный вопрос в том же разговоре", probe.shared),
+    `новый разговор — чтение ${describeReading(probe.opening)}`,
+    `обычный следующий ход — чтение ${describeReading(probe.followUp)}`,
+    describeSide(
+      "отдельный служебный запрос (как /squeeze)",
+      probe.separate,
+      probe.followUp,
+    ),
+    describeSide(
+      "служебный вопрос в том же разговоре",
+      probe.shared,
+      probe.followUp,
+    ),
   ];
 }
 
@@ -202,16 +230,18 @@ export function parseSummary(value: unknown): BenchSummary | null {
   const questionsRight = parseShare(r.questionsRight);
   const unsourced = readNumber(r, "unsourced");
   const failed = readNumber(r, "failed");
-  const meanSeconds = readNumber(r, "meanSeconds");
-  const meanPromptTokens = readNumber(r, "meanPromptTokens");
+  const medianSeconds = readNumber(r, "medianSeconds");
+  const medianReadSeconds = readNumber(r, "medianReadSeconds");
+  const medianAnswerSeconds = readNumber(r, "medianAnswerSeconds");
   if (
     calculatorCalled === null ||
     calcRight === null ||
     questionsRight === null ||
     unsourced === null ||
     failed === null ||
-    meanSeconds === null ||
-    meanPromptTokens === null
+    medianSeconds === null ||
+    medianReadSeconds === null ||
+    medianAnswerSeconds === null
   )
     return null;
   return {
@@ -220,8 +250,9 @@ export function parseSummary(value: unknown): BenchSummary | null {
     questionsRight,
     unsourced,
     failed,
-    meanSeconds,
-    meanPromptTokens,
+    medianSeconds,
+    medianReadSeconds,
+    medianAnswerSeconds,
   };
 }
 
