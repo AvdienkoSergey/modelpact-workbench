@@ -89,6 +89,11 @@ export interface Subject {
   readonly tools: (ctx: ToolContext) => readonly ToolSpec[];
   /** Эталонные задания для `wb doctor --models`; без них проверяются только скорость и окно. */
   readonly modelCheck?: ModelCheckSet;
+  /**
+   * Ещё наборы для `wb bench --set <имя>`, кроме основного (`modelCheck`). Например контрольный:
+   * вопросы, под которые правила не подгоняли, — по нему видно, обобщает ли харнес.
+   */
+  readonly benchSets?: Readonly<Record<string, ModelCheckSet>>;
   /** Свои слэш-команды предмета (/kicad); команда ядра с тем же именем важнее. */
   readonly commands?: (
     ctx: SubjectCommandContext,

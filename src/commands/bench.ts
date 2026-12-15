@@ -38,6 +38,7 @@ import {
   describeCache,
   describeCase,
   describeSummary,
+  MAIN_BENCH_SET,
   readLastRecord,
   summarize,
   toSavedCase,
@@ -54,6 +55,7 @@ import {
 import { isNote } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { estimateTokens } from "../skills.js";
+import type { ModelCheckSet } from "../model-check/cases.js";
 import type { Subject } from "../subject.js";
 import { bad, muted, strong, warn } from "../ui/index.js";
 
@@ -67,19 +69,51 @@ export interface BenchOptions {
   readonly cites: boolean;
   /** Сверять числа без источника слоями из quality.ts, как в чате (`--no-layers` — не сверять). */
   readonly layers: boolean;
+  /** Набор заданий: основной (эталоны предмета) или из `benchSets` по имени (`--set control`). */
+  readonly set: string;
 }
 
-/** `--runs 3`, `--no-cache`, `--cites`; неверное число прогонов — один прогон. */
+/** Значение после флага (`--set control`); флага или значения нет — null. */
+function readFlagValue(args: readonly string[], flag: string): string | null {
+  const at = args.indexOf(flag);
+  if (at < 0) return null;
+  return args[at + 1] ?? null;
+}
+
+/** `--runs 3`, `--no-cache`, `--cites`, `--set control`; неверное число прогонов — один прогон. */
 export function parseBenchOptions(args: readonly string[]): BenchOptions {
-  const at = args.indexOf("--runs");
-  const asked = at < 0 ? 1 : Number(args[at + 1]);
-  const runs = Number.isInteger(asked) && asked > 0 ? asked : 1;
+  const askedRuns = Number(readFlagValue(args, "--runs") ?? 1);
+  const runs = Number.isInteger(askedRuns) && askedRuns > 0 ? askedRuns : 1;
   return {
     runs,
     cache: !args.includes("--no-cache"),
     cites: args.includes("--cites"),
     layers: !args.includes("--no-layers"),
+    set: readFlagValue(args, "--set") ?? MAIN_BENCH_SET,
   };
+}
+
+/** Набор заданий по имени или имена тех, что есть. */
+export type BenchSetLookup =
+  | { readonly kind: "found"; readonly set: ModelCheckSet }
+  | { readonly kind: "missing"; readonly known: readonly string[] };
+
+export function findBenchSet(subject: Subject, name: string): BenchSetLookup {
+  const main = subject.modelCheck;
+  const sets: Record<string, ModelCheckSet> = {
+    ...(main === undefined ? {} : { [MAIN_BENCH_SET]: main }),
+    ...subject.benchSets,
+  };
+  const set = sets[name];
+  return set === undefined
+    ? { kind: "missing", known: Object.keys(sets) }
+    : { kind: "found", set };
+}
+
+function describeMissingSet(name: string, known: readonly string[]): string {
+  if (known.length === 0)
+    return "у предмета нет эталонных заданий (modelCheck) — мерить нечем";
+  return `набора «${name}» нет; есть: ${known.join(", ")}`;
 }
 
 /** Чат без человека: файлы не пишет, о вызовах не рассказывает, предупреждения печатает. */
@@ -160,9 +194,9 @@ async function runAllCases(
   return results;
 }
 
-async function printSummary(summary: BenchSummary): Promise<void> {
+async function printSummary(summary: BenchSummary, set: string): Promise<void> {
   out(strong("Итог: "), describeSummary(summary));
-  const previous = await readLastRecord(BENCH_FILE);
+  const previous = await readLastRecord(BENCH_FILE, set);
   if (previous === null) return;
   const when = previous.at.slice(0, 16).replace("T", " ");
   out(muted(`  прошлый замер ${when}: ${describeSummary(previous.summary)}`));
@@ -185,14 +219,14 @@ export async function benchCommand(
   options: BenchOptions,
 ): Promise<boolean> {
   if (options.cites) return benchCitesCommand(store, subject);
-  const set = subject.modelCheck;
-  if (set === undefined) {
-    out(bad("у предмета нет эталонных заданий (modelCheck) — мерить нечем"));
+  const lookup = findBenchSet(subject, options.set);
+  if (lookup.kind === "missing") {
+    out(bad(describeMissingSet(options.set, lookup.known)));
     return false;
   }
   const meter = createChatMeter();
   const bench = openQuietBench(store, subject, meter.fetch);
-  out(strong(`Замер чата: ${config.models.main}`));
+  out(strong(`Замер чата: ${config.models.main}, набор ${options.set}`));
   const problem = await bench.start();
   if (problem !== null) {
     out(bad(`✗ ${problem}`));
@@ -201,7 +235,7 @@ export async function benchCommand(
   const promptTokens = estimatePrefix(bench);
   out(muted(`  инструкция и инструменты: ~${promptTokens} ток.`));
 
-  const cases = listBenchCases(set);
+  const cases = listBenchCases(lookup.set);
   const settle = await makeSettle(bench, options.layers);
   const runs = await runAllCases(
     bench,
@@ -212,7 +246,7 @@ export async function benchCommand(
     settle,
   );
   const summary = summarize(runs);
-  await printSummary(summary);
+  await printSummary(summary, options.set);
 
   const cache = await checkCache(bench, meter, options.cache);
   bench.close();
@@ -221,6 +255,7 @@ export async function benchCommand(
 
   const record: BenchRecord = {
     at: new Date().toISOString(),
+    set: options.set,
     model: config.models.main,
     contextWindow: config.contextWindow,
     promptTokens,

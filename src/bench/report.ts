@@ -14,6 +14,9 @@ import type { CaseVerdict } from "./cases.js";
 import type { CacheProbe, CaseRun, SideRequest, TurnCost } from "./run.js";
 import { isCacheKept } from "./run.js";
 
+/** Набор заданий по умолчанию: эталоны предмета (`modelCheck`). */
+export const MAIN_BENCH_SET = "main";
+
 /** Сколько чисел без источника слои подтвердили, опровергли и не подтвердили никак. */
 export interface LayerCounts {
   readonly confirmed: number;
@@ -78,6 +81,8 @@ export function toSavedCase(run: CaseRun): SavedCase {
 
 export interface BenchRecord {
   readonly at: string;
+  /** Набор заданий (`wb bench --set`); у старых строк его нет — это основной. */
+  readonly set: string;
   readonly model: string;
   readonly contextWindow: number;
   /** Инструкция и описания инструментов чата (оценка в токенах). */
@@ -337,9 +342,25 @@ export function parseSummary(value: unknown): BenchSummary | null {
   };
 }
 
-/** Прошлый замер: когда и с каким итогом; файла нет или он испорчен — null. */
+/** Имя набора в строке файла; старые строки писались до наборов — это основной. */
+const readSetName = (record: Record<string, unknown>): string =>
+  typeof record.set === "string" ? record.set : MAIN_BENCH_SET;
+
+function parseLine(line: string): Record<string, unknown> | null {
+  try {
+    return asRecord(JSON.parse(line));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Прошлый замер того же набора: когда и с каким итогом. Файла нет, замера этого набора нет или его
+ * строка испорчена — null: итоги разных наборов не сравнивают.
+ */
 export async function readLastRecord(
   file: string,
+  set: string = MAIN_BENCH_SET,
 ): Promise<{ readonly at: string; readonly summary: BenchSummary } | null> {
   let text: string;
   try {
@@ -347,13 +368,12 @@ export async function readLastRecord(
   } catch {
     return null;
   }
-  const last = text.trim().split("\n").at(-1) ?? "";
-  try {
-    const record = asRecord(JSON.parse(last));
-    const summary = parseSummary(record?.summary);
-    if (summary === null || typeof record?.at !== "string") return null;
-    return { at: record.at, summary };
-  } catch {
-    return null;
-  }
+  const records = text.trim().split("\n").map(parseLine).reverse();
+  const last = records.find(
+    (record) => record !== null && readSetName(record) === set,
+  );
+  if (last === undefined || last === null) return null;
+  const summary = parseSummary(last.summary);
+  if (summary === null || typeof last.at !== "string") return null;
+  return { at: last.at, summary };
 }

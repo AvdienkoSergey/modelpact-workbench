@@ -258,6 +258,7 @@ test("the summary counts shares and survives the bench file", async () => {
   assert.equal(await readLastRecord(file), null);
   const record = {
     at: "2026-12-15T10:00:00.000Z",
+    set: "main",
     model: "gemma4:12b",
     contextWindow: 8192,
     promptTokens: 3200,
@@ -267,9 +268,18 @@ test("the summary counts shares and survives the bench file", async () => {
   };
   await appendRecord(file, record);
   await appendRecord(file, { ...record, at: "2026-12-15T11:00:00.000Z" });
+  await appendRecord(file, {
+    ...record,
+    set: "control",
+    at: "2026-12-15T12:00:00.000Z",
+  });
+  // Итоги разных наборов не сравнивают: основной видит свой прошлый замер, не контрольный.
   const last = await readLastRecord(file);
   assert.equal(last?.at, "2026-12-15T11:00:00.000Z");
   assert.deepEqual(last.summary, summary);
+  const control = await readLastRecord(file, "control");
+  assert.equal(control?.at, "2026-12-15T12:00:00.000Z");
+  assert.equal(await readLastRecord(file, "другой"), null);
   await writeFile(file, '{"at":"x","summary":{"old":true}}\n');
   assert.equal(await readLastRecord(file), null);
 });
@@ -349,25 +359,40 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
     cache: false,
     cites: false,
     layers: true,
+    set: "main",
   });
   assert.deepEqual(
     parseBenchOptions(["--runs", "ноль", "--cites", "--no-layers"]),
-    { runs: 1, cache: true, cites: true, layers: false },
+    { runs: 1, cache: true, cites: true, layers: false, set: "main" },
   );
+  assert.equal(parseBenchOptions(["--set", "control"]).set, "control");
+
+  // Неизвестный набор — отказ до первого запроса к модели.
+  const missing = await benchCommand({} as never, subject, {
+    runs: 1,
+    cache: true,
+    cites: false,
+    layers: false,
+    set: "control",
+  });
+  assert.equal(missing, false);
 
   const ok = await benchCommand({} as never, subject, {
     runs: 1,
     cache: true,
     cites: false,
     layers: false,
+    set: "main",
   });
   assert.ok(ok);
   const lines = (await readFile(BENCH_FILE, "utf8")).trim().split("\n");
   const record = JSON.parse(lines.at(-1)!) as {
+    set: string;
     summary: { calculatorCalled: unknown; calcRight: unknown };
     cases: { kind: string; cost?: { requests: number } }[];
     cache: { kind: string };
   };
+  assert.equal(record.set, "main");
   assert.deepEqual(record.summary.calculatorCalled, { passed: 1, total: 1 });
   assert.deepEqual(record.summary.calcRight, { passed: 1, total: 1 });
   // Признаки вопроса, вызов калькулятора, ответ.
@@ -459,5 +484,31 @@ test("an offer to help at the end is a tail, a check question is not", async () 
   assert.deepEqual(cutOfferTail("Понимаешь, почему?"), {
     answer: "Понимаешь, почему?",
     tail: null,
+  });
+});
+
+test("bench sets: the main set is the subject's reference tasks, others come by name", async () => {
+  const { findBenchSet } = await import("../src/commands/bench.js");
+  const set = (topic: string) => ({
+    tools: () => [],
+    toolTasks: [],
+    questions: [{ topic, question: "?", must: [/да/] }],
+    reviewerCases: [],
+  });
+  const main = set("основной");
+  const control = set("контроль");
+  const subject = { modelCheck: main, benchSets: { control } } as never;
+  assert.deepEqual(findBenchSet(subject, "main"), { kind: "found", set: main });
+  assert.deepEqual(findBenchSet(subject, "control"), {
+    kind: "found",
+    set: control,
+  });
+  assert.deepEqual(findBenchSet(subject, "нет такого"), {
+    kind: "missing",
+    known: ["main", "control"],
+  });
+  assert.deepEqual(findBenchSet({} as never, "main"), {
+    kind: "missing",
+    known: [],
   });
 });
