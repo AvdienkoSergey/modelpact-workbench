@@ -3,8 +3,8 @@
  * странице».
  *
  * Зачем: обычный `wb bench` меряет ответ чата, а проверка ссылок в /review и /squeeze — отдельный
- * служебный шаг. Чтобы понять, помог ли ей строгий формат ответа (JSON-схема с цитатой), нужно
- * сравнить его со старым вопросом «да или нет» на одних и тех же страницах.
+ * служебный шаг. Замер сравнивает вопрос чата «да или нет» с другим способом спросить (сейчас —
+ * JSON-схема с цитатой) на одних и тех же страницах.
  *
  * Как: задания строятся из библиотеки без участия человека. Утверждение — предложение со страницы
  * книги. «Да» — та же страница; «нет» — соседняя страница той же книги: тема та же, а утверждения
@@ -14,7 +14,8 @@
  */
 import {
   buildCheckPrompt,
-  CHECK_SCHEMA,
+  buildQuoteCheckPrompt,
+  QUOTE_CHECK_SCHEMA,
   type CheckVerdict,
   type PageText,
   parseCheckVerdict,
@@ -97,37 +98,30 @@ export function buildCiteCases(
 
 /**
  * Способ спросить модель: как строится вопрос, нужна ли схема и как читается ответ.
- * `words` — вопрос до JSON-схемы (релиз 1.11.0), оставлен здесь только как точка отсчёта.
+ * `words` — так спрашивает чат; `json` — опыт с JSON-схемой и цитатой, для сравнения.
  */
 export interface CiteAskMode {
   readonly name: "words" | "json";
   readonly label: string;
   readonly buildPrompt: (claim: string, page: PageText) => string;
-  readonly schema: typeof CHECK_SCHEMA | null;
+  readonly schema: typeof QUOTE_CHECK_SCHEMA | null;
   readonly parse: (answer: string, page: PageText) => CheckVerdict;
 }
-
-const buildWordsPrompt = (claim: string, page: PageText): string =>
-  "Проверь ссылку на книгу. Ниже текст страницы и утверждение. " +
-  "Есть ли на этой странице это утверждение или то же по смыслу? " +
-  "Ответь одним словом: да или нет.\n\n" +
-  `Страница: ${page.path}, стр. ${page.page}\n${page.text.trim().slice(0, 6000)}\n\n` +
-  `Утверждение: ${claim}`;
 
 export const CITE_ASK_MODES: readonly CiteAskMode[] = [
   {
     name: "words",
-    label: "словами «да/нет» (как в 1.11.0)",
-    buildPrompt: buildWordsPrompt,
+    label: "словами «да/нет» (в чате)",
+    buildPrompt: (claim, page) => buildCheckPrompt(claim, [page]),
     schema: null,
     // Пустой список страниц: ответ словами читается по первому слову.
     parse: (answer) => parseCheckVerdict(answer, []),
   },
   {
     name: "json",
-    label: "JSON-схема с цитатой",
-    buildPrompt: (claim, page) => buildCheckPrompt(claim, [page]),
-    schema: CHECK_SCHEMA,
+    label: "JSON-схема с цитатой (опыт)",
+    buildPrompt: (claim, page) => buildQuoteCheckPrompt(claim, [page]),
+    schema: QUOTE_CHECK_SCHEMA,
     parse: (answer, page) => parseCheckVerdict(answer, [page]),
   },
 ];

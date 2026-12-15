@@ -59,21 +59,12 @@ const makeStore = () =>
 
 test("a cite the page confirms stays, the rest are dropped, and only the first ones are asked", async () => {
   const { makeCiteFixer } = await import("../src/cite-fixer.js");
-  const { CHECK_SCHEMA } = await import("../src/citation-check.js");
   const asked: string[] = [];
-  const schemas: unknown[] = [];
   const fixer = makeCiteFixer({
     store: makeStore(),
-    askOnce: (prompt, schema) => {
+    askOnce: (prompt) => {
       asked.push(prompt);
-      schemas.push(schema);
-      const confirmed = {
-        quote: "диод параллельно R2 меняет разряд",
-        found: "да",
-      };
-      const rejected = { quote: "", found: "нет" };
-      const answer = prompt.includes("диод") ? confirmed : rejected;
-      return Promise.resolve(JSON.stringify(answer));
+      return Promise.resolve(prompt.includes("диод") ? "Да." : "Нет");
     },
     minScore: 0,
     report: { progress: () => {}, warn: () => {} },
@@ -100,7 +91,6 @@ test("a cite the page confirms stays, the rest are dropped, and only the first o
     ["keep", "drop"],
   );
   assert.equal(asked.length, 2);
-  assert.deepEqual(schemas, [CHECK_SCHEMA, CHECK_SCHEMA]);
 });
 
 test("without the model the text is not checked", async () => {

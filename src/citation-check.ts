@@ -195,12 +195,14 @@ const describePage = (page: PageText): string => {
 };
 
 /**
- * Ответ модели на проверку — JSON по этой схеме (`format` в Ollama): сначала дословная цитата
- * со страницы, потом вердикт. Схема не даёт 12B-модели написать «скорее всего да», а цитата
+ * Опыт, не используется в чате: ответ JSON по этой схеме (`format` в Ollama), сначала дословная
+ * цитата со страницы, потом вердикт. Замер `wb bench --cites` 2026-12-15: 16/18 против 17/18
+ * у ответа словами и на 2 с дольше, поэтому чат спрашивает словами (buildCheckPrompt). Схема
+ * осталась для сравнения в замере. Схема не даёт 12B-модели написать «скорее всего да», а цитата
  * сначала заставляет найти место на странице и только потом решать; код потом сам ищет её
  * на странице.
  */
-const CHECK_SCHEMA_OBJECT = {
+const QUOTE_CHECK_SCHEMA_OBJECT = {
   type: "object",
   properties: {
     quote: { type: "string" },
@@ -209,19 +211,35 @@ const CHECK_SCHEMA_OBJECT = {
   required: ["quote", "found"],
 };
 
-/** CHECK_SCHEMA_OBJECT — константа: если modelpact её не принимает, это ошибка в этом файле. */
+/** QUOTE_CHECK_SCHEMA_OBJECT — константа: если modelpact её не принимает, это ошибка в этом файле. */
 function requireSchema(schema: JsonSchema | null): JsonSchema {
   if (schema === null)
     throw new Error(
-      "citation-check.ts: CHECK_SCHEMA is not a valid JSON schema",
+      "citation-check.ts: QUOTE_CHECK_SCHEMA is not a valid JSON schema",
     );
   return schema;
 }
 
-export const CHECK_SCHEMA = requireSchema(jsonSchema(CHECK_SCHEMA_OBJECT));
+export const QUOTE_CHECK_SCHEMA = requireSchema(
+  jsonSchema(QUOTE_CHECK_SCHEMA_OBJECT),
+);
 
-/** Узкий вопрос модели: есть ли утверждение на этих страницах; ответ — JSON по CHECK_SCHEMA. */
+/** Узкий вопрос модели: есть ли утверждение на этих страницах, одним словом. */
 export function buildCheckPrompt(
+  claim: string,
+  pages: readonly PageText[],
+): string {
+  const pagesText = pages.map(describePage).join("\n\n");
+  return (
+    "Проверь ссылку на книгу. Ниже текст страницы и утверждение. " +
+    "Есть ли на этой странице это утверждение или то же по смыслу? " +
+    "Ответь одним словом: да или нет.\n\n" +
+    `${pagesText}\n\nУтверждение: ${claim}`
+  );
+}
+
+/** Тот же вопрос с ответом JSON по QUOTE_CHECK_SCHEMA: цитата и вердикт (опыт для замера). */
+export function buildQuoteCheckPrompt(
   claim: string,
   pages: readonly PageText[],
 ): string {
@@ -235,7 +253,7 @@ export function buildCheckPrompt(
   );
 }
 
-/** Ответ по CHECK_SCHEMA: цитата и вердикт; null — это не такой JSON. */
+/** Ответ по QUOTE_CHECK_SCHEMA: цитата и вердикт; null — это не такой JSON. */
 interface CheckAnswer {
   readonly quote: string;
   readonly found: boolean;
