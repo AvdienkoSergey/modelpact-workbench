@@ -24,6 +24,8 @@ export interface BenchSummary {
   readonly questionsRight: Share;
   /** Числа без источника во всех ответах вместе. */
   readonly unsourced: number;
+  /** Ответы с хвостом «Хочешь…?»; null — замер старой версии, хвосты не считал. */
+  readonly tails: number | null;
   readonly failed: number;
   /**
    * Медианы, а не средние: один ход, на котором Mac ушёл в своп (замер 2026-12-15: 720 с вместо
@@ -104,6 +106,7 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
       (sum, run) => sum + run.verdict.unsourced.length,
       0,
     ),
+    tails: answered.filter((run) => run.verdict.tail).length,
     failed: runs.length - answered.length,
     medianSeconds: median(answered.map((run) => run.cost.seconds)),
     medianReadSeconds: median(
@@ -122,11 +125,14 @@ const formatSeconds = (seconds: number): string =>
 
 export function describeSummary(summary: BenchSummary): string {
   const failed = summary.failed === 0 ? "" : `, сбоев ${summary.failed}`;
+  const tails =
+    summary.tails === null ? "" : `хвостов «Хочешь…?» ${summary.tails}, `;
   return (
     `калькулятор вызван ${formatShare(summary.calculatorCalled)}, ` +
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
     `вопросы верны ${formatShare(summary.questionsRight)}, ` +
     `чисел без источника ${summary.unsourced}, ` +
+    tails +
     `ход (медиана) ${formatSeconds(summary.medianSeconds)}: ` +
     `чтение ${formatSeconds(summary.medianReadSeconds)}, ` +
     `ответ ${formatSeconds(summary.medianAnswerSeconds)}${failed}`
@@ -146,7 +152,8 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
     verdict.unsourced.length === 0
       ? ""
       : ` · без источника: ${verdict.unsourced.join(", ")}`;
-  return `${mark} ${run.benchCase.id}${calculator}${unsourced}`;
+  const tail = verdict.tail ? " · хвост «Хочешь…?»" : "";
+  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${tail}`;
 }
 
 export function describeCase(run: CaseRun): string {
@@ -234,6 +241,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
   const calcRight = parseShare(r.calcRight);
   const questionsRight = parseShare(r.questionsRight);
   const unsourced = readNumber(r, "unsourced");
+  const tails = readNumber(r, "tails");
   const failed = readNumber(r, "failed");
   const medianSeconds = readNumber(r, "medianSeconds");
   const medianReadSeconds = readNumber(r, "medianReadSeconds");
@@ -254,6 +262,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
     calcRight,
     questionsRight,
     unsourced,
+    tails,
     failed,
     medianSeconds,
     medianReadSeconds,
