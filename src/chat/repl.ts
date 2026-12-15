@@ -148,6 +148,7 @@ function mergeRecomputedTurn(
     fragments: first.fragments,
     attachments: first.attachments,
     context: first.context,
+    rules: first.rules,
   };
 }
 

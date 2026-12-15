@@ -54,23 +54,27 @@ export type CaseVerdict =
       readonly kind: "calc";
       readonly right: boolean;
       readonly calculator: "called" | "skipped";
-      readonly unsourced: number;
+      /** Числа без источника, как они написаны в ответе. */
+      readonly unsourced: readonly string[];
     }
   | {
       readonly kind: "question";
       readonly right: boolean;
-      readonly unsourced: number;
+      readonly unsourced: readonly string[];
     };
 
-const countUnsourced = (facts: TurnFacts, rules: QuantityRules): number =>
-  checkAnswer(facts, rules).filter(isNumberFinding).length;
+/** Числа без источника в ответе, как написаны («4,7 кОм»): по ним видно, что модель берёт из головы. */
+const findUnsourced = (facts: TurnFacts, rules: QuantityRules): string[] =>
+  checkAnswer(facts, rules)
+    .filter(isNumberFinding)
+    .map((finding) => finding.raw);
 
 export function judgeCase(
   benchCase: BenchCase,
   facts: TurnFacts,
   rules: QuantityRules,
 ): CaseVerdict {
-  const unsourced = countUnsourced(facts, rules);
+  const unsourced = findUnsourced(facts, rules);
   if (benchCase.kind === "question")
     return {
       kind: "question",

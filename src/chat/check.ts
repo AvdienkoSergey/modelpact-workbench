@@ -47,6 +47,8 @@ export interface TurnFacts {
   readonly attachments: readonly string[];
   /** Прошлые сообщения чата: число оттуда не выдумано («резистор от 9-вольтовой схемы, 330 Ом»). */
   readonly context: readonly string[];
+  /** Правила хода, которые модель получила с вопросом: их числа (12 мА на вывод ESP32) — источник. */
+  readonly rules: readonly string[];
   readonly answer: string;
 }
 
@@ -239,6 +241,11 @@ function collectSources(facts: TurnFacts, rules: QuantityRules): Sources {
     extra: [
       ...facts.attachments.map((text, i) => ({
         label: `вложение ${i + 1}`,
+        text,
+        values: read(text),
+      })),
+      ...facts.rules.map((text) => ({
+        label: "правило хода",
         text,
         values: read(text),
       })),
