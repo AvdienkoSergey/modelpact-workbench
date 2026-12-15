@@ -56,12 +56,29 @@ export type CaseVerdict =
       readonly calculator: "called" | "skipped";
       /** Числа без источника, как они написаны в ответе. */
       readonly unsourced: readonly string[];
+      /** Ответ кончается предложением помочь ещё («Хочешь…?»). */
+      readonly tail: boolean;
     }
   | {
       readonly kind: "question";
       readonly right: boolean;
       readonly unsourced: readonly string[];
+      readonly tail: boolean;
     };
+
+/** Слова предложения помощи; проверочный вопрос «Понимаешь, почему…?» (правило «учёба») — не хвост. */
+const OFFER_WORDS =
+  /(^|[^\p{L}])(хочешь|хотите|могу|давай|давайте|помочь|подсказать)([^\p{L}]|$)/iu;
+
+/** Последний абзац ответа — вопрос с предложением помощи: «Хочешь, посчитаю для своих номиналов?». */
+export function hasOfferTail(answer: string): boolean {
+  const paragraphs = answer
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+  const last = paragraphs.at(-1) ?? "";
+  return last.endsWith("?") && OFFER_WORDS.test(last);
+}
 
 /** Числа без источника в ответе, как написаны («4,7 кОм»): по ним видно, что модель берёт из головы. */
 const findUnsourced = (facts: TurnFacts, rules: QuantityRules): string[] =>
@@ -75,11 +92,13 @@ export function judgeCase(
   rules: QuantityRules,
 ): CaseVerdict {
   const unsourced = findUnsourced(facts, rules);
+  const tail = hasOfferTail(facts.answer);
   if (benchCase.kind === "question")
     return {
       kind: "question",
       right: isAnswerRight(benchCase.question, facts.answer),
       unsourced,
+      tail,
     };
   const called = facts.tools.some((run) => run.name === benchCase.task.tool);
   return {
@@ -87,5 +106,6 @@ export function judgeCase(
     right: benchCase.task.answer.test(facts.answer),
     calculator: called ? "called" : "skipped",
     unsourced,
+    tail,
   };
 }

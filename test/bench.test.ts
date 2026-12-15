@@ -71,7 +71,13 @@ test("a calc case needs the calculator; a question needs the right words", async
   };
   assert.deepEqual(
     judgeCase(calc, facts("Нужно 150 Ом", ["led_resistor"]), NO_QUANTITIES),
-    { kind: "calc", right: true, calculator: "called", unsourced: [] },
+    {
+      kind: "calc",
+      right: true,
+      calculator: "called",
+      unsourced: [],
+      tail: false,
+    },
   );
   const inHead = judgeCase(calc, facts("Нужно 150 Ом"), NO_QUANTITIES);
   assert.equal(inHead.kind === "calc" && inHead.calculator, "skipped");
@@ -189,6 +195,7 @@ test("the summary counts shares and survives the bench file", async () => {
         right: true,
         calculator: "called",
         unsourced: ["4,7 кОм"],
+        tail: true,
       },
     },
     {
@@ -201,6 +208,7 @@ test("the summary counts shares and survives the bench file", async () => {
         right: false,
         calculator: "skipped",
         unsourced: [],
+        tail: false,
       },
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
@@ -222,6 +230,7 @@ test("the summary counts shares and survives the bench file", async () => {
   assert.deepEqual(summary.calculatorCalled, { passed: 1, total: 2 });
   assert.deepEqual(summary.questionsRight, { passed: 0, total: 0 });
   assert.equal(summary.unsourced, 1);
+  assert.equal(summary.tails, 1);
   assert.equal(summary.failed, 1);
   assert.equal(summary.medianSeconds, 3);
   assert.equal(summary.medianReadSeconds, 1);
@@ -402,4 +411,18 @@ test("cite bench summary: a false «yes» and a missed one are counted apart", a
     failed: 1,
     averageSeconds: 2,
   });
+});
+
+test("an offer to help at the end is a tail, a check question is not", async () => {
+  const { hasOfferTail } = await import("../src/bench/cases.js");
+  assert.ok(
+    hasOfferTail(
+      "Резистор 150 Ом.\n\nХочешь попробовать рассчитать частоту для своих номиналов?",
+    ),
+  );
+  assert.ok(hasOfferTail("Ток 20 мА.\n\nМогу посчитать мощность резистора?"));
+  assert.ok(
+    !hasOfferTail("Ток 20 мА.\n\nПонимаешь, почему R2 умножается на два?"),
+  );
+  assert.ok(!hasOfferTail("Хочешь — бери 220 Ом. Так безопаснее."));
 });

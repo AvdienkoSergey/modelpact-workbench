@@ -289,7 +289,7 @@ function describeRule(rule: Rule, fired: boolean): string {
   const where =
     rule.kind === "instruction"
       ? "инструкция"
-      : `ход, когда: ${rule.when.join(", ")}`;
+      : `${rule.kind === "turn" ? "ход" : "образец"}, когда: ${rule.when.join(", ")}`;
   const origin = rule.origin === "core" ? "ядро" : "предмет";
   const off = rule.enabled ? "" : ", выключено";
   return `  ${mark} ${rule.name} — ${where} (${origin}${off})`;
@@ -423,7 +423,7 @@ export function createChatCommands(
   /** Ссылки выжимки сверяются с библиотекой: верные остаются, неверные заменяются или убираются. */
   const citeFixer = makeCiteFixer({
     store,
-    askOnce: (prompt, schema) => bench.askOnce(prompt, schema),
+    askOnce: (prompt) => bench.askOnce(prompt),
     minScore: config.rag.minScore,
     report: {
       progress: (text) => line(muted(text)),
