@@ -25,6 +25,7 @@ import {
   backupNote,
   blockLabel,
   dropBackup,
+  nextSummaryId,
   blocksForPrompt,
   type Block as NoteBlock,
   createNote,
@@ -44,6 +45,7 @@ import {
   fitNote,
   type FittedNote,
   type Note,
+  type SummaryBlock,
   writeNote,
 } from "../notes.js";
 import { runCommand } from "../platform/command.js";
@@ -54,6 +56,7 @@ import {
 } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
+import { addSummaryFacts } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
 import { estimateTokens } from "../skills.js";
 import { tokens as contextTokens } from "../ui/context.js";
@@ -199,13 +202,25 @@ const describeCut = (fitted: FittedNote & { kind: "cut" }): Part[] => [
 
 /** Итог /squeeze: новая выжимка, копия оригинала и картинки, нарисованные для выжимки. */
 interface SqueezedNote {
-  readonly made: NoteBlock | null;
+  readonly made: SummaryBlock | null;
   readonly backup: string;
   /** Новые PNG выжимки (абсолютные пути): при откате их тоже убираем. */
   readonly drawn: readonly string[];
   /** Чат не открылся заново из конспекта. */
   readonly problem: string | null;
 }
+
+/** Ответ на «Откатить результат сжатия?»: Enter и всё, кроме «да», — оставить; конец ввода — ничего не трогать. */
+type RollbackChoice = "roll-back" | "keep" | "no-answer";
+
+const parseRollbackChoice = (reply: string | null): RollbackChoice => {
+  if (reply === null) return "no-answer";
+  return isYesAnswer(reply) ? "roll-back" : "keep";
+};
+
+/** `/squeeze` и его аргументы, если они есть: эхо команды на очищенном экране и в подсказке. */
+const formatSqueezeCommand = (arg: string): string =>
+  arg.trim() === "" ? "/squeeze" : `/squeeze ${arg.trim()}`;
 
 /** «сжимаю моделью: 12 блоков…» и пожелание, если оно есть. */
 function describeSqueezeStart(count: number, wish: string): string {
@@ -220,16 +235,23 @@ const imageLinksIn = (text: string): string[] =>
     .findMermaidBlocks(text)
     .flatMap((block) => (block.image === null ? [] : [block.image.path]));
 
-/** Картинки, которых не было в `before` и которые появились в `after`: абсолютные пути рядом с конспектом. */
+/** Картинки выжимки, которых не было в сжатых блоках: их нарисовали для неё; абсолютные пути рядом с конспектом. */
 function findDrawnImages(
-  before: string,
-  after: string,
+  selected: readonly NoteBlock[],
+  summary: string,
   notePath: string,
 ): string[] {
-  const old = new Set(imageLinksIn(before));
-  const fresh = imageLinksIn(after).filter((link) => !old.has(link));
+  const oldLinks = selected.flatMap((block) => imageLinksIn(block.text));
+  const old = new Set(oldLinks);
+  const fresh = imageLinksIn(summary).filter((link) => !old.has(link));
   return fresh.map((link) => resolve(dirname(notePath), link));
 }
+
+/** Адрес блока конспекта для схем: ход или выжимка. */
+const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
+  block.kind === "turn"
+    ? { kind: "turn", n: block.n }
+    : { kind: "summary", id: block.id };
 
 export function createChatCommands(
   ctx: ChatContext,
@@ -352,6 +374,36 @@ export function createChatCommands(
     );
   };
 
+  /**
+   * Текст выжимки: слова модели (с пожеланием человека), вопросы и процитированные страницы —
+   * кодом, схемы сжатых ходов — как есть, с картинками.
+   */
+  const buildSqueezedText = async (
+    path: string,
+    selected: readonly NoteBlock[],
+    wish: string,
+    id: number,
+  ): Promise<string> => {
+    const prompt = blocksForPrompt(selected);
+    const summarized = await bench.summarize(prompt, wish);
+    // Вопросы и процитированные страницы берёт код: модель их теряла и придумывала.
+    const withFacts = addSummaryFacts(summarized, selected);
+    // Модель не пересказывает схемы: переносим их из сжатых ходов как есть.
+    const sources = selected.map((b) => ({
+      label: toBlockRef(b),
+      text: b.text,
+    }));
+    const withDiagrams = diagrams.appendMissingDiagrams(withFacts, sources);
+    const label = { kind: "summary", id } as const;
+    const linked = await diagrams.addImageLinks(
+      withDiagrams,
+      label,
+      path,
+      ctx.render,
+    );
+    return linked.text;
+  };
+
   /** Сжать выбранные блоки в выжимку и записать конспект; копия оригинала — в notes/.history/. */
   const squeezeNote = async (
     path: string,
@@ -359,41 +411,19 @@ export function createChatCommands(
     selected: readonly NoteBlock[],
     wish: string,
   ): Promise<SqueezedNote> => {
-    const nextId =
-      note.blocks.reduce(
-        (max, b) => (b.kind === "summary" ? Math.max(max, b.id) : max),
-        0,
-      ) + 1;
-    const summarized = await bench.summarize(blocksForPrompt(selected), wish);
-    // Модель не пересказывает схемы: переносим их из сжатых ходов как есть, с картинками.
-    const kept = diagrams.appendMissingDiagrams(
-      summarized,
-      selected.map((b) => ({
-        label:
-          b.kind === "turn"
-            ? { kind: "turn", n: b.n }
-            : { kind: "summary", id: b.id },
-        text: b.text,
-      })),
-    );
-    const { text: summary } = await diagrams.addImageLinks(
-      kept,
-      { kind: "summary", id: nextId },
-      path,
-      ctx.render,
-    );
-    const drawn = findDrawnImages(kept, summary, path);
+    const id = nextSummaryId(note);
+    const text = await buildSqueezedText(path, selected, wish, id);
+    const drawn = findDrawnImages(selected, text, path);
 
     const backup = await backupNote(path);
-    const updated = replaceWithSummary(note, selected, summary);
+    const updated = replaceWithSummary(note, selected, text);
     await writeNote(path, updated);
     await indexFile(store, path).catch(() => "skipped");
 
-    const isOldSummary = (id: number): boolean =>
-      note.blocks.some((o) => o.kind === "summary" && o.id === id);
     const made =
-      updated.blocks.find((b) => b.kind === "summary" && !isOldSummary(b.id)) ??
-      null;
+      updated.blocks.find(
+        (b): b is SummaryBlock => b.kind === "summary" && b.id === id,
+      ) ?? null;
     // Перезагрузить чат из конспекта: сжатые ходы освобождают контекст.
     const { problem } = await openNote(path, updated);
     return { made, backup, drawn, problem };
@@ -406,7 +436,7 @@ export function createChatCommands(
     backupLine: "with-backup" | "without-backup",
   ): Promise<void> => {
     screen.clear();
-    line(muted(`› /squeeze${arg.trim() === "" ? "" : ` ${arg.trim()}`}`));
+    line(muted(`› ${formatSqueezeCommand(arg)}`));
     const { made } = squeezed;
     line(good(`✓ ${made === null ? "сжато" : blockLabel(made)}`));
     if (backupLine === "with-backup")
@@ -441,7 +471,7 @@ export function createChatCommands(
       line(strong(blockLabel(block)));
       ctx.printMarkdown(block.text);
     }
-    const again = selectionArg === "" ? "/squeeze" : `/squeeze ${selectionArg}`;
+    const again = formatSqueezeCommand(selectionArg);
     line("");
     line(
       muted("сжать заново с пожеланием: "),
@@ -647,15 +677,24 @@ export function createChatCommands(
         accent("Откатить результат сжатия? Y/N (Enter — нет): "),
         true,
       );
-      // Ввод закончился (файл, труба): выжимка остаётся, копия оригинала тоже.
-      if (reply === null) return;
-      if (isYesAnswer(reply)) {
-        await rollBackSqueeze(path, note, squeezed);
-        await showRolledBack(selected, request.selection);
-        return;
+      const choice = parseRollbackChoice(reply);
+      switch (choice) {
+        case "roll-back":
+          await rollBackSqueeze(path, note, squeezed);
+          await showRolledBack(selected, request.selection);
+          return;
+        case "keep":
+          await dropBackup(squeezed.backup);
+          await showSqueezed(arg, squeezed, "without-backup");
+          return;
+        case "no-answer":
+          // Ввод закончился (файл, труба): выжимка остаётся, копия оригинала тоже.
+          return;
+        default: {
+          const unhandled: never = choice;
+          return unhandled;
+        }
       }
-      await dropBackup(squeezed.backup);
-      await showSqueezed(arg, squeezed, "without-backup");
     },
     attach: async (arg) => {
       const paths = splitWords(arg).map((p) => resolve(expandPath(p)));
