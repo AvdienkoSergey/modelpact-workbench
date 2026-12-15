@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.10.0...v1.10.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **chat:** /review checks book cites even when the background review already judged the answer ([5494158](https://github.com/AvdienkoSergey/modelpact-workbench/commit/549415824d345dd1fc56ec43c7977aa692e8c154))
+* **chat:** /review checks book cites even when the background review already judged the answer ([bb14537](https://github.com/AvdienkoSergey/modelpact-workbench/commit/bb1453795251ba32a280a60a88460577d354df8e))
+
 ## [1.10.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.9.0...v1.10.0) (2026-12-15)
 
 
