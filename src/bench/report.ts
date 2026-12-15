@@ -9,9 +9,17 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
+import type { LayerTally } from "../chat/layers.js";
 import type { CaseVerdict } from "./cases.js";
 import type { CacheProbe, CaseRun, SideRequest, TurnCost } from "./run.js";
 import { isCacheKept } from "./run.js";
+
+/** Сколько чисел без источника слои подтвердили, опровергли и не подтвердили никак. */
+export interface LayerCounts {
+  readonly confirmed: number;
+  readonly wrong: number;
+  readonly unconfirmed: number;
+}
 
 export interface Share {
   readonly passed: number;
@@ -26,6 +34,8 @@ export interface BenchSummary {
   readonly unsourced: number;
   /** Ответы с хвостом «Хочешь…?»; null — замер старой версии, хвосты не считал. */
   readonly tails: number | null;
+  /** Числа без источника после слоёв цикла уточнений; null — слои не запускались. */
+  readonly layers: LayerCounts | null;
   readonly failed: number;
   /**
    * Медианы, а не средние: один ход, на котором Mac ушёл в своп (замер 2026-12-15: 720 с вместо
@@ -45,6 +55,7 @@ export type SavedCase =
       readonly id: string;
       readonly verdict: CaseVerdict;
       readonly cost: TurnCost;
+      readonly layers: LayerTally | null;
       /** Только у неверного ответа: верные файл не раздувают. */
       readonly answer?: string;
     }
@@ -59,6 +70,7 @@ export function toSavedCase(run: CaseRun): SavedCase {
     id: run.benchCase.id,
     verdict: run.verdict,
     cost: run.cost,
+    layers: run.layers,
     ...answer,
   };
 }
@@ -90,6 +102,18 @@ export function median(values: readonly number[]): number {
   return (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
+/** Сумма итогов слоёв; null — ни один ответ слоями не сверялся. */
+function countLayers(tallies: readonly LayerTally[]): LayerCounts | null {
+  if (tallies.length === 0) return null;
+  const sum = (pick: (t: LayerTally) => readonly string[]): number =>
+    tallies.reduce((total, t) => total + pick(t).length, 0);
+  return {
+    confirmed: sum((t) => t.confirmed),
+    wrong: sum((t) => t.wrong),
+    unconfirmed: sum((t) => t.unconfirmed),
+  };
+}
+
 export function summarize(runs: readonly CaseRun[]): BenchSummary {
   const answered = runs.flatMap((run) =>
     run.kind === "answered" ? [run] : [],
@@ -107,6 +131,9 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
       0,
     ),
     tails: answered.filter((run) => run.verdict.tail).length,
+    layers: countLayers(
+      answered.flatMap((run) => (run.layers === null ? [] : [run.layers])),
+    ),
     failed: runs.length - answered.length,
     medianSeconds: median(answered.map((run) => run.cost.seconds)),
     medianReadSeconds: median(
@@ -127,11 +154,15 @@ export function describeSummary(summary: BenchSummary): string {
   const failed = summary.failed === 0 ? "" : `, сбоев ${summary.failed}`;
   const tails =
     summary.tails === null ? "" : `хвостов «Хочешь…?» ${summary.tails}, `;
+  const layers =
+    summary.layers === null
+      ? ""
+      : ` (слои: подтверждено ${summary.layers.confirmed}, опровергнуто ${summary.layers.wrong}, нужен источник ${summary.layers.unconfirmed})`;
   return (
     `калькулятор вызван ${formatShare(summary.calculatorCalled)}, ` +
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
     `вопросы верны ${formatShare(summary.questionsRight)}, ` +
-    `чисел без источника ${summary.unsourced}, ` +
+    `чисел без источника ${summary.unsourced}${layers}, ` +
     tails +
     `ход (медиана) ${formatSeconds(summary.medianSeconds)}: ` +
     `чтение ${formatSeconds(summary.medianReadSeconds)}, ` +
@@ -153,7 +184,19 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
       ? ""
       : ` · без источника: ${verdict.unsourced.join(", ")}`;
   const tail = verdict.tail ? " · хвост «Хочешь…?»" : "";
-  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${tail}`;
+  const layers = run.layers === null ? "" : ` · ${describeTally(run.layers)}`;
+  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${tail}`;
+}
+
+/** «слои: подтверждено 4.2 В; опровергнуто 4.35 В; нужен источник 50 кОм» — только непустые. */
+export function describeTally(tally: LayerTally): string {
+  const parts = [
+    ["подтверждено", tally.confirmed],
+    ["опровергнуто", tally.wrong],
+    ["нужен источник", tally.unconfirmed],
+  ] as const;
+  const filled = parts.filter(([, raws]) => raws.length > 0);
+  return `слои: ${filled.map(([label, raws]) => `${label} ${raws.join(", ")}`).join("; ")}`;
 }
 
 export function describeCase(run: CaseRun): string {
@@ -233,6 +276,17 @@ const readNumber = (
   field: string,
 ): number | null => (typeof r[field] === "number" ? r[field] : null);
 
+/** Итог слоёв из файла; у замера до слоёв поля нет — null. */
+function parseLayerCounts(value: unknown): LayerCounts | null {
+  const r = asRecord(value);
+  if (r === null) return null;
+  const confirmed = readNumber(r, "confirmed");
+  const wrong = readNumber(r, "wrong");
+  const unconfirmed = readNumber(r, "unconfirmed");
+  if (confirmed === null || wrong === null || unconfirmed === null) return null;
+  return { confirmed, wrong, unconfirmed };
+}
+
 /** Итог из строки файла; строка старого или чужого вида — null. */
 export function parseSummary(value: unknown): BenchSummary | null {
   const r = asRecord(value);
@@ -242,6 +296,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
   const questionsRight = parseShare(r.questionsRight);
   const unsourced = readNumber(r, "unsourced");
   const tails = readNumber(r, "tails");
+  const layers = parseLayerCounts(r.layers);
   const failed = readNumber(r, "failed");
   const medianSeconds = readNumber(r, "medianSeconds");
   const medianReadSeconds = readNumber(r, "medianReadSeconds");
@@ -263,6 +318,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
     questionsRight,
     unsourced,
     tails,
+    layers,
     failed,
     medianSeconds,
     medianReadSeconds,

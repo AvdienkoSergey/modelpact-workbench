@@ -126,6 +126,9 @@ import { defineQuality } from "modelpact-workbench/quality";
 `quality.ts` also sets the clarification layers: the models that check numbers an answer gives
 without a source, in order. Each layer gets only the numbers the layers before it could not
 confirm or refute with a named source; a number no layer confirms is marked "needs a source".
+Only a local layer (`ollama:`) sees the turn's facts; for each number it cannot settle it writes
+a narrow request (what to check and a verbatim quote of up to 300 characters), and cloud layers
+get only these requests, without the books or the chat.
 
 ```ts
 export default defineQuality({

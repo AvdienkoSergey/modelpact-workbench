@@ -10,8 +10,16 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import {
+  buildClaims,
+  escalateClaims,
+  makeAskLayer,
+  tallyEscalation,
+} from "../chat/layers.js";
 import { Workbench } from "../chat/workbench.js";
-import { config } from "../config.js";
+import { createCloud, describeLink } from "../cloud.js";
+import { cloudSettings, config } from "../config.js";
+import { loadQuality } from "../quality/config.js";
 import { out } from "../console.js";
 import { createChatMeter, type ChatMeter } from "../bench/meter.js";
 import { listBenchCases, type BenchCase } from "../bench/cases.js";
@@ -37,7 +45,12 @@ import {
   type BenchSummary,
   type CacheReport,
 } from "../bench/report.js";
-import { probeCache, runCase, type CaseRun } from "../bench/run.js";
+import {
+  probeCache,
+  runCase,
+  type CaseRun,
+  type SettleNumbers,
+} from "../bench/run.js";
 import { isNote } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { estimateTokens } from "../skills.js";
@@ -52,6 +65,8 @@ export interface BenchOptions {
   readonly cache: boolean;
   /** Вместо заданий чата — замер проверки ссылок (bench/cites.ts). */
   readonly cites: boolean;
+  /** Сверять числа без источника слоями из quality.ts, как в чате (`--no-layers` — не сверять). */
+  readonly layers: boolean;
 }
 
 /** `--runs 3`, `--no-cache`, `--cites`; неверное число прогонов — один прогон. */
@@ -63,6 +78,7 @@ export function parseBenchOptions(args: readonly string[]): BenchOptions {
     runs,
     cache: !args.includes("--no-cache"),
     cites: args.includes("--cites"),
+    layers: !args.includes("--no-layers"),
   };
 }
 
@@ -88,6 +104,33 @@ function estimatePrefix(bench: Workbench): number {
   return estimateTokens(prefix.system) + estimateTokens(tools);
 }
 
+/**
+ * Сверка слоями, как в чате после ответа: слои из quality.ts, облачные — в пределах бюджета и при
+ * WB_CLOUD≠off. null — слои выключены (`--no-layers` или `layers: []`).
+ */
+async function makeSettle(
+  bench: Workbench,
+  wanted: boolean,
+): Promise<SettleNumbers | null> {
+  if (!wanted) return null;
+  const { quality } = await loadQuality();
+  if (quality.layers.length === 0) return null;
+  out(muted(`  слои: ${quality.layers.map(describeLink).join(" → ")}`));
+  const cloud = createCloud(cloudSettings());
+  const ask = makeAskLayer({
+    chatModel: config.models.main,
+    askChat: (prompt, schema) => bench.askOnce(prompt, schema),
+    cloud,
+  });
+  return async (facts, unsourced) => {
+    const claims = buildClaims(facts.answer, unsourced);
+    const escalation = await escalateClaims(claims, facts, quality.layers, ask);
+    for (const skipped of escalation.skipped)
+      out(muted(`    ${skipped.layer} пропущен: ${skipped.reason}`));
+    return tallyEscalation(escalation);
+  };
+}
+
 /** Все задания по кругу `runs` раз; каждая строка печатается, как только готова. */
 async function runAllCases(
   bench: Workbench,
@@ -95,6 +138,7 @@ async function runAllCases(
   subject: Subject,
   cases: readonly BenchCase[],
   runs: number,
+  settle: SettleNumbers | null,
 ): Promise<CaseRun[]> {
   const signal = new AbortController().signal;
   const results: CaseRun[] = [];
@@ -107,6 +151,7 @@ async function runAllCases(
         benchCase,
         subject.quantities,
         signal,
+        settle,
       );
       results.push(run);
       out(`  ${describeCase(run)}`);
@@ -157,7 +202,15 @@ export async function benchCommand(
   out(muted(`  инструкция и инструменты: ~${promptTokens} ток.`));
 
   const cases = listBenchCases(set);
-  const runs = await runAllCases(bench, meter, subject, cases, options.runs);
+  const settle = await makeSettle(bench, options.layers);
+  const runs = await runAllCases(
+    bench,
+    meter,
+    subject,
+    cases,
+    options.runs,
+    settle,
+  );
   const summary = summarize(runs);
   await printSummary(summary);
 

@@ -77,7 +77,7 @@ import {
   buildClaims,
   describeEscalation,
   escalateClaims,
-  isLayerJson,
+  makeAskLayer,
   type AskLayer,
 } from "./layers.js";
 import {
@@ -489,25 +489,13 @@ export async function chat(
   /** Облачные слои идут через бюджет проверки; при WB_CLOUD=off спрашиваются только локальные. */
   const layersCloud =
     cloud ?? createCloud({ ...cloudSettings(), enabled: false });
-  /** Слой с моделью чата спрашивается через её сессию (то же окно), остальные — через звено. */
-  const makeAskLayer =
-    (signal: AbortSignal): AskLayer =>
-    async (layer, request) => {
-      const isChatModel =
-        layer.kind === "ollama" && layer.model === config.models.main;
-      if (isChatModel) {
-        const prompt = `${request.system}\n\n${request.prompt}`;
-        const text = await bench.askOnce(prompt, request.schema);
-        return text === null
-          ? { kind: "unavailable", reason: "модель не ответила" }
-          : { kind: "answered", text };
-      }
-      return layersCloud.askLink(layer, {
-        ...request,
-        accept: isLayerJson,
-        signal,
-      });
-    };
+  const askLayerFor = (signal: AbortSignal): AskLayer =>
+    makeAskLayer({
+      chatModel: config.models.main,
+      askChat: (prompt, schema) => bench.askOnce(prompt, schema),
+      cloud: layersCloud,
+      signal,
+    });
 
   /**
    * Числа из общих знаний модели сверяют слои цикла уточнений (quality.ts → layers, chat/layers.ts);
@@ -540,7 +528,7 @@ export async function chat(
       claims,
       facts,
       quality.layers,
-      makeAskLayer(signal),
+      askLayerFor(signal),
     );
 
     for (const skipped of escalation.skipped)

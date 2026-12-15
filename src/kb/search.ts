@@ -77,6 +77,30 @@ const SERVICE_WEIGHT = 0.9;
 const weighService = (chunk: ChunkView): number =>
   chunk.service ? SERVICE_WEIGHT : 1;
 
+/** Сколько знаков страницы отдавать модели: страница книги — 2–4 тыс., скан с мусором бывает длиннее. */
+export const MAX_PAGE_CHARS = 5_000;
+
+/**
+ * Фрагменты книги → их страницы целиком: ответ часто в соседнем фрагменте той же страницы
+ * (формула 555 у Платта стоит над абзацем про диод, который нашёлся). Две находки с одной
+ * страницы дают одну, на месте первой. Конспекты и файлы без страниц остаются как были.
+ */
+export function expandToPages(
+  hits: readonly Hit[],
+  readPage: (path: string, page: number) => string,
+): Hit[] {
+  const pageKey = (hit: Hit): string => `${hit.path}#${hit.page ?? ""}`;
+  const firstOfPage = hits.filter(
+    (hit, i) => hits.findIndex((h) => pageKey(h) === pageKey(hit)) === i,
+  );
+  return firstOfPage.map((hit) => {
+    if (hit.page === null) return hit;
+    const page = readPage(hit.path, hit.page);
+    if (page.length <= hit.text.length) return hit;
+    return { ...hit, text: page.slice(0, MAX_PAGE_CHARS) };
+  });
+}
+
 /** Как фрагмент выглядит для модели и человека: `library/platt.pdf, стр. 42`. */
 export const cite = (hit: Pick<Hit, "path" | "page">): string =>
   hit.page === null ? hit.path : `${hit.path}, стр. ${hit.page}`;
