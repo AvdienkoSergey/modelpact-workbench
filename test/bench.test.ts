@@ -92,6 +92,25 @@ test("a calc case needs the calculator; a question needs the right words", async
   );
 });
 
+test("a formula in LaTeX counts like the same formula in plain text", async () => {
+  const { isAnswerRight, replaceLatexWithText } =
+    await import("../src/model-check/probe.js");
+  assert.equal(
+    replaceLatexWithText("$$f = \\frac{1.44}{(R_{1} + 2R_2) \\cdot C}$$"),
+    "f = (1.44)/((R1 + 2R2) · C)",
+  );
+  const timer = {
+    topic: "частота 555",
+    question: "формула?",
+    must: [/1[.,]44/, /R1\s*\+\s*2\s*[·*×⋅]?\s*R2/i],
+  };
+  assert.equal(
+    isAnswerRight(timer, "$f = \\frac{1.44}{(R1 + 2 \\cdot R2) \\cdot C}$"),
+    true,
+  );
+  assert.equal(isAnswerRight(timer, "f = 1 / ((R1 + 2*R2) * C)"), false);
+});
+
 test("the summary counts shares and survives the bench file", async () => {
   const {
     summarize,

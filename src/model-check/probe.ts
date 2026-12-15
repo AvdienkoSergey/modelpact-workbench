@@ -607,14 +607,29 @@ export async function checkTools(
 
 // ── Эталонные вопросы ──
 
-/** Ответ верен, если в нём всё из `must` и ничего из `mustNot`. */
+/**
+ * Формула LaTeX как простой текст: `\frac{1.44}{(R_1 + 2R_2) \cdot C}` → `(1.44)/((R1 + 2R2) · C)`.
+ * Модель часто пишет формулы в LaTeX, а образцы `must` написаны простым текстом.
+ */
+export function replaceLatexWithText(answer: string): string {
+  const indices = answer.replace(/_\{([^{}]*)\}|_(\w)/g, "$1$2");
+  const products = indices.replace(/\\(?:cdot|times)\b/g, "·");
+  const fractions = products.replace(
+    /\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g,
+    "($1)/($2)",
+  );
+  return fractions.replace(/\$|\\left\b|\\right\b/g, "");
+}
+
+/** Ответ верен, если в нём всё из `must` и ничего из `mustNot`; формулы LaTeX читаются как текст. */
 export function isAnswerRight(
   question: KnowledgeQuestion,
   answer: string,
 ): boolean {
+  const text = replaceLatexWithText(answer);
   return (
-    question.must.every((re) => re.test(answer)) &&
-    !(question.mustNot ?? []).some((re) => re.test(answer))
+    question.must.every((re) => re.test(text)) &&
+    !(question.mustNot ?? []).some((re) => re.test(text))
   );
 }
 
