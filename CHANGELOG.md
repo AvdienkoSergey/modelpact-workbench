@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.0...v1.3.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **library:** HTML text is unescaped once and scripts are always dropped ([0e0b48d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0e0b48d57f24b1210464b402fb4c8791fc9c286d))
+* **library:** HTML text is unescaped once and scripts are always dropped ([0ef9507](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0ef95070cc6d7e46d30b218dcaa7d05f688bf05f))
+
 ## [1.3.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.2.0...v1.3.0) (2026-12-15)
 
 
