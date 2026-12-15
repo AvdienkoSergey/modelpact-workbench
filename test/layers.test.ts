@@ -35,6 +35,21 @@ const FACTS: TurnFacts = {
   answer: ANSWER,
 };
 
+const PAGE =
+  "Литий-ионный элемент заряжают током 0,5C. Напряжение   в конце заряда\nне превышает предела, указанного изготовителем.";
+const FACTS_WITH_BOOK: TurnFacts = {
+  ...FACTS,
+  fragments: [
+    {
+      n: 1,
+      cite: "library/book.pdf, стр. 10",
+      path: "library/book.pdf",
+      page: 10,
+      text: PAGE,
+    },
+  ],
+};
+
 const LOCAL: CloudLink = { kind: "ollama", model: "gemma4:12b" };
 const SONNET: CloudLink = { kind: "claude", model: "sonnet" };
 const OPUS: CloudLink = { kind: "claude", model: "opus" };
@@ -64,9 +79,9 @@ test("a verdict without a named source is «don't know»; silence about a claim 
     3,
   );
   assert.deepEqual(verdicts, [
-    { kind: "unknown" },
+    { kind: "unknown", brief: null },
     { kind: "wrong", correct: "4.2 В", source: "даташит" },
-    { kind: "unknown" },
+    { kind: "unknown", brief: null },
   ]);
   assert.equal(parseLayerVerdicts("не JSON", 1), null);
   assert.equal(parseLayerVerdicts('{"verdict":"ok"}', 1), null);
@@ -88,14 +103,30 @@ test("each layer gets only what the layers before it did not settle", async () =
       return Promise.resolve({
         kind: "answered",
         text: reply([
-          { n: 1, verdict: "не_знаю", correct: "", source: "" },
+          {
+            n: 1,
+            verdict: "не_знаю",
+            correct: "",
+            source: "",
+            check: "напряжение конца заряда одной ячейки Li-ion",
+            // Пробелы и перенос строки — не повод выбросить цитату.
+            quote: "Напряжение в конце заряда не превышает предела",
+          },
           {
             n: 2,
             verdict: "подтверждено",
             correct: "",
             source: "правило хода",
           },
-          { n: 3, verdict: "не_знаю", correct: "", source: "" },
+          {
+            n: 3,
+            verdict: "не_знаю",
+            correct: "",
+            source: "",
+            check: "типичный номинал подтяжки I2C",
+            // Такой фразы в фактах нет: выдуманная цитата в облако не уходит.
+            quote: "Подтяжку ставят 50 кОм",
+          },
         ]),
       });
     if (layer.model === "sonnet")
@@ -114,7 +145,7 @@ test("each layer gets only what the layers before it did not settle", async () =
   const claims = buildClaims(ANSWER, ["4.35 В", "3.7 В", "50 кОм"]);
   const escalation = await escalateClaims(
     claims,
-    FACTS,
+    FACTS_WITH_BOOK,
     [LOCAL, SONNET, OPUS],
     ask,
   );
@@ -123,8 +154,20 @@ test("each layer gets only what the layers before it did not settle", async () =
     asked.map((a) => a.layer),
     ["gemma4:12b", "sonnet", "opus"],
   );
-  // opus получил только два нерешённых числа, а не все три.
-  assert.ok(!asked[2]!.prompt.includes("3.7 В"));
+  // Локальный слой видит всю страницу книги.
+  assert.ok(asked[0]!.prompt.includes("током 0,5C"));
+  // opus получил только два нерешённых числа и узкие запросы: без страницы книги.
+  const narrow = asked[2]!.prompt;
+  assert.ok(!narrow.includes("3.7 В"));
+  assert.ok(!narrow.includes("током 0,5C"));
+  assert.match(
+    narrow,
+    /Проверить: напряжение конца заряда одной ячейки Li-ion\n {3}Из материалов: «Напряжение в конце заряда не превышает предела»/,
+  );
+  assert.match(
+    narrow,
+    /Проверить: типичный номинал подтяжки I2C\n {3}Из материалов: в материалах ученика нет/,
+  );
   assert.deepEqual(escalation.skipped, [
     { layer: "sonnet", reason: "облако выключено (WB_CLOUD=off)" },
   ]);
@@ -189,7 +232,7 @@ test("quality.ts sets how many layers there are and which models sit on them", (
 test("the bench line names what the layers did with each number", async () => {
   const { describeTally } = await import("../src/bench/report.js");
   const { tallyEscalation } = await import("../src/chat/layers.js");
-  const claim = (raw: string) => ({ raw, sentence: raw });
+  const claim = (raw: string) => ({ raw, sentence: raw, brief: null });
   const tally = tallyEscalation({
     outcomes: [
       {
