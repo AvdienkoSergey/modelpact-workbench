@@ -401,6 +401,8 @@ export interface LayerTally {
   readonly confirmed: readonly string[];
   readonly wrong: readonly string[];
   readonly unconfirmed: readonly string[];
+  /** Подробности в файл замера: какой слой, верное значение, источник, что ушло облаку. */
+  readonly outcomes: readonly ClaimOutcome[];
 }
 
 export function tallyEscalation(escalation: Escalation): LayerTally {
@@ -410,6 +412,7 @@ export function tallyEscalation(escalation: Escalation): LayerTally {
     confirmed: rawsOf("confirmed"),
     wrong: rawsOf("wrong"),
     unconfirmed: rawsOf("unconfirmed"),
+    outcomes: escalation.outcomes,
   };
 }
 
