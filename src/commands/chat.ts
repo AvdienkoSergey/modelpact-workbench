@@ -26,7 +26,6 @@ import {
   blockLabel,
   dropBackup,
   nextSummaryId,
-  blocksForPrompt,
   type Block as NoteBlock,
   createNote,
   formatSpan,
@@ -57,7 +56,7 @@ import {
 } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
-import { addSummaryFacts } from "../summary-facts.js";
+import { addSummaryFacts, buildSummaryPromptText } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
 import { estimateTokens } from "../skills.js";
 import { tokens as contextTokens } from "../ui/context.js";
@@ -391,7 +390,7 @@ export function createChatCommands(
     wish: string,
     id: number,
   ): Promise<string> => {
-    const prompt = blocksForPrompt(selected);
+    const prompt = buildSummaryPromptText(selected);
     const summarized = await bench.summarize(prompt, wish);
     // Вопросы и процитированные страницы берёт код: модель их теряла и придумывала.
     const withFacts = addSummaryFacts(summarized, selected);

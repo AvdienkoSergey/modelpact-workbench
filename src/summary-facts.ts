@@ -11,10 +11,12 @@
  * или поправка проверки назвала её после «→», и та же страница есть среди найденных
  * в библиотеке для этого хода (строки `📚 [1] library/…, стр. 25`).
  */
-import type { Block } from "./notes.js";
+import { blockLabel, type Block } from "./notes.js";
 
 const QUESTIONS_HEADING = "#### Мои вопросы";
 const SOURCES_HEADING = "#### Источники";
+/** Раздел, который модель пишет сама из найденного поиском: там непроцитированные страницы. */
+const MODEL_SOURCES_HEADING = "### Расчёты и источники";
 
 /** Вопрос человека: номер хода и текст одной строкой. */
 export interface Question {
@@ -184,6 +186,61 @@ const describeQuestions = (questions: readonly Question[]): string =>
 const describeSources = (sources: readonly CitedFile[]): string =>
   sources.map((f) => `- ${f.path}: стр. ${f.pages.join(", ")}`).join("\n");
 
+// ── Текст для модели и её ответ ─────────────────────────────────────────────
+
+const isHeading = (line: string): boolean => /^#{1,4} /.test(line);
+
+/** Текст без раздела `heading`: от заголовка до следующего заголовка. */
+function dropSection(text: string, heading: string): string {
+  const kept: string[] = [];
+  let inside = false;
+  for (const line of text.split("\n")) {
+    if (isHeading(line)) inside = line.trim() === heading;
+    if (!inside) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
+const collapseBlankLines = (text: string): string =>
+  text.replace(/\n{3,}/g, "\n\n").trim();
+
+/** Прежняя выжимка для модели: без разделов, которые код соберёт заново, и без её списка найденного. */
+function buildPreviousSummaryText(text: string): string {
+  const withoutQuestions = dropSection(text, QUESTIONS_HEADING);
+  const withoutSources = dropSection(withoutQuestions, SOURCES_HEADING);
+  return collapseBlankLines(dropSection(withoutSources, MODEL_SOURCES_HEADING));
+}
+
+/** Ход для модели без строк `📚` найденного поиском: их модель выдаёт за источники. */
+const buildTurnText = (text: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !line.startsWith("- 📚 "))
+    .join("\n");
+
+/**
+ * Сжимаемые блоки текстом для модели. Прежняя выжимка идёт без своего заголовка
+ * `[s1] Выжимка ходов…`: модель переписывала его в новую выжимку с другими номерами.
+ */
+export function buildSummaryPromptText(blocks: readonly Block[]): string {
+  const describe = (block: Block): string =>
+    block.kind === "summary"
+      ? `Прежняя выжимка:\n${buildPreviousSummaryText(block.text)}`
+      : `${blockLabel(block)}\n${buildTurnText(block.text)}`;
+  return blocks.map(describe).join("\n\n");
+}
+
+/** Заголовок блока конспекта, который модель повторила строкой в выжимке. */
+const ECHOED_LABEL = /^\[s\d+\] Выжимка ходов .*$/;
+
+/** Ответ модели без её списка найденного и без повторённых заголовков блоков. */
+export function cleanModelSummary(summary: string): string {
+  const withoutSources = dropSection(summary, MODEL_SOURCES_HEADING);
+  const lines = withoutSources.split("\n");
+  const withoutEchoes = lines.filter((line) => !ECHOED_LABEL.test(line.trim()));
+  return collapseBlankLines(withoutEchoes.join("\n"));
+}
+
 /**
  * Выжимка с разделами, которые собирает код: пометки на непроцитированных страницах,
  * «Мои вопросы» дословно и «Источники» — только процитированное.
@@ -194,7 +251,7 @@ export function addSummaryFacts(
 ): string {
   const questions = findQuestions(blocks);
   const sources = findCitedSources(blocks);
-  const marked = markUncitedPages(summary.trim(), sources);
+  const marked = markUncitedPages(cleanModelSummary(summary), sources);
   const questionsPart =
     questions.length === 0
       ? ""
