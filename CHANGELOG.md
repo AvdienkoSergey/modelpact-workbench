@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.11.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.10.1...v1.11.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** give the model only the tools that match the question, picked by embeddings from the subject and the core ([c0fffb6](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c0fffb6f1ce10c4d6f44fe5249cd85f1533f01a0))
+* **chat:** give the model only the tools that match the question, picked by embeddings from the subject and the core ([42dc30a](https://github.com/AvdienkoSergey/modelpact-workbench/commit/42dc30a37820e3d6a9d0946df803a92eddc13ff7))
+
 ## [1.10.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.10.0...v1.10.1) (2026-12-15)
 
 
