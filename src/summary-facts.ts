@@ -11,6 +11,12 @@
  * или поправка проверки назвала её после «→», и та же страница есть среди найденных
  * в библиотеке для этого хода (строки `📚 [1] library/…, стр. 25`).
  */
+import {
+  BRACKET_CITE,
+  findBookPath,
+  findBookCites,
+  parsePages,
+} from "./book-ref.js";
 import { blockLabel, type Block } from "./notes.js";
 
 const QUESTIONS_HEADING = "#### Мои вопросы";
@@ -59,25 +65,8 @@ export function findQuestions(blocks: readonly Block[]): Question[] {
 
 // ── Источники ───────────────────────────────────────────────────────────────
 
-/** Диапазон длиннее — скорее опечатка или год, чем страницы: берём только первое число. */
-const MAX_PAGE_RANGE = 50;
-
-/** Страницы из записи `стр. 25`, `стр. 25, 26`, `стр. 25–27`. */
-function parsePages(text: string): number[] {
-  const ranges = [...text.matchAll(/(\d+)(?:\s*[–-]\s*(\d+))?/g)];
-  return ranges.flatMap((m) => {
-    const from = Number(m[1]);
-    const to = m[2] === undefined ? from : Number(m[2]);
-    if (to < from || to - from > MAX_PAGE_RANGE) return [from];
-    return Array.from({ length: to - from + 1 }, (_, i) => from + i);
-  });
-}
-
-/** Ссылки в квадратных скобках `[кто угодно, стр. 25, 26]` → номера страниц. */
-const BRACKET_CITE = /\[[^[\]]*?,\s*стр\.\s*([\d\s,–-]+)\]/g;
-
 const pagesInBrackets = (text: string): number[] =>
-  [...text.matchAll(BRACKET_CITE)].flatMap((m) => parsePages(m[1]!));
+  findBookCites(text).flatMap((cite) => cite.pages);
 
 /** Текст ответа без блока «Расчёты и источники». */
 const answerBody = (text: string): string => text.split("<details>")[0]!;
@@ -111,6 +100,17 @@ function citedPages(text: string): Set<number> {
 function foundPages(text: string): CitedFile[] {
   const lines = [...text.matchAll(/📚 \[\d+\] (.+?), стр\. (\d+)/g)];
   return lines.map((m) => ({ path: m[1]!.trim(), pages: [Number(m[2])] }));
+}
+
+/** Все файлы, которые сжатые ходы нашли или процитировали: по ним узнаётся книга ссылки. */
+export function findKnownFiles(blocks: readonly Block[]): CitedFile[] {
+  const files = blocks.flatMap((block): CitedFile[] => {
+    if (block.kind === "summary")
+      return parseSourceLines(findSection(block.text, SOURCES_HEADING));
+    if (block.role !== "assistant") return [];
+    return foundPages(block.text);
+  });
+  return mergeByFile(files);
 }
 
 /** Процитированные страницы одного ответа: найденные в библиотеке, на которые ответ сослался. */
@@ -163,21 +163,41 @@ export function findSection(text: string, heading: string): string {
   return next < 0 ? body : body.slice(0, next);
 }
 
+/** Процитирована ли страница: в своей книге, а если книгу не узнать — в любой. */
+function isCitedPage(
+  book: string,
+  page: number,
+  sources: readonly CitedFile[],
+  known: readonly CitedFile[],
+): boolean {
+  const knownPaths = known.map((file) => file.path);
+  const path = findBookPath(book, page, knownPaths, sources);
+  const candidates =
+    path === null ? sources : sources.filter((file) => file.path === path);
+  return candidates.some((file) => file.pages.includes(page));
+}
+
 /**
- * Ссылка выжимки на страницу, которой нет среди процитированных, получает пометку: модель
- * могла взять её из найденного поиском, а не из ответа.
+ * Ссылка выжимки на страницу, которой нет среди процитированных в этой книге, получает пометку:
+ * модель могла взять её из найденного поиском или перепутать книгу (Purcell 10 вместо Borisov 10).
+ * `known` — все файлы, которые ходы нашли или процитировали: по ним имя книги узнаётся как файл.
  */
 export function markUncitedPages(
   summary: string,
   sources: readonly CitedFile[],
+  known: readonly CitedFile[] = sources,
 ): string {
-  const cited = new Set(sources.flatMap((file) => file.pages));
-  return summary.replace(BRACKET_CITE, (cite, pagesText: string) => {
-    const pages = parsePages(pagesText);
-    const unknown = pages.filter((page) => !cited.has(page));
-    if (unknown.length === 0) return cite;
-    return `${cite} ⚠ не цитировалось: стр. ${unknown.join(", ")}`;
-  });
+  return summary.replace(
+    BRACKET_CITE,
+    (cite, book: string, pagesText: string) => {
+      const pages = parsePages(pagesText);
+      const unknown = pages.filter(
+        (page) => !isCitedPage(book.trim(), page, sources, known),
+      );
+      if (unknown.length === 0) return cite;
+      return `${cite} ⚠ не цитировалось: стр. ${unknown.join(", ")}`;
+    },
+  );
 }
 
 const describeQuestions = (questions: readonly Question[]): string =>
@@ -230,15 +250,66 @@ export function buildSummaryPromptText(blocks: readonly Block[]): string {
   return blocks.map(describe).join("\n\n");
 }
 
+/** Команды LaTeX, которые модель пишет вместо символов: в конспекте Markdown их не рисует. */
+const LATEX_SYMBOLS: Readonly<Record<string, string>> = {
+  rightarrow: "→",
+  to: "→",
+  leftarrow: "←",
+  leftrightarrow: "↔",
+  Rightarrow: "⇒",
+  Leftarrow: "⇐",
+  Leftrightarrow: "⇔",
+  times: "×",
+  cdot: "·",
+  approx: "≈",
+  sim: "~",
+  neq: "≠",
+  ne: "≠",
+  leq: "≤",
+  le: "≤",
+  geq: "≥",
+  ge: "≥",
+  pm: "±",
+  infty: "∞",
+  degree: "°",
+  Omega: "Ω",
+  mu: "μ",
+  Delta: "Δ",
+  varphi: "φ",
+  phi: "φ",
+  pi: "π",
+};
+
+const LATEX_COMMAND = /\\([A-Za-z]+)(?![A-Za-z])/g;
+
+/**
+ * `$…$` в одной строке без команд LaTeX и без пробела у знаков доллара (как пишут формулы):
+ * знаки доллара лишние. Пробел у доллара — скорее цены: `$5 и $6` не трогаем.
+ */
+const PLAIN_MATH = /\$([^$\\\s](?:[^$\\\n]{0,78}[^$\\\s])?)\$/g;
+
+/**
+ * Символы вместо команд LaTeX: `$\rightarrow$` → `→`, `$U = I \cdot R$` → `U = I · R`.
+ * Незнакомые команды и формулы с ними остаются как есть.
+ */
+export function replaceLatexSymbols(text: string): string {
+  const withSymbols = text.replace(
+    LATEX_COMMAND,
+    (command, name: string) => LATEX_SYMBOLS[name] ?? command,
+  );
+  return withSymbols.replace(PLAIN_MATH, (_, inner: string) => inner.trim());
+}
+
 /** Заголовок блока конспекта, который модель повторила строкой в выжимке. */
 const ECHOED_LABEL = /^\[s\d+\] Выжимка ходов .*$/;
 
-/** Ответ модели без её списка найденного и без повторённых заголовков блоков. */
+/** Ответ модели без её списка найденного, без повторённых заголовков блоков и без команд LaTeX. */
 export function cleanModelSummary(summary: string): string {
   const withoutSources = dropSection(summary, MODEL_SOURCES_HEADING);
   const lines = withoutSources.split("\n");
   const withoutEchoes = lines.filter((line) => !ECHOED_LABEL.test(line.trim()));
-  return collapseBlankLines(withoutEchoes.join("\n"));
+  const withSymbols = replaceLatexSymbols(withoutEchoes.join("\n"));
+  return collapseBlankLines(withSymbols);
 }
 
 /**
@@ -251,7 +322,8 @@ export function addSummaryFacts(
 ): string {
   const questions = findQuestions(blocks);
   const sources = findCitedSources(blocks);
-  const marked = markUncitedPages(cleanModelSummary(summary), sources);
+  const known = findKnownFiles(blocks);
+  const marked = markUncitedPages(cleanModelSummary(summary), sources, known);
   const questionsPart =
     questions.length === 0
       ? ""
