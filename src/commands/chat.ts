@@ -748,6 +748,9 @@ export function createChatCommands(
       for (const rule of all)
         line(describeRule(rule, fired.includes(rule.name)));
       for (const problem of problems) line(warn(`  ! rules.md: ${problem}`));
+      const tools = bench.toolNames();
+      const toolList = tools.length === 0 ? "нет" : tools.join(", ");
+      line(muted(`инструменты последнего хода: ${toolList}`));
     },
     notes: showNotes,
     save: (arg) => save(arg),
