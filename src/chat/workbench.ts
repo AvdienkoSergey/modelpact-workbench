@@ -55,7 +55,13 @@ import {
   WRITE_HINT_TAG,
 } from "./claims.js";
 import { stripLeaks } from "./leaks.js";
-import { FACTS_SUMMARY, renderRemarks, type Remark } from "../notes.js";
+import {
+  appendRemarksToTurn,
+  FACTS_SUMMARY,
+  renderRemarks,
+  type Remark,
+} from "../notes.js";
+import { Conversation } from "./conversation.js";
 import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
@@ -107,6 +113,8 @@ export interface WorkbenchIO {
   readonly warn: (text: string) => void;
   /** Картинка от инструмента; без неё (тесты) картинки молча пропускаются. */
   readonly showImage?: ToolContext["showImage"];
+  /** Разговор закончился (/open, /new, /project, /compact): его фоновые задачи решают, куда им теперь. */
+  readonly endConversation?: (ended: Conversation) => void;
 }
 
 interface TurnBase {
@@ -409,8 +417,20 @@ function readSubjectRules(subject: Subject): {
   };
 }
 
-/** Факты хода и номер ответа в истории. */
-export type AnsweredTurn = TurnFacts & { readonly index: number };
+/** Факты ответа и его адрес: разговор и номер в его истории (chat/conversation.ts). */
+export type AnsweredTurn = TurnFacts & {
+  readonly index: number;
+  readonly conversation: Conversation;
+};
+
+/** Куда легли замечания проверки к ответу. */
+export type RemarkPlace =
+  /** В память разговора: уйдут в конспект при сохранении. */
+  | { readonly kind: "memory" }
+  /** Ответ уже в конспекте: дописаны прямо в файл под ход. */
+  | { readonly kind: "note"; readonly path: string }
+  /** Ответ не сохранён и разговор сменился, конспект удалён или ход из него убран. */
+  | { readonly kind: "lost"; readonly reason: string };
 
 /** Всё, что ход знает до вызова модели. */
 interface PreparedTurn {
@@ -484,6 +504,8 @@ export class Workbench {
   /** Факты хода по номеру ответа в истории — для конспекта («Расчёты и источники»). */
   #facts = new Map<number, TurnFacts>();
   #last: AnsweredTurn | null = null;
+  /** Текущий разговор; заменяется в start(). */
+  #conversation = new Conversation();
   /** Чем ходить в Ollama: обычный fetch или счётчик `wb bench` (bench/meter.ts). */
   readonly #fetch: typeof globalThis.fetch;
   /** Правила ядра и предмета (rules.ts) и ошибки в файле предмета. */
@@ -571,6 +593,8 @@ export class Workbench {
 
   /** Новый чат: пометки, замечания, факты и поправка прошлых ходов к истории больше не относятся. */
   #forgetTurns(): void {
+    this.#io.endConversation?.(this.#conversation);
+    this.#conversation = new Conversation();
     this.#correction = null;
     this.#truncated.clear();
     this.#remarks.clear();
@@ -896,6 +920,7 @@ export class Workbench {
       rules: turn.rules,
       answer: plainText(history[index]?.content ?? ""),
       index,
+      conversation: this.#conversation,
     };
     this.#facts.set(index, this.#last);
   }
@@ -1178,18 +1203,45 @@ export class Workbench {
     return problem;
   }
 
+  get conversation(): Conversation {
+    return this.#conversation;
+  }
+
   /**
-   * Сохранить замечания проверки к ответу — они попадут в конспект под ним.
-   * Если ответ уже в конспекте или чат сменился, места нет: false.
+   * Сохранить замечания проверки к ответу. Пока ответ не сохранён — в память, они попадут в конспект
+   * под ним. Ответ уже в конспекте (сохранён этим или прошлым разговором) — дописываются в файл.
    */
-  remark(index: number, answer: string, remarks: readonly Remark[]): boolean {
-    const message = this.history()[index];
-    const sameAnswer =
-      message !== undefined && plainText(message.content) === answer;
-    const alreadySaved = index < this.#saved;
-    if (!sameAnswer || alreadySaved) return false;
-    this.#remarks.set(index, [...(this.#remarks.get(index) ?? []), ...remarks]);
-    return true;
+  async remark(
+    facts: AnsweredTurn,
+    remarks: readonly Remark[],
+  ): Promise<RemarkPlace> {
+    if (this.#isUnsavedAnswer(facts)) {
+      this.#remarks.set(facts.index, [
+        ...(this.#remarks.get(facts.index) ?? []),
+        ...remarks,
+      ]);
+      return { kind: "memory" };
+    }
+    const place = facts.conversation.findPlace(facts.index);
+    if (place === null)
+      return { kind: "lost", reason: "ответ не сохранён в конспект" };
+    const outcome = await appendRemarksToTurn(place.path, place.n, remarks);
+    if (outcome.kind === "note-missing")
+      return { kind: "lost", reason: "конспекта больше нет" };
+    if (outcome.kind === "turn-missing")
+      return {
+        kind: "lost",
+        reason: `хода [${place.n}] в конспекте больше нет`,
+      };
+    return { kind: "note", path: place.path };
+  }
+
+  /** Ответ этого разговора, ещё не сохранённый и не заменённый другим текстом. */
+  #isUnsavedAnswer(facts: AnsweredTurn): boolean {
+    if (facts.conversation !== this.#conversation) return false;
+    if (facts.index < this.#saved) return false;
+    const message = this.history()[facts.index];
+    return message !== undefined && plainText(message.content) === facts.answer;
   }
 
   /** Текст сообщения для конспекта: без служебных вставок, с пометкой обрезки, замечаниями и фактами хода. */
@@ -1221,7 +1273,9 @@ export class Workbench {
     };
   }
 
-  markSaved(): void {
+  /** Несохранённые сообщения легли в конспект `path` ходами `turns` (по одному на сообщение). */
+  markSaved(path: string, turns: readonly number[]): void {
+    this.#conversation.placeSaved(this.#saved, path, turns);
     this.#saved = this.history().length;
   }
 

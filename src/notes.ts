@@ -715,6 +715,13 @@ async function decorateTurns(
   return decorated;
 }
 
+/** Что дописано в конспект: номера ходов и номер хода каждого сообщения по порядку. */
+export interface AppendedTurns {
+  readonly from: number;
+  readonly to: number;
+  readonly turns: readonly number[];
+}
+
 /** Дописать сообщения в конец конспекта. Возвращает номера добавленных ходов. */
 export async function appendToNote(
   path: string,
@@ -722,7 +729,7 @@ export async function appendToNote(
   times: readonly string[] = [],
   /** Поменять текст хода перед записью — например, положить картинки под схемы. */
   decorate?: DecorateTurn,
-): Promise<{ from: number; to: number } | null> {
+): Promise<AppendedTurns | null> {
   if (messages.length === 0) return null;
   const note = await readNote(path);
   const first = lastTurn(note) + 1;
@@ -733,7 +740,53 @@ export async function appendToNote(
     header: note.header,
     blocks: [...note.blocks, ...blocks],
   });
-  return { from: first, to: lastTurn({ header: "", blocks }) };
+  return {
+    from: first,
+    to: lastTurn({ header: "", blocks }),
+    turns: blocks.map((block) => block.n),
+  };
+}
+
+/** Текст ответа с замечаниями: они встают под ответом, перед «Расчётами и источниками». */
+export function insertRemarks(
+  text: string,
+  remarks: readonly Remark[],
+): string {
+  const rendered = renderRemarks(remarks);
+  if (rendered === "") return text;
+  const facts = (text.match(FACTS_BLOCK) ?? []).map((block) => block.trim());
+  return [withoutFacts(text), rendered, ...facts].join("\n\n");
+}
+
+/** Куда легли замечания, которые пришли после сохранения хода. */
+export type RemarksOutcome =
+  | { readonly kind: "written" }
+  | { readonly kind: "note-missing" }
+  | { readonly kind: "turn-missing" };
+
+/**
+ * Дописать замечания под ответ хода `n` прямо в файле конспекта. Файла нет (удалён) или хода нет
+ * (сжат /squeeze, вычищен руками) — ничего не пишем и говорим почему.
+ */
+export async function appendRemarksToTurn(
+  path: string,
+  n: number,
+  remarks: readonly Remark[],
+): Promise<RemarksOutcome> {
+  const found = await exists(path);
+  if (!found) return { kind: "note-missing" };
+  const note = await readNote(path);
+  const isAnswer = (block: Block): boolean =>
+    block.kind === "turn" && block.role === "assistant" && block.n === n;
+  const answer = note.blocks.find(isAnswer);
+  if (answer === undefined) return { kind: "turn-missing" };
+  const blocks = note.blocks.map((block) =>
+    block === answer
+      ? { ...block, text: insertRemarks(block.text, remarks) }
+      : block,
+  );
+  await writeNote(path, { header: note.header, blocks });
+  return { kind: "written" };
 }
 
 /** Копия перед правкой: notes/.history/<имя>-<время>.md. Хранятся `keep` последних копий конспекта, старые удаляются. */
