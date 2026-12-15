@@ -93,8 +93,14 @@ test("a calc case needs the calculator; a question needs the right words", async
 });
 
 test("the summary counts shares and survives the bench file", async () => {
-  const { summarize, describeSummary, appendRecord, readLastRecord } =
-    await import("../src/bench/report.js");
+  const {
+    summarize,
+    describeSummary,
+    appendRecord,
+    readLastRecord,
+    toSavedCase,
+    median,
+  } = await import("../src/bench/report.js");
   const timing = {
     loadSeconds: 0,
     promptTokens: 100,
@@ -108,11 +114,12 @@ test("the summary counts shares and survives the bench file", async () => {
     id: "x",
     task: { question: "", tool: "x", args: {}, answer: /1/ },
   };
-  const summary = summarize([
+  const runs = [
     {
       kind: "answered",
       benchCase,
       cost,
+      answer: "верно",
       verdict: {
         kind: "calc",
         right: true,
@@ -124,6 +131,7 @@ test("the summary counts shares and survives the bench file", async () => {
       kind: "answered",
       benchCase,
       cost: { ...cost, seconds: 4 },
+      answer: "неверно",
       verdict: {
         kind: "calc",
         right: false,
@@ -132,13 +140,31 @@ test("the summary counts shares and survives the bench file", async () => {
       },
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
-  ]);
+  ] as const;
+  const summary = summarize(runs);
+  // Неверный ответ сохраняется с текстом, верный — без.
+  assert.equal("answer" in toSavedCase(runs[0]), false);
+  assert.deepEqual(toSavedCase(runs[1]), {
+    kind: "answered",
+    id: "x",
+    verdict: runs[1].verdict,
+    cost: runs[1].cost,
+    answer: "неверно",
+  });
+  // Медиана не даёт одному зависшему ходу решить итог.
+  assert.equal(median([50, 720, 45]), 50);
+  assert.equal(median([1, 2, 3, 4]), 2.5);
+  assert.equal(median([]), 0);
   assert.deepEqual(summary.calculatorCalled, { passed: 1, total: 2 });
   assert.deepEqual(summary.questionsRight, { passed: 0, total: 0 });
   assert.equal(summary.unsourced, 1);
   assert.equal(summary.failed, 1);
-  assert.equal(summary.meanSeconds, 3);
-  assert.match(describeSummary(summary), /калькулятор вызван 1\/2.*сбоев 1/);
+  assert.equal(summary.medianSeconds, 3);
+  assert.equal(summary.medianReadSeconds, 1);
+  assert.match(
+    describeSummary(summary),
+    /калькулятор вызван 1\/2.*чтение 1,0 с.*сбоев 1/,
+  );
 
   const file = join(home, "data", "summary-test.jsonl");
   assert.equal(await readLastRecord(file), null);
@@ -160,25 +186,25 @@ test("the summary counts shares and survives the bench file", async () => {
   assert.equal(await readLastRecord(file), null);
 });
 
-test("the cache is kept when the turn re-reads under half of its prompt", async () => {
+test("the cache is judged by reading time next to a plain follow-up turn", async () => {
   const { isCacheKept } = await import("../src/bench/run.js");
-  const read = (promptTokens: number) => ({
-    promptEstimate: 4000,
-    cost: {
-      seconds: 1,
-      firstTokenSeconds: null,
-      requests: 1,
-      timing: {
-        loadSeconds: 0,
-        promptTokens,
-        promptSeconds: 0,
-        answerTokens: 0,
-        answerSeconds: 0,
-      },
+  // Ollama counts cached tokens too: 4067 tokens in 0.5 s were read from the cache.
+  const turn = (promptSeconds: number) => ({
+    seconds: 1,
+    firstTokenSeconds: null,
+    requests: 1,
+    timing: {
+      loadSeconds: 0,
+      promptTokens: 4067,
+      promptSeconds,
+      answerTokens: 0,
+      answerSeconds: 0,
     },
   });
-  assert.ok(isCacheKept(read(60)));
-  assert.ok(!isCacheKept(read(3900)));
+  const followUp = turn(0.5);
+  assert.ok(isCacheKept(turn(0.4), followUp));
+  assert.ok(isCacheKept(turn(1.8), followUp));
+  assert.ok(!isCacheKept(turn(22), followUp));
 });
 
 test("wb bench runs the subject's cases through the chat and saves the record", async () => {
