@@ -116,7 +116,14 @@ import { guessCommand, resultLine } from "./hints.js";
 import { createChatScreen, isYesAnswer } from "./screen.js";
 import { describeStartupProblems } from "./startup.js";
 import { createRewarmer, planWarmUp, runWarmUp } from "./warmup.js";
-import { thinkingReason, Workbench, type AnsweredTurn } from "./workbench.js";
+import {
+  thinkingReason,
+  Workbench,
+  type AnsweredTurn,
+  type RemarkPlace,
+} from "./workbench.js";
+import type { Conversation } from "./conversation.js";
+import { BackgroundJobs } from "./jobs.js";
 import type { Subject } from "../subject.js";
 
 /** Строка человека — команда, а не вопрос: `/имя`, но не `//` и не абсолютный путь к файлу. */
@@ -251,6 +258,18 @@ export async function chat(
     ...(subject.reviewWords ?? []),
     ...DEFAULT_REVIEW_WORDS,
   ]);
+  /** Фоновые задачи к ответам: результат ложится к своему ответу, даже если разговор сменился. */
+  const jobs = new BackgroundJobs();
+  /** Разговор сменился: задачи к ответам, которые не сохранены ни в один конспект, больше некуда доставить. */
+  const abandonUnsavedJobs = (ended: Conversation): void => {
+    const abandoned = jobs.abandonUnsaved(ended);
+    if (abandoned > 0)
+      line(
+        muted(
+          "☁ фоновая проверка отменена: её ответ не сохранён в конспект, класть её некуда",
+        ),
+      );
+  };
   const bench = new Workbench(
     store,
     {
@@ -268,6 +287,7 @@ export async function chat(
         ),
       warn: (text) => line(warn(`! ${text}`)),
       showImage,
+      endConversation: abandonUnsavedJobs,
     },
     subject,
   );
@@ -382,6 +402,9 @@ export async function chat(
       .catch(() => undefined);
   };
 
+  /** Путь конспекта для экрана: от папки мастерской. */
+  const showPath = (path: string): string => path.slice(HOME.length + 1);
+
   const saveUnsaved = async (): Promise<void> => {
     if (bench.note === null) return;
     const { messages, times } = bench.unsaved();
@@ -403,7 +426,7 @@ export async function chat(
         return done.text;
       },
     );
-    bench.markSaved();
+    bench.markSaved(path, added?.turns ?? []);
     for (const problem of problems)
       line(
         warn(`! ${diagrams.describeNoteProblem(problem)}`),
@@ -411,7 +434,7 @@ export async function chat(
       );
     await indexFile(store, path).catch(() => "skipped");
     await indexProjectReadme(store, bench.project);
-    const where = path.slice(HOME.length + 1);
+    const where = showPath(path);
     if (added === null) {
       line(muted(`нового для сохранения нет (${where})`));
       return;
@@ -422,6 +445,22 @@ export async function chat(
         : `${added.from}–${added.to}`;
     line(good(`✓ ${where}: дописаны ходы ${turns}`));
   };
+  /**
+   * Замечания к ответу — туда, где ответ живёт сейчас: в память разговора или в файл конспекта.
+   * Если места нет, говорим об этом, а не теряем молча.
+   */
+  const keepRemarks = async (
+    facts: AnsweredTurn,
+    remarks: readonly Remark[],
+  ): Promise<RemarkPlace> => {
+    const place = await bench.remark(facts, remarks);
+    if (place.kind === "note")
+      await indexFile(store, place.path).catch(() => "skipped");
+    if (place.kind === "lost")
+      line(muted(`замечания проверки не записаны: ${place.reason}`));
+    return place;
+  };
+
   const hasUnsaved = (): boolean =>
     bench.note !== null && bench.unsaved().messages.length > 0;
   const saveIfUnsaved = async (): Promise<void> => {
@@ -514,7 +553,7 @@ export async function chat(
     const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
     if (quality.layers.length === 0) {
       line(muted(`ℹ ${note} — /review пересчитает или сверит`));
-      bench.remark(facts.index, facts.answer, [{ kind: "note", text: note }]);
+      await keepRemarks(facts, [{ kind: "note", text: note }]);
       return;
     }
 
@@ -545,7 +584,7 @@ export async function chat(
             ? warn(`⚠ ${remark.text}`)
             : muted(`ℹ ${remark.text}`),
         );
-    bench.remark(facts.index, facts.answer, remarks);
+    await keepRemarks(facts, remarks);
     await fixRefuted(facts, escalation.outcomes, signal);
   };
 
@@ -670,7 +709,7 @@ export async function chat(
         ),
       );
     const time = `${review.seconds.toFixed(0)} с · ${describeChecker(review.checker)}`;
-    bench.remark(facts.index, facts.answer, remarksOf(review));
+    await keepRemarks(facts, remarksOf(review));
     if (review.issues.length === 0) {
       line(good(`✓ проверено моделью (${time})`));
       return;
@@ -682,14 +721,15 @@ export async function chat(
   };
 
   /** Слой 1: числа проверяет код, без модели. Замечания идут на экран и в конспект. */
-  const reviewByCode = (facts: AnsweredTurn): readonly Finding[] => {
+  const reviewByCode = async (
+    facts: AnsweredTurn,
+  ): Promise<readonly Finding[]> => {
     const findings = checkAnswer(facts, subject.quantities);
     for (const f of findings)
       line(f.level === "danger" ? bad(findingText(f)) : warn(findingText(f)));
     if (findings.length > 0)
-      bench.remark(
-        facts.index,
-        facts.answer,
+      await keepRemarks(
+        facts,
         findings.map((f) => ({ kind: "fix", text: findingText(f) })),
       );
     return findings;
@@ -724,8 +764,7 @@ export async function chat(
       kind: "fix" as const,
       text: `ссылка ${check.cite.raw}: ${describeCiteFix(check, fix)}`,
     }));
-    if (remarks.length > 0)
-      bench.remark(replaced.index, replaced.answer, remarks);
+    if (remarks.length > 0) await keepRemarks(replaced, remarks);
   };
 
   /** /review: пересчёт калькулятором, если есть числа без источника → проверка чисел кодом → проверка моделью → ссылки на книги. */
@@ -776,7 +815,7 @@ export async function chat(
     const recomputed = await recompute(facts, signal);
     if (signal.aborted) return;
     const final = recomputed ?? facts;
-    const findings = reviewByCode(final);
+    const findings = await reviewByCode(final);
     await reviewByModel(final, findings, signal);
   };
 
@@ -791,7 +830,7 @@ export async function chat(
     if (claim === null) return;
     const warning = `! модель пишет «${claim}», но инструмент записи не вызывался — файл не изменён`;
     line(warn(warning));
-    bench.remark(facts.index, facts.answer, [{ kind: "fix", text: warning }]);
+    await keepRemarks(facts, [{ kind: "fix", text: warning }]);
     line(muted("↻ прошу модель записать файл инструментом…"));
     const answer = startAnswer(false);
     const result = await bench.ask(
@@ -810,21 +849,15 @@ export async function chat(
       line(warn(`! и снова без инструмента: «${again}» — файл не изменён`));
   };
 
-  /**
-   * Автопроверка в фоне (правила: chat/auto-review.ts, quality.ts).
-   * Только облако: локальная проверка заняла бы модель, нужную для следующего вопроса.
-   */
-  let autoCheck: {
-    readonly done: Promise<void>;
-    readonly stop: AbortController;
-    readonly isSettled: () => boolean;
-  } | null = null;
+  // Автопроверка в фоне (правила: chat/auto-review.ts, quality.ts).
+  // Только облако: локальная проверка заняла бы модель, нужную для следующего вопроса.
+  // Задача привязана к своему ответу (chat/jobs.ts): после /open её вердикт ложится в прошлый конспект.
+
   /** Последний вердикт и к какому ответу он: /review по тому же ответу показывает его, а не платит снова. */
   let lastVerdict: {
     readonly facts: AnsweredTurn;
     readonly review: Review;
   } | null = null;
-  const stopAutoCheck = (): void => autoCheck?.stop.abort();
   /** Об отказе облака говорим один раз за сессию, а не после каждого ответа. */
   let cloudFailureTold = false;
 
@@ -853,12 +886,11 @@ export async function chat(
     }));
   };
 
-  /** Вердикт — на экран, в конспект и к следующему вопросу. */
-  const deliverReview = (facts: AnsweredTurn, review: Review): void => {
+  /** Вердикт к ответу открытого разговора — на экран и к следующему вопросу. */
+  const showReview = (review: Review): void => {
     const time = `${review.seconds.toFixed(0)} с · ${describeChecker(review.checker)}`;
     const serious = review.issues.filter(isSerious);
     const minor = review.issues.filter((issue) => !isSerious(issue));
-    bench.remark(facts.index, facts.answer, remarksOf(review));
     if (review.issues.length === 0)
       screen.aside(muted(`☁ ответ проверен (${time}): ошибок нет`));
     if (serious.length > 0)
@@ -874,6 +906,37 @@ export async function chat(
       );
     const correction = formatCorrection(review.issues);
     if (correction !== null) bench.carryCorrection(correction);
+  };
+
+  /**
+   * Вердикт к ответу прошлого разговора (после /open, /new, /project): на экран — одна строка,
+   * замечания уже в его конспекте. К следующему вопросу он не идёт: у этого разговора другой ответ.
+   */
+  const showElsewhereReview = (review: Review, place: RemarkPlace): void => {
+    if (place.kind !== "note") return;
+    const verdict =
+      review.issues.length === 0
+        ? "ошибок нет"
+        : `замечаний: ${review.issues.length}`;
+    screen.aside(
+      muted(
+        `☁ проверка ответа из прошлого разговора (${verdict}) дописана в ${showPath(place.path)}`,
+      ),
+    );
+  };
+
+  /** Вердикт — в конспект его ответа; на экран и к вопросу — только если разговор тот же. */
+  const deliverReview = async (
+    facts: AnsweredTurn,
+    review: Review,
+  ): Promise<void> => {
+    const place = await keepRemarks(facts, remarksOf(review));
+    if (facts.conversation !== bench.conversation) {
+      showElsewhereReview(review, place);
+      return;
+    }
+    lastVerdict = { facts, review };
+    showReview(review);
   };
 
   const runAutoCheck = async (
@@ -903,8 +966,7 @@ export async function chat(
       return;
     }
     if (saveVerdicts) await keepVerdict(facts, reasons, checked.review);
-    lastVerdict = { facts, review: checked.review };
-    deliverReview(facts, checked.review);
+    await deliverReview(facts, checked.review);
   };
 
   /** Запускает проверку, если так велят правила. Без терминала (скрипт, тест) ждёт её: порядок вывода должен быть постоянным. */
@@ -927,27 +989,39 @@ export async function chat(
     );
     if (reasons.length === 0) return;
     line(muted(`☁ проверяю ответ в фоне (${reasons.join(", ")})…`));
-    const stop = new AbortController();
     const saveVerdicts = quality.autoReview.saveVerdicts;
-    let settled = false;
-    const done = runAutoCheck(facts, reasons, stop.signal, saveVerdicts)
-      .catch((error: unknown) => {
-        if (!stop.signal.aborted)
+    const run = async (signal: AbortSignal): Promise<void> => {
+      try {
+        await runAutoCheck(facts, reasons, signal, saveVerdicts);
+      } catch (error) {
+        if (!signal.aborted)
           screen.aside(warn(`! автопроверка: ${describeError(error)}`));
-      })
-      .finally(() => (settled = true));
-    autoCheck = { done, stop, isSettled: () => settled };
+      }
+    };
+    const done = jobs.start(facts, run);
     if (!tty) await done;
   };
 
-  /** Следующий вопрос ждёт проверку прошлого ответа: её поправка должна уйти вместе с ним. */
+  /** Следующий вопрос ждёт проверку прошлого ответа этого разговора: её поправка должна уйти вместе с ним. */
   const finishAutoCheck = async (): Promise<void> => {
-    if (autoCheck === null) return;
-    const pending = autoCheck;
-    autoCheck = null;
-    if (!pending.isSettled())
+    const conversation = bench.conversation;
+    if (jobs.countRunning(conversation) > 0)
       line(muted("☁ дожидаюсь проверки прошлого ответа…"));
-    await pending.done;
+    await jobs.settle(conversation);
+  };
+
+  /**
+   * Выход: фоновые проверки уже оплачены, их замечания дописываются в конспект. Ответы без конспекта
+   * ждать незачем. Ctrl+C бросает всё.
+   */
+  const finishAllJobs = async (): Promise<void> => {
+    abandonUnsavedJobs(bench.conversation);
+    if (jobs.countAll() === 0) return;
+    line(muted("☁ дожидаюсь фоновой проверки… (Ctrl+C — бросить)"));
+    busy = new AbortController();
+    busy.signal.addEventListener("abort", () => jobs.abortAll());
+    await jobs.drain();
+    busy = null;
   };
 
   const turn = async (text: string): Promise<void> => {
@@ -1134,7 +1208,7 @@ export async function chat(
     }
     await turn(found.text);
   }
-  stopAutoCheck();
+  await finishAllJobs();
   await publish({ kind: "closed" });
   bench.close();
   rl.close();
