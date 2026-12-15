@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.6.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.5.0...v1.6.0) (2026-12-15)
+
+
+### Features
+
+* **squeeze:** fix unconfirmed citations from the whole library or drop them; sources follow the final citations ([a4b36f5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a4b36f58f09a4d907e02cf041815dc7c76d3cd9c))
+* **squeeze:** replace an unconfirmed citation with a page the model confirms anywhere in the library, or drop it, and list sources from the final citations ([a80c6b6](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a80c6b6e55b45e0475b096d4042232ee774d4396))
+
 ## [1.5.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.4.0...v1.5.0) (2026-12-15)
 
 
