@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.1.0...v1.2.0) (2026-12-15)
+
+
+### Features
+
+* **notes:** /squeeze keeps my questions and only cited pages by code ([9996649](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9996649be13983004b9c850746df4c1152e3368d))
+* **notes:** /squeeze keeps my questions and only cited pages by code ([5bed4e1](https://github.com/AvdienkoSergey/modelpact-workbench/commit/5bed4e1fb774ac4a75a07d100e96bdfbd7e39756))
+
 ## [1.1.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.0.2...v1.1.0) (2026-12-15)
 
 
