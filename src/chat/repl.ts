@@ -62,6 +62,7 @@ import {
 } from "../ui/index.js";
 import { findPaths, loadAttachment } from "./attachments.js";
 import {
+  buildUnsourcedNote,
   checkAnswer,
   isNumberFinding,
   judgeRecompute,
@@ -477,6 +478,19 @@ export async function chat(
 
   const unsourcedOf = (facts: AnsweredTurn): readonly NumberFinding[] =>
     checkAnswer(facts, subject.quantities).filter(isNumberFinding);
+
+  /**
+   * Числа из общих знаний модели — на экран и пометкой в конспект под ответом. Проверка кодом,
+   * без модели: ход не дорожает. /review потом может пересчитать их калькулятором.
+   */
+  const markUnsourced = (): void => {
+    const facts = bench.lastFacts();
+    if (facts === null) return;
+    const note = buildUnsourcedNote(unsourcedOf(facts));
+    if (note === null) return;
+    line(muted(`ℹ ${note} — /review пересчитает или сверит`));
+    bench.remark(facts.index, facts.answer, [{ kind: "note", text: note }]);
+  };
 
   /**
    * Вся математика — через калькулятор: если в ответе есть числа без источника (посчитаны в уме или
@@ -895,6 +909,7 @@ export async function chat(
         );
       if (result.ok && !busy.signal.aborted)
         await recheckFileClaim(busy.signal);
+      if (result.ok) markUnsourced();
       if (result.ok && !busy.signal.aborted) await startAutoCheck();
     } finally {
       busy = null;

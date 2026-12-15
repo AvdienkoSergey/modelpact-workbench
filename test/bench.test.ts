@@ -136,6 +136,26 @@ test("a number from a turn rule has a source; the rest are listed as written", a
   assert.deepEqual(withRule.unsourced, ["70 мА"]);
 });
 
+test("numbers from general knowledge become one note under the answer", async () => {
+  const { buildUnsourcedNote } = await import("../src/chat/check.js");
+  const unsourced = (raw: string) => ({
+    kind: "unsourced" as const,
+    level: "error" as const,
+    raw,
+    text: `${raw} — нет ни в расчёте`,
+  });
+  assert.equal(
+    buildUnsourcedNote([
+      unsourced("4,7 кОм"),
+      unsourced("2,2 кОм"),
+      unsourced("4,7 кОм"),
+      { kind: "link", level: "error", text: "ссылка [3]" },
+    ]),
+    "Без источника, из общих знаний модели: 4,7 кОм, 2,2 кОм",
+  );
+  assert.equal(buildUnsourcedNote([]), null);
+});
+
 test("the summary counts shares and survives the bench file", async () => {
   const {
     summarize,
