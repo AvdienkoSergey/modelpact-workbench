@@ -8,6 +8,7 @@
 import { resolve } from "node:path";
 
 import { chat } from "./chat/repl.js";
+import { benchCommand, parseBenchOptions } from "./commands/bench.js";
 import { doctor } from "./commands/doctor.js";
 import {
   addBookCommand,
@@ -200,6 +201,7 @@ const CLI_USAGE = [
   "wb plan <цель>  план уроков к цели по графу",
   "wb doctor     проверить Node, Ollama, модели, терминал и что ещё нужно",
   "wb doctor --models  замерить, годятся ли выбранные модели: скорость, длинный разговор, калькуляторы, знания (пара минут)",
+  "wb bench [--runs N] [--no-cache]  замерить чат на эталонных заданиях: калькулятор, верность, время, кэш Ollama → data/harness-bench.jsonl",
   "wb tune       подобрать окно контекста под этот компьютер",
   "wb side       боковая панель: проект, конспекты, навыки, контекст",
   "wb ghostty    открыть мастерскую в новом окне Ghostty (картинки и боковая панель)",
@@ -237,6 +239,10 @@ async function runWithStore(
         addBookCommand(rest, store, libraryOf(subject)),
       );
     else if (command === "search") await searchLibrary(store, args);
+    else if (command === "bench")
+      return await exitCodeOf(() =>
+        benchCommand(store, subject, parseBenchOptions(rest)),
+      );
     else if (command === "review-note") {
       if (rest.length === 0) {
         out(muted("wb review-note <путь к конспекту.md>"));

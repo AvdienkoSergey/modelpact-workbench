@@ -1,0 +1,254 @@
+/**
+ * Тесты `wb bench`: счётчики Ollama, вердикты заданий, итог и файл замеров, прогон через чат.
+ *
+ * Зачем: если сломается, замер «до и после» правки харнеса будет врать — и решения о шагах хода
+ * примутся по неверным числам.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+
+import { startFakeOllama, type FakeOllama } from "./fake-ollama.js";
+
+let fake: FakeOllama;
+let home: string;
+
+before(async () => {
+  fake = await startFakeOllama();
+  home = await mkdtemp(join(tmpdir(), "wb-bench-"));
+  process.env.WB_OLLAMA_HOST = fake.url;
+  process.env.WB_HOME = home;
+});
+
+after(() => fake.close());
+
+const facts = (answer: string, tools: string[] = []) => ({
+  question: "вопрос",
+  tools: tools.map((name) => ({ name, args: {}, result: "" })),
+  fragments: [],
+  attachments: [],
+  context: [],
+  answer,
+});
+
+test("the meter reads Ollama counters from the last line of a streamed answer", async () => {
+  const { createChatMeter, parseLastLine, sumTimings } =
+    await import("../src/bench/meter.js");
+  assert.deepEqual(parseLastLine('{"a":1}\n{"b":2}\n\n'), { b: 2 });
+  assert.equal(parseLastLine("не json"), null);
+
+  const meter = createChatMeter();
+  const response = await meter.fetch(`${fake.url}/api/chat`, {
+    method: "POST",
+    body: JSON.stringify({
+      model: "gemma4:12b",
+      messages: [{ role: "user", content: "привет" }],
+    }),
+  });
+  assert.match(await response.text(), /"content":"мастерской."/);
+  const [timing] = await meter.take();
+  assert.equal(timing!.promptTokens, 1200);
+  assert.equal(timing!.answerTokens, 80);
+  assert.deepEqual(await meter.take(), []);
+  assert.equal(sumTimings([timing!, timing!]).promptSeconds, 4);
+});
+
+test("a calc case needs the calculator; a question needs the right words", async () => {
+  const { judgeCase } = await import("../src/bench/cases.js");
+  const { NO_QUANTITIES } = await import("../src/chat/check.js");
+  const calc = {
+    kind: "calc" as const,
+    id: "led_resistor",
+    task: {
+      question: "резистор?",
+      tool: "led_resistor",
+      args: {},
+      answer: /150/,
+    },
+  };
+  assert.deepEqual(
+    judgeCase(calc, facts("Нужно 150 Ом", ["led_resistor"]), NO_QUANTITIES),
+    { kind: "calc", right: true, calculator: "called", unsourced: 0 },
+  );
+  const inHead = judgeCase(calc, facts("Нужно 150 Ом"), NO_QUANTITIES);
+  assert.equal(inHead.kind === "calc" && inHead.calculator, "skipped");
+
+  const question = {
+    kind: "question" as const,
+    id: "литий",
+    question: {
+      topic: "литий",
+      question: "до скольки?",
+      must: [/4[.,]2/],
+      mustNot: [/4[.,]5/],
+    },
+  };
+  assert.equal(judgeCase(question, facts("4.2 В"), NO_QUANTITIES).right, true);
+  assert.equal(
+    judgeCase(question, facts("4.2 или 4.5 В"), NO_QUANTITIES).right,
+    false,
+  );
+});
+
+test("the summary counts shares and survives the bench file", async () => {
+  const { summarize, describeSummary, appendRecord, readLastRecord } =
+    await import("../src/bench/report.js");
+  const timing = {
+    loadSeconds: 0,
+    promptTokens: 100,
+    promptSeconds: 1,
+    answerTokens: 10,
+    answerSeconds: 1,
+  };
+  const cost = { seconds: 2, firstTokenSeconds: 1, requests: 2, timing };
+  const benchCase = {
+    kind: "calc" as const,
+    id: "x",
+    task: { question: "", tool: "x", args: {}, answer: /1/ },
+  };
+  const summary = summarize([
+    {
+      kind: "answered",
+      benchCase,
+      cost,
+      verdict: {
+        kind: "calc",
+        right: true,
+        calculator: "called",
+        unsourced: 1,
+      },
+    },
+    {
+      kind: "answered",
+      benchCase,
+      cost: { ...cost, seconds: 4 },
+      verdict: {
+        kind: "calc",
+        right: false,
+        calculator: "skipped",
+        unsourced: 0,
+      },
+    },
+    { kind: "failed", benchCase, error: "Ollama не отвечает" },
+  ]);
+  assert.deepEqual(summary.calculatorCalled, { passed: 1, total: 2 });
+  assert.deepEqual(summary.questionsRight, { passed: 0, total: 0 });
+  assert.equal(summary.unsourced, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.meanSeconds, 3);
+  assert.match(describeSummary(summary), /калькулятор вызван 1\/2.*сбоев 1/);
+
+  const file = join(home, "data", "summary-test.jsonl");
+  assert.equal(await readLastRecord(file), null);
+  const record = {
+    at: "2026-12-15T10:00:00.000Z",
+    model: "gemma4:12b",
+    contextWindow: 8192,
+    promptTokens: 3200,
+    summary,
+    cases: [],
+    cache: { kind: "skipped" as const },
+  };
+  await appendRecord(file, record);
+  await appendRecord(file, { ...record, at: "2026-12-15T11:00:00.000Z" });
+  const last = await readLastRecord(file);
+  assert.equal(last?.at, "2026-12-15T11:00:00.000Z");
+  assert.deepEqual(last.summary, summary);
+  await writeFile(file, '{"at":"x","summary":{"old":true}}\n');
+  assert.equal(await readLastRecord(file), null);
+});
+
+test("the cache is kept when the turn re-reads under half of its prompt", async () => {
+  const { isCacheKept } = await import("../src/bench/run.js");
+  const read = (promptTokens: number) => ({
+    promptEstimate: 4000,
+    cost: {
+      seconds: 1,
+      firstTokenSeconds: null,
+      requests: 1,
+      timing: {
+        loadSeconds: 0,
+        promptTokens,
+        promptSeconds: 0,
+        answerTokens: 0,
+        answerSeconds: 0,
+      },
+    },
+  });
+  assert.ok(isCacheKept(read(60)));
+  assert.ok(!isCacheKept(read(3900)));
+});
+
+test("wb bench runs the subject's cases through the chat and saves the record", async () => {
+  const { benchCommand, parseBenchOptions, BENCH_FILE } =
+    await import("../src/commands/bench.js");
+  const { defineSubject } = await import("../src/subject.js");
+  const { NO_QUANTITIES } = await import("../src/chat/check.js");
+  const { NO_REVIEWER_BRIEF } = await import("../src/chat/review.js");
+  const { defineTool, objectSchema } = await import("../src/tools/define.js");
+  const divider = defineTool({
+    name: "voltage_divider",
+    description: "Делитель напряжения",
+    inputSchema: objectSchema({ properties: {} }),
+    run: () => "Делитель\nVout = 3.84 V",
+  });
+  const subject = defineSubject({
+    id: "test",
+    title: "Тест",
+    persona: "Ты помощник.",
+    summaryFocus: "Сожми.",
+    project: {
+      noun: { one: "проект", of: "проекта", many: "проектов" },
+      template: "# {{name}}",
+      example: "пример",
+      files: "заметки",
+      sampleFile: "notes.md",
+    },
+    quantities: NO_QUANTITIES,
+    reviewer: NO_REVIEWER_BRIEF,
+    tools: () => [divider],
+    modelCheck: {
+      tools: () => [divider],
+      toolTasks: [
+        {
+          question: "Делитель напряжения: 12 В, 10 кОм и 4.7 кОм?",
+          tool: "voltage_divider",
+          args: {},
+          answer: /3\.84/,
+        },
+      ],
+      questions: [
+        {
+          topic: "литий",
+          question: "До какого напряжения заряжают литий-ионную ячейку?",
+          must: [/4[.,]2/],
+        },
+      ],
+      reviewerCases: [],
+    },
+  });
+
+  assert.deepEqual(parseBenchOptions(["--runs", "3", "--no-cache"]), {
+    runs: 3,
+    cache: false,
+  });
+  assert.deepEqual(parseBenchOptions(["--runs", "ноль"]), {
+    runs: 1,
+    cache: true,
+  });
+
+  const ok = await benchCommand({} as never, subject, { runs: 1, cache: true });
+  assert.ok(ok);
+  const lines = (await readFile(BENCH_FILE, "utf8")).trim().split("\n");
+  const record = JSON.parse(lines.at(-1)!) as {
+    summary: { calculatorCalled: unknown; calcRight: unknown };
+    cases: { kind: string; cost?: { requests: number } }[];
+    cache: { kind: string };
+  };
+  assert.deepEqual(record.summary.calculatorCalled, { passed: 1, total: 1 });
+  assert.deepEqual(record.summary.calcRight, { passed: 1, total: 1 });
+  assert.equal(record.cases[0]!.cost!.requests, 2);
+  assert.equal(record.cache.kind, "measured");
+});
