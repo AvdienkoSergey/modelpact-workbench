@@ -33,6 +33,8 @@ export interface Fragment {
   /** Номер, под которым модель видит фрагмент: [1], [2]… */
   readonly n: number;
   readonly cite: string;
+  /** Файл библиотеки, откуда фрагмент. */
+  readonly path: string;
   readonly page: number | null;
   readonly text: string;
 }

@@ -79,6 +79,12 @@ import {
   verdictRecord,
 } from "./auto-review.js";
 import { findUnbackedFileClaim } from "./claims.js";
+import { makeCiteFixer } from "../cite-fixer.js";
+import {
+  describeCiteFix,
+  findFragmentPages,
+  replaceFragmentNumbers,
+} from "../citation-check.js";
 import { createLeakFilter } from "./leaks.js";
 import {
   isSerious,
@@ -169,6 +175,8 @@ async function readProjectReadme(project: string | null): Promise<string> {
 }
 
 /** Каждая автопроверка: вопрос, ответ, причины, вердикт — база, по которой подстраивать quality.ts. */
+/** Сколько ссылок ответа проверять по /review: каждая — один-два запроса к модели. */
+const MAX_ANSWER_CITES = 3;
 const VERDICTS_FILE = resolve(config.paths.data, "reviews.jsonl");
 
 const isQuitCommand = (text: string): boolean =>
@@ -252,6 +260,16 @@ export async function chat(
   );
 
   let busy: AbortController | null = null;
+  /** Ссылки ответа на книги сверяются с библиотекой по /review. */
+  const citeFixer = makeCiteFixer({
+    store,
+    askOnce: (prompt) => bench.askOnce(prompt),
+    minScore: config.rag.minScore,
+    report: {
+      progress: (text) => line(muted(text)),
+      warn: (text) => line(warn(text)),
+    },
+  });
   /** Облачные модели для проверки; null при WB_CLOUD=off — тогда ничего не уходит с этого компьютера. */
   const cloud = config.cloud.enabled ? createCloud(cloudSettings()) : null;
   /** Схемы этого чата: /diagram <номер>. Значение заменяется после каждого хода. */
@@ -567,6 +585,34 @@ export async function chat(
     return findings;
   };
 
+  /**
+   * Ссылки ответа на книги: номера фрагментов — ссылками [книга, стр.], каждая ссылка — узким
+   * вопросом «есть ли это на странице». Неверная заменяется найденной страницей или убирается;
+   * исправленный ответ идёт в память чата и в конспект, итог — замечаниями под ответом.
+   */
+  const reviewCitations = async (facts: AnsweredTurn): Promise<void> => {
+    const named = replaceFragmentNumbers(facts.answer, facts.fragments);
+    const known = findFragmentPages(facts.fragments);
+    const checked = await citeFixer.fixCitations(named, known, {
+      limit: MAX_ANSWER_CITES,
+    });
+    if (checked === null || checked.text === facts.answer) return;
+
+    const replaced = await bench.replaceLastAnswer(checked.text);
+    if (replaced === null) return;
+    if (lastVerdict?.facts === facts)
+      lastVerdict = { ...lastVerdict, facts: replaced };
+    line(good("✓ ссылки в ответе исправлены — так он и попадёт в конспект"));
+
+    const corrected = checked.fixed.filter(({ fix }) => fix.kind !== "keep");
+    const remarks = corrected.map(({ check, fix }) => ({
+      kind: "fix" as const,
+      text: `ссылка ${check.cite.raw}: ${describeCiteFix(check, fix)}`,
+    }));
+    if (remarks.length > 0)
+      bench.remark(replaced.index, replaced.answer, remarks);
+  };
+
   /** /review: пересчёт калькулятором, если есть числа без источника → проверка чисел кодом → проверка моделью. */
   const review = async (arg: string): Promise<void> => {
     await finishAutoCheck();
@@ -595,6 +641,10 @@ export async function chat(
         const final = recomputed ?? facts;
         const findings = reviewByCode(final);
         await reviewByModel(final, findings, busy.signal);
+      }
+      if (!busy.signal.aborted) {
+        const reviewed = bench.lastFacts();
+        if (reviewed !== null) await reviewCitations(reviewed);
       }
     } catch (error) {
       if (!busy.signal.aborted)

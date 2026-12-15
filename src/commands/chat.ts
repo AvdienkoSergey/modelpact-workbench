@@ -19,7 +19,7 @@ import { paint, preview } from "../console.js";
 import * as diagrams from "../diagrams/index.js";
 import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
 import { indexFile, indexProjectReadme } from "../kb/ingest.js";
-import { cite, isNote, searchKnowledge } from "../kb/search.js";
+import { cite, isNote } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import {
   backupNote,
@@ -57,19 +57,7 @@ import {
 import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
 import type { BookPages } from "../book-ref.js";
-import {
-  applyCiteFixes,
-  buildCheckPrompt,
-  type CheckVerdict,
-  type CitationCheck,
-  describeCiteFix,
-  findCandidatePages,
-  findCiteFix,
-  findCitationChecks,
-  type FixedCite,
-  type PageRef,
-  parseCheckVerdict,
-} from "../citation-check.js";
+import { makeCiteFixer } from "../cite-fixer.js";
 import {
   type AppendedSummary,
   appendPreviousDiagrams,
@@ -238,11 +226,6 @@ const describeCut = (fitted: FittedNote & { kind: "cut" }): Part[] => [
   ),
   muted(" — /squeeze сожмёт их в выжимку"),
 ];
-
-/** Сколько фрагментов поиска брать для ссылки, которую страница не подтвердила. */
-const CITE_SEARCH_HITS = 10;
-/** Сколько разных страниц из них спросить у модели: каждая — отдельный запрос. */
-const CITE_CANDIDATE_PAGES = 3;
 
 /** Слова модели для выжимки и проверены ли в них ссылки (без модели — нет). */
 type ModelSummary = AppendedSummary & { readonly citationsChecked: boolean };
@@ -437,62 +420,24 @@ export function createChatCommands(
   const findLibraryPaths = (): string[] =>
     store.paths().filter((path) => !isNote(path));
 
-  /** Есть ли утверждение на этих страницах; null — модель недоступна. */
-  const askPagesVerdict = async (
-    claim: string,
-    pages: readonly PageRef[],
-  ): Promise<CheckVerdict | null> => {
-    const texts = pages.map((page) => ({
-      ...page,
-      text: store.pageText(page.path, page.page),
-    }));
-    const prompt = buildCheckPrompt(claim, texts);
-    const answer = await bench.askOnce(prompt);
-    return answer === null ? null : parseCheckVerdict(answer);
-  };
+  /** Ссылки выжимки сверяются с библиотекой: верные остаются, неверные заменяются или убираются. */
+  const citeFixer = makeCiteFixer({
+    store,
+    askOnce: (prompt) => bench.askOnce(prompt),
+    minScore: config.rag.minScore,
+    report: {
+      progress: (text) => line(muted(text)),
+      warn: (text) => line(warn(text)),
+    },
+  });
 
-  /** Страницы всей библиотеки, похожие на утверждение, кроме страниц самой ссылки. */
-  const searchCandidatePages = async (
-    check: CitationCheck,
-  ): Promise<PageRef[]> => {
-    const hits = await searchKnowledge(
-      store,
-      check.claim,
-      CITE_SEARCH_HITS,
-      config.rag.minScore,
-    ).catch((error: unknown) => {
-      line(
-        warn(`    поиск по библиотеке не сработал: ${describeError(error)}`),
-      );
-      return [];
-    });
-    return findCandidatePages(hits, check, CITE_CANDIDATE_PAGES);
-  };
-
-  /**
-   * Ссылки текста модели сверить с библиотекой: верные оставить, неверные заменить подтверждённой
-   * страницей или убрать. null — модель недоступна, текст не проверен.
-   */
+  /** Текст выжимки с проверенными ссылками; null — модель недоступна, текст не проверен. */
   const fixCitations = async (
     text: string,
     known: readonly BookPages[],
   ): Promise<string | null> => {
-    const checks = findCitationChecks(text, findLibraryPaths(), known);
-    const fixed: FixedCite[] = [];
-    for (const check of checks) {
-      line(muted(`  проверяю ссылку ${check.cite.raw}…`));
-      const fix = await findCiteFix(check, {
-        askVerdict: askPagesVerdict,
-        searchPages: searchCandidatePages,
-      });
-      if (fix === null) {
-        line(warn("  ! ссылки не проверены: модель недоступна"));
-        return null;
-      }
-      line(muted(`    ${describeCiteFix(check, fix)}`));
-      fixed.push({ check, fix });
-    }
-    return applyCiteFixes(text, fixed);
+    const checked = await citeFixer.fixCitations(text, known);
+    return checked === null ? null : checked.text;
   };
 
   /** Каждый ход — отдельным запросом к модели; прежние выжимки — как есть. */
