@@ -9,12 +9,21 @@ import { test } from "node:test";
 
 import { findBookCites, findBookPath } from "../src/book-ref.js";
 import {
+  applyCiteFixes,
   buildCheckPrompt,
+  type CiteFixDeps,
+  findCandidatePages,
+  findCiteFix,
   findCitationChecks,
-  markUnconfirmed,
+  findCitedPages,
+  type PageRef,
   parseCheckVerdict,
 } from "../src/citation-check.js";
-import { markUncitedPages, replaceLatexSymbols } from "../src/summary-facts.js";
+import {
+  findCitedFiles,
+  markUncitedPages,
+  replaceLatexSymbols,
+} from "../src/summary-facts.js";
 
 const LANDSBERG = "library/landsberg-elektrichestvo-i-magnetizm-1972.pdf";
 const PURCELL = "library/purcell-elektrichestvo-i-magnetizm-1971.pdf";
@@ -65,30 +74,149 @@ test("каждая строка со ссылкой — проверка с ут
   const text = [
     "- **Полупроводники**: кремний и германий [Borisov, стр. 10].",
     "- [Borisov, стр. 10]",
-    "- Неизвестная книга [Кто-то, стр. 3]",
+    "- Неизвестная книга, глава про заряд [Кто-то, стр. 3]",
   ].join("\n");
   const checks = findCitationChecks(text, LIBRARY, []);
   assert.deepEqual(
     checks.map((check) => [check.line, check.claim, check.path]),
-    [[0, "Полупроводники: кремний и германий.", BORISOV]],
+    [
+      [0, "Полупроводники: кремний и германий.", BORISOV],
+      [2, "Неизвестная книга, глава про заряд", null],
+    ],
   );
-  const prompt = buildCheckPrompt(checks[0]!, [{ page: 10, text: "" }]);
+  // Книгу не узнать — спрашивать про её страницу не о чем, сразу поиск.
+  assert.deepEqual(findCitedPages(checks[1]!), []);
+  const prompt = buildCheckPrompt(checks[0]!.claim, [
+    { path: BORISOV, page: 10, text: "" },
+  ]);
   assert.match(prompt, /этой страницы нет в библиотеке/);
   assert.match(prompt, /Утверждение: Полупроводники: кремний и германий/);
 });
 
-test("ответ модели: да — подтверждено, нет и прочее — пометка", () => {
+test("ответ модели: только «да» подтверждает", () => {
   assert.equal(parseCheckVerdict("Да."), "confirmed");
   assert.equal(parseCheckVerdict("нет, там про другое"), "rejected");
-  assert.equal(parseCheckVerdict("Скорее всего"), "unclear");
+  assert.equal(parseCheckVerdict("Скорее всего да"), "unclear");
+});
 
-  const text =
-    "- стекло — диэлектрик [Borisov, стр. 10]\n- металлы проводят [Borisov, стр. 10]";
-  const checks = findCitationChecks(text, LIBRARY, []);
-  assert.equal(
-    markUnconfirmed(text, [checks[0]!]),
-    "- стекло — диэлектрик [Borisov, стр. 10] ⚠ не подтверждено\n- металлы проводят [Borisov, стр. 10]",
+test("страницы поиска: без повторов и без страниц самой ссылки", () => {
+  const [check] = findCitationChecks(
+    "- стекло — диэлектрик [Borisov, стр. 10]",
+    LIBRARY,
+    [],
   );
+  const hits = [
+    { path: BORISOV, page: 10 },
+    { path: PURCELL, page: 102 },
+    { path: PURCELL, page: 102 },
+    { path: LANDSBERG, page: null },
+    { path: LANDSBERG, page: 63 },
+    { path: LANDSBERG, page: 64 },
+  ];
+  assert.deepEqual(findCandidatePages(hits, check!, 2), [
+    { path: PURCELL, page: 102 },
+    { path: LANDSBERG, page: 63 },
+  ]);
+});
+
+/** Модель, которая говорит «да» только про страницы из списка, и поиск, который отдаёт `found`. */
+function makeDeps(confirmed: readonly string[], found: readonly PageRef[]) {
+  const asked: string[] = [];
+  const deps: CiteFixDeps = {
+    askVerdict: (_claim, pages) => {
+      const keys = pages.map((page) => `${page.path}#${page.page}`);
+      asked.push(keys.join("+"));
+      const yes = keys.some((key) => confirmed.includes(key));
+      return Promise.resolve(yes ? "confirmed" : "rejected");
+    },
+    searchPages: () => Promise.resolve([...found]),
+  };
+  return { deps, asked };
+}
+
+test("итог ссылки: своя страница подтвердила — оставить, поиск не нужен", async () => {
+  const [check] = findCitationChecks(
+    "- кремний и германий — полупроводники [Borisov, стр. 10]",
+    LIBRARY,
+    [],
+  );
+  const { deps, asked } = makeDeps(
+    [`${BORISOV}#10`],
+    [{ path: PURCELL, page: 102 }],
+  );
+  assert.deepEqual(await findCiteFix(check!, deps), { kind: "keep" });
+  assert.deepEqual(asked, [`${BORISOV}#10`]);
+});
+
+test("итог ссылки: подтвердилась другая книга — заменить на неё", async () => {
+  const [check] = findCitationChecks(
+    "- стекло — диэлектрик, заряд не растекается [Borisov, стр. 10]",
+    LIBRARY,
+    [],
+  );
+  const found = [
+    { path: LANDSBERG, page: 63 },
+    { path: PURCELL, page: 102 },
+  ];
+  const { deps, asked } = makeDeps([`${PURCELL}#102`], found);
+  const fix = await findCiteFix(check!, deps);
+  assert.deepEqual(fix, {
+    kind: "replace",
+    page: { path: PURCELL, page: 102 },
+  });
+  assert.deepEqual(asked, [
+    `${BORISOV}#10`,
+    `${LANDSBERG}#63`,
+    `${PURCELL}#102`,
+  ]);
+  assert.equal(
+    applyCiteFixes(
+      "- стекло — диэлектрик, заряд не растекается [Borisov, стр. 10]",
+      [{ check: check!, fix: fix }],
+    ),
+    "- стекло — диэлектрик, заряд не растекается [Purcell, стр. 102]",
+  );
+});
+
+test("итог ссылки: нигде не подтвердилась или ответ неясен — убрать", async () => {
+  const text =
+    "- стекло — диэлектрик, заряд не растекается [Borisov, стр. 10].";
+  const [check] = findCitationChecks(text, LIBRARY, []);
+  const { deps } = makeDeps([], [{ path: PURCELL, page: 102 }]);
+  const fix = await findCiteFix(check!, deps);
+  assert.deepEqual(fix, { kind: "drop" });
+  assert.equal(
+    applyCiteFixes(text, [{ check: check!, fix: fix }]),
+    "- стекло — диэлектрик, заряд не растекается.",
+  );
+
+  const unclear: CiteFixDeps = {
+    askVerdict: () => Promise.resolve("unclear"),
+    searchPages: () => Promise.resolve([{ path: PURCELL, page: 102 }]),
+  };
+  assert.deepEqual(await findCiteFix(check!, unclear), { kind: "drop" });
+});
+
+test("итог ссылки: модель недоступна — ссылку не трогать", async () => {
+  const [check] = findCitationChecks(
+    "- стекло — диэлектрик [Borisov, стр. 10]",
+    LIBRARY,
+    [],
+  );
+  const offline: CiteFixDeps = {
+    askVerdict: () => Promise.resolve(null),
+    searchPages: () => Promise.resolve([]),
+  };
+  assert.equal(await findCiteFix(check!, offline), null);
+});
+
+test("источники выжимки — страницы, на которые она ссылается, по книгам", () => {
+  const text =
+    "- a [Borisov, стр. 10]\n- b [Purcell, стр. 102]\n- c [Кто-то, стр. 7]";
+  assert.deepEqual(findCitedFiles(text, LIBRARY, []), [
+    { path: BORISOV, pages: [10] },
+    { path: PURCELL, pages: [102] },
+  ]);
 });
 
 test("команды LaTeX становятся символами, цены и незнакомые формулы — как были", () => {
