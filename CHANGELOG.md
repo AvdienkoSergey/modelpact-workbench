@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.2](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.1...v1.3.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **squeeze:** the model no longer echoes the old summary title or lists found-only pages ([1e12a07](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1e12a07c0d67df3aaa8c37a059a8e773b7ddc5f8))
+* **squeeze:** the model no longer echoes the old summary title or lists found-only pages ([b541e20](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b541e20f712299bf6a0c6f14cee66cb1c909d9c6))
+
 ## [1.3.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.0...v1.3.1) (2026-12-15)
 
 
