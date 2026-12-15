@@ -59,6 +59,7 @@ import { FACTS_SUMMARY, renderRemarks, type Remark } from "../notes.js";
 import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
+import { cutOfferTail } from "./tail.js";
 import {
   buildSignalsPrompt,
   needsWholePages,
@@ -119,6 +120,8 @@ export type TurnResult =
       readonly ok: true;
       /** Ответ упёрся в потолок длины (config.maxTokens) и обрезан. */
       readonly truncated: boolean;
+      /** Срезанный хвост «Хочешь…?» (chat/tail.ts): на экране он был, в истории и конспекте его нет. */
+      readonly cutTail: string | null;
     })
   | (TurnBase & { readonly ok: false; readonly error: string });
 
@@ -932,11 +935,25 @@ export class Workbench {
       const answer = this.history().at(-1);
       const truncated =
         answer?.role === "assistant" && answer.truncated === true;
+      const cutTail = await this.#cutTail();
       this.#recordTurn(turn, truncated);
-      return { ok: true, sources, thought, truncated };
+      return { ok: true, sources, thought, truncated, cutTail };
     } catch (error) {
       return fail(describeThrown(error));
     }
+  }
+
+  /**
+   * Срезать хвост «Хочешь…?» у последнего ответа в истории. Меняется только конец истории, поэтому
+   * кэш Ollama на всём, что до него, сохраняется.
+   */
+  async #cutTail(): Promise<string | null> {
+    const content = this.readLastAnswer();
+    if (content === null) return null;
+    const cut = cutOfferTail(content);
+    if (cut.tail === null) return null;
+    await this.rewriteLastAnswer(cut.answer);
+    return cut.tail;
   }
 
   /** Вложение к следующему вопросу. */

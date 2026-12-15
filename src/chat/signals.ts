@@ -76,6 +76,10 @@ export function parseSignals(answer: string): QuestionSignal[] | null {
   return SIGNAL_NAMES.filter((name) => record[name] === "да");
 }
 
-/** Признаки, при которых модели нужна страница книги целиком, а не один фрагмент: точный факт или расчёт. */
+/**
+ * Признак, при котором модели нужна страница книги целиком, а не один фрагмент: точный факт из
+ * книги. Для расчёта источник — калькулятор: страницы там только удлиняли чтение (замер
+ * 2026-12-15: задачи на расчёт читали до 12 тыс. токенов вместо 5–7).
+ */
 export const needsWholePages = (signals: readonly QuestionSignal[]): boolean =>
-  signals.includes("нужен_факт_из_книги") || signals.includes("нужен_расчёт");
+  signals.includes("нужен_факт_из_книги");

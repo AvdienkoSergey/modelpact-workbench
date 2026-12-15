@@ -19,6 +19,7 @@ import type {
   ModelCheckSet,
   ToolTask,
 } from "../model-check/cases.js";
+import { hasOfferTail } from "../chat/tail.js";
 import { isAnswerRight } from "../model-check/probe.js";
 
 export type BenchCase =
@@ -66,33 +67,21 @@ export type CaseVerdict =
       readonly tail: boolean;
     };
 
-/** Слова предложения помощи; проверочный вопрос «Понимаешь, почему…?» (правило «учёба») — не хвост. */
-const OFFER_WORDS =
-  /(^|[^\p{L}])(хочешь|хотите|могу|давай|давайте|помочь|подсказать)([^\p{L}]|$)/iu;
-
-/** Последний абзац ответа — вопрос с предложением помощи: «Хочешь, посчитаю для своих номиналов?». */
-export function hasOfferTail(answer: string): boolean {
-  const paragraphs = answer
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
-  const last = paragraphs.at(-1) ?? "";
-  return last.endsWith("?") && OFFER_WORDS.test(last);
-}
-
 /** Числа без источника в ответе, как написаны («4,7 кОм»): по ним видно, что модель берёт из головы. */
 const findUnsourced = (facts: TurnFacts, rules: QuantityRules): string[] =>
   checkAnswer(facts, rules)
     .filter(isNumberFinding)
     .map((finding) => finding.raw);
 
+/** `cutTail` — хвост, который чат уже срезал: модель его написала, это и меряется. */
 export function judgeCase(
   benchCase: BenchCase,
   facts: TurnFacts,
   rules: QuantityRules,
+  cutTail: string | null = null,
 ): CaseVerdict {
   const unsourced = findUnsourced(facts, rules);
-  const tail = hasOfferTail(facts.answer);
+  const tail = cutTail !== null || hasOfferTail(facts.answer);
   if (benchCase.kind === "question")
     return {
       kind: "question",
