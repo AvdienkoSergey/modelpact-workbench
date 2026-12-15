@@ -93,6 +93,27 @@ export async function startFakeOllama(): Promise<FakeOllama> {
         const schemaProps =
           (body.format as { properties?: Record<string, unknown> } | undefined)
             ?.properties ?? {};
+        if ("нужен_расчёт" in schemaProps) {
+          // Признаки вопроса (chat/signals.ts): «да» по простым приметам вопроса.
+          const messages = body.messages as { content: string }[];
+          const prompt = messages.at(-1)?.content ?? "";
+          const question = prompt.split("Вопрос человека:").at(-1) ?? "";
+          const yes = (hit: boolean) => (hit ? "да" : "нет");
+          const signals = {
+            нужен_расчёт: yes(/\d/.test(question)),
+            нужен_факт_из_книги: yes(/книг/i.test(question)),
+            человек_утверждает: yes(/я думаю|по-моему/i.test(question)),
+            опасность: yes(/реле|220|литий/i.test(question)),
+          };
+          res.end(
+            JSON.stringify({
+              message: { role: "assistant", content: JSON.stringify(signals) },
+              done: true,
+              done_reason: "stop",
+            }),
+          );
+          return;
+        }
         if ("concepts" in schemaProps) {
           const concepts = [
             { title: "электрический ток", keywords: ["ток"], requires: [] },

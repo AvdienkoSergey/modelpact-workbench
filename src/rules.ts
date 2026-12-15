@@ -9,17 +9,25 @@
  * Как: ядро даёт правила по умолчанию (DEFAULT_RULES), предмет — свой файл rules.md. Правило
  * предмета с тем же именем заменяет правило ядра, `включено: нет` выключает его. Формат файла:
  *
- *     ## esp32-факты
+ *     ## оценка-утверждения
  *     вид: ход
- *     когда: GPIO, ESP32, реле
- *     Вывод GPIO ESP32 даёт не больше 12 мА и только 3,3 В.
+ *     признак: человек_утверждает
+ *     Первым предложением оцени утверждение человека: «верно», «частично» или «неверно».
  *
  * `вид: инструкция` — правило в системном промпте всегда. `вид: ход` — правило в сообщении хода,
- * если в вопросе есть одно из слов `когда` (без учёта регистра, «ё» как «е»). `вид: образец` —
+ * если у вопроса есть один из признаков `признак` (chat/signals.ts: нужен_расчёт,
+ * нужен_факт_из_книги, человек_утверждает, опасность). Признаки общие для любой темы: правило не
+ * подгоняется под слова знакомых вопросов, а включается по смыслу. `вид: образец` —
  * короткий пример хорошего ответа, подкладывается так же, как правило хода, но отдельным блоком:
  * маленькая модель повторяет образец охотнее, чем держит запрет. Текст до первого
  * `##` — описание файла для человека, модель его не видит.
  */
+
+import {
+  isQuestionSignal,
+  SIGNAL_NAMES,
+  type QuestionSignal,
+} from "./chat/signals.js";
 
 export type RuleKind = "instruction" | "turn" | "example";
 
@@ -35,11 +43,14 @@ interface RuleBase {
 
 export type Rule =
   | (RuleBase & { readonly kind: "instruction" })
-  | (RuleBase & { readonly kind: "turn"; readonly when: readonly string[] })
+  | (RuleBase & {
+      readonly kind: "turn";
+      readonly signals: readonly QuestionSignal[];
+    })
   /** Образец хорошего ответа: подкладывается в ход, как правило хода, но отдельным блоком. */
   | (RuleBase & {
       readonly kind: "example";
-      readonly when: readonly string[];
+      readonly signals: readonly QuestionSignal[];
     });
 
 export interface ParsedRules {
@@ -106,7 +117,9 @@ function splitFields(lines: readonly string[]): {
   const fields = new Map<string, string>();
   let at = 0;
   for (; at < lines.length; at++) {
-    const field = /^(вид|когда|включено):\s*(.*)$/.exec(lines[at]!.trim());
+    const field = /^(вид|когда|признак|включено):\s*(.*)$/.exec(
+      lines[at]!.trim(),
+    );
     if (field === null) break;
     fields.set(field[1]!, field[2]!.trim());
   }
@@ -147,13 +160,25 @@ function parseSection(section: RuleSection): ParsedRule {
   const base = { name, enabled, text, origin: "subject" as const };
   if (kind === "instruction")
     return { ok: true, rule: { ...base, kind: "instruction" } };
-  const when = splitWords(fields.get("когда") ?? "");
-  if (when.length === 0)
+  if (fields.has("когда"))
     return {
       ok: false,
-      problem: `«${name}»: нет «когда» — правило бы не сработало ни разу`,
+      problem: `«${name}»: «когда» по словам больше нет — укажи «признак: ${SIGNAL_NAMES.join(" | ")}»`,
     };
-  return { ok: true, rule: { ...base, kind, when } };
+  const named = splitWords(fields.get("признак") ?? "");
+  const unknown = named.filter((signal) => !isQuestionSignal(signal));
+  if (unknown.length > 0)
+    return {
+      ok: false,
+      problem: `«${name}»: признака «${unknown.join(", ")}» нет — бывают ${SIGNAL_NAMES.join(", ")}`,
+    };
+  const signals = named.filter(isQuestionSignal);
+  if (signals.length === 0)
+    return {
+      ok: false,
+      problem: `«${name}»: нет «признак» — правило бы не сработало ни разу`,
+    };
+  return { ok: true, rule: { ...base, kind, signals } };
 }
 
 export function parseRules(source: string): ParsedRules {
@@ -185,35 +210,35 @@ export const listInstructionTexts = (rules: readonly Rule[]): string[] =>
     .filter((rule) => rule.enabled && rule.kind === "instruction")
     .map((rule) => rule.text);
 
-const foldText = (text: string): string =>
-  text.toLowerCase().replace(/ё/g, "е");
-
-/** Включённые правила вида `kind`, чьё слово `когда` есть в вопросе. */
+/** Включённые правила вида `kind`, у которых есть хоть один признак этого вопроса. */
 function pickFiredRules(
   rules: readonly Rule[],
-  question: string,
+  signals: readonly QuestionSignal[],
   kind: "turn" | "example",
 ): Rule[] {
-  const folded = foldText(question);
   return rules.filter(
     (rule) =>
       rule.enabled &&
       rule.kind === kind &&
-      rule.when.some((word) => folded.includes(foldText(word))),
+      rule.signals.some((signal) => signals.includes(signal)),
   );
 }
 
-/** Правила хода, которые сработали на этот вопрос. */
+/** Правила хода, которые сработали на признаки этого вопроса. */
 export const pickTurnRules = (
   rules: readonly Rule[],
-  question: string,
-): Rule[] => pickFiredRules(rules, question, "turn");
+  signals: readonly QuestionSignal[],
+): Rule[] => pickFiredRules(rules, signals, "turn");
 
-/** Образцы, которые сработали на этот вопрос. */
+/** Образцы, которые сработали на признаки этого вопроса. */
 export const pickExamples = (
   rules: readonly Rule[],
-  question: string,
-): Rule[] => pickFiredRules(rules, question, "example");
+  signals: readonly QuestionSignal[],
+): Rule[] => pickFiredRules(rules, signals, "example");
+
+/** Нужны ли вообще признаки: есть включённые правила хода или образцы. */
+export const hasSignalRules = (rules: readonly Rule[]): boolean =>
+  rules.some((rule) => rule.enabled && rule.kind !== "instruction");
 
 export const TURN_RULES_TAG = /\n*<правила хода>[\s\S]*?<\/правила хода>/g;
 

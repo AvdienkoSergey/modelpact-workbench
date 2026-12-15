@@ -289,7 +289,7 @@ function describeRule(rule: Rule, fired: boolean): string {
   const where =
     rule.kind === "instruction"
       ? "инструкция"
-      : `${rule.kind === "turn" ? "ход" : "образец"}, когда: ${rule.when.join(", ")}`;
+      : `${rule.kind === "turn" ? "ход" : "образец"}, признак: ${rule.signals.join(", ")}`;
   const origin = rule.origin === "core" ? "ядро" : "предмет";
   const off = rule.enabled ? "" : ", выключено";
   return `  ${mark} ${rule.name} — ${where} (${origin}${off})`;
@@ -743,7 +743,9 @@ export function createChatCommands(
       );
     },
     rules: () => {
-      const { all, problems, fired } = bench.rules();
+      const { all, problems, fired, signals } = bench.rules();
+      const signalList = signals.length === 0 ? "нет" : signals.join(", ");
+      line(muted(`признаки последнего вопроса: ${signalList}`));
       line(muted("правила модели (● — сработало на последний вопрос):"));
       for (const rule of all)
         line(describeRule(rule, fired.includes(rule.name)));

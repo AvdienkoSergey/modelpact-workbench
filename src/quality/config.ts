@@ -13,7 +13,8 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { HOME } from "../config.js";
+import { parseLink, type CloudLink } from "../cloud.js";
+import { config, HOME } from "../config.js";
 import { importSettings } from "../settings-file.js";
 import {
   array,
@@ -47,6 +48,8 @@ export type Switch<T> =
 export interface Quality {
   readonly junk: Switch<JunkFilter>;
   readonly autoReview: Switch<AutoReview>;
+  /** Слои цикла уточнений по порядку (chat/layers.ts); пусто — числа без источника только помечаются. */
+  readonly layers: readonly CloudLink[];
 }
 
 /**
@@ -75,9 +78,17 @@ const DEFAULT_REVIEW: AutoReview = {
   saveVerdicts: true,
 };
 
+/** Локальная модель проверки, потом облако: дешёвый слой первым, сильный последним. */
+export const DEFAULT_LAYERS: readonly CloudLink[] = [
+  { kind: "ollama", model: config.models.check },
+  { kind: "claude", model: "sonnet" },
+  { kind: "claude", model: "opus" },
+];
+
 export const DEFAULT_QUALITY: Quality = {
   junk: { kind: "on", ...DEFAULT_JUNK },
   autoReview: { kind: "on", ...DEFAULT_REVIEW },
+  layers: DEFAULT_LAYERS,
 };
 
 // ── Разбор ─────────────────────────────────────────────────────────────────
@@ -117,6 +128,14 @@ const nonEmptyWord: Decoder<string> = (input, path) => {
   return word.value.trim() === ""
     ? at(path, "пустое слово")
     : ok(word.value.trim());
+};
+
+/** Слой: `ollama:<модель>`, `sonnet`, `opus`, `haiku`, `claude:<id>`, `openai:<модель>`. */
+const layer: Decoder<CloudLink> = (input, path) => {
+  const word = string(input, path);
+  if (!word.ok) return word;
+  const parsed = parseLink(word.value.trim());
+  return parsed.ok ? ok(parsed.link) : at(path, parsed.problem);
 };
 
 /** true — по умолчанию, false — выключено, объект — включено с этими полями. */
@@ -192,9 +211,14 @@ function makeQualityDecoder(defaults: Quality): Decoder<Quality> {
         switchWith(review, makeReviewFields(review)),
         defaults.autoReview,
       ),
+      layers: optional(array(layer), defaults.layers),
     })(input, path);
     return raw.ok
-      ? ok({ junk: raw.value.search.junk, autoReview: raw.value.autoReview })
+      ? ok({
+          junk: raw.value.search.junk,
+          autoReview: raw.value.autoReview,
+          layers: raw.value.layers,
+        })
       : raw;
   };
 }

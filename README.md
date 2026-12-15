@@ -102,17 +102,17 @@ A full example is the electronics workshop the core was extracted from.
 
 ## Subject
 
-| Field                                      | What it gives the core                                                                                                                                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                                                                                                                         |
-| `rules`                                    | The text of rules.md: model rules that go into the instruction always or into a turn when the question has their words; a rule replaces the core rule of the same name, `/rules` lists them all. |
-| `project`                                  | How a project is named, its README template and sample files.                                                                                                                                    |
-| `quantities`                               | Units and known numbers for the answer check.                                                                                                                                                    |
-| `reviewer`                                 | The topic and the rules for the second-model review.                                                                                                                                             |
-| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                                                                                                                     |
-| `library`                                  | Known books and their roles in the knowledge graph.                                                                                                                                              |
-| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                |
-| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                   |
+| Field                                      | What it gives the core                                                                                                                                                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                                                                                                                                                               |
+| `rules`                                    | The text of rules.md: model rules that go into the instruction always or into a turn when the question has their signal (a yes/no answer about the question); a rule replaces the core rule of the same name, `/rules` lists them all. |
+| `project`                                  | How a project is named, its README template and sample files.                                                                                                                                                                          |
+| `quantities`                               | Units and known numbers for the answer check.                                                                                                                                                                                          |
+| `reviewer`                                 | The topic and the rules for the second-model review.                                                                                                                                                                                   |
+| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                                                                                                                                                           |
+| `library`                                  | Known books and their roles in the knowledge graph.                                                                                                                                                                                    |
+| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                                                      |
+| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                                                         |
 
 ## Settings files
 
@@ -121,6 +121,16 @@ A full example is the electronics workshop the core was extracted from.
 ```ts
 import { defineSidePanel } from "modelpact-workbench/side-panel";
 import { defineQuality } from "modelpact-workbench/quality";
+```
+
+`quality.ts` also sets the clarification layers: the models that check numbers an answer gives
+without a source, in order. Each layer gets only the numbers the layers before it could not
+confirm or refute with a named source; a number no layer confirms is marked "needs a source".
+
+```ts
+export default defineQuality({
+  layers: ["ollama:gemma4:12b", "sonnet", "opus"], // [] — only mark such numbers
+});
 ```
 
 Environment variables (`WB_HOME`, `WB_MAIN_MODEL`, `WB_CONTEXT`, `WB_CLOUD` and others)

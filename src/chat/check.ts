@@ -527,6 +527,22 @@ export function checkAnswer(
   return dropRepeated([...citations.findings, ...unsourced]);
 }
 
+/**
+ * Пометка под ответом: какие числа модель написала из общих знаний — их нет ни в расчёте, ни в
+ * книге, ни в правилах хода. Ничего не исправляет, но в конспекте видно, чему верить без проверки.
+ * null — таких чисел нет.
+ */
+export function buildUnsourcedNote(
+  findings: readonly Finding[],
+): string | null {
+  const unsourced = findings.flatMap((f) =>
+    f.kind === "unsourced" ? [f.raw] : [],
+  );
+  const unique = [...new Set(unsourced)];
+  if (unique.length === 0) return null;
+  return `Без источника, из общих знаний модели: ${unique.join(", ")}`;
+}
+
 /** Лучше ли пересчитанный ответ, чем первый: оставить его или причина вернуть первый. */
 export type RecomputeVerdict =
   | { readonly kind: "keep" }

@@ -31,9 +31,9 @@ const RULES_MD = `# Правила электроники
 
 Этот текст для человека, модель его не видит.
 
-## esp32-факты
+## опасное
 вид: ход
-когда: GPIO, ESP32, реле
+признак: опасность
 Вывод GPIO ESP32 даёт не больше 12 мА.
 
 ## схемы
@@ -47,34 +47,46 @@ const RULES_MD = `# Правила электроники
 
 ## образец-gpio
 вид: образец
-когда: GPIO
+признак: опасность, нужен_расчёт
 Вопрос: можно ли лампу на GPIO?
 Ответ: только через транзистор с током базы 5 мА [platt.pdf, стр. 40].
 
-## без-слов
+## без-признака
 вид: ход
 Это правило не сработает.
+
+## по-словам
+вид: ход
+когда: реле
+Слова больше не включают правило.
+
+## чужой-признак
+вид: ход
+признак: реле
+Такого признака нет.
 
 ## странное
 вид: код
 Что-то.
 `;
 
-test("the rules file: turn rules need words, a bad rule is reported and skipped", async () => {
+test("the rules file: turn rules need signals, words and unknown signals are reported", async () => {
   const { parseRules } = await import("../src/rules.js");
   const { rules, problems } = parseRules(RULES_MD);
   assert.deepEqual(
     rules.map((r) => r.name),
-    ["esp32-факты", "схемы", "учёба", "образец-gpio"],
+    ["опасное", "схемы", "учёба", "образец-gpio"],
   );
-  const esp = rules[0]!;
-  assert.ok(esp.kind === "turn");
-  assert.deepEqual(esp.when, ["GPIO", "ESP32", "реле"]);
-  assert.equal(esp.text, "Вывод GPIO ESP32 даёт не больше 12 мА.");
+  const danger = rules[0]!;
+  assert.ok(danger.kind === "turn");
+  assert.deepEqual(danger.signals, ["опасность"]);
+  assert.equal(danger.text, "Вывод GPIO ESP32 даёт не больше 12 мА.");
   assert.equal(rules[2]!.enabled, false);
-  assert.equal(problems.length, 2);
-  assert.match(problems[0]!, /без-слов.*нет «когда»/);
-  assert.match(problems[1]!, /странное.*вид «код»/);
+  assert.equal(problems.length, 4);
+  assert.match(problems[0]!, /без-признака.*нет «признак»/);
+  assert.match(problems[1]!, /по-словам.*«когда» по словам больше нет/);
+  assert.match(problems[2]!, /чужой-признак.*признака «реле» нет/);
+  assert.match(problems[3]!, /странное.*вид «код»/);
   assert.deepEqual(parseRules(""), { rules: [], problems: [] });
 });
 
@@ -90,7 +102,7 @@ test("a subject rule replaces the core rule of the same name, or switches it off
   assert.equal(merged.at(-1)!.name, "образец-gpio");
 });
 
-test("a turn rule fires on its words, case and ё aside", async () => {
+test("a turn rule and an example fire on the question's signals", async () => {
   const {
     buildExamplesBlock,
     buildTurnRulesBlock,
@@ -99,9 +111,11 @@ test("a turn rule fires on its words, case and ё aside", async () => {
     pickTurnRules,
   } = await import("../src/rules.js");
   const { rules } = parseRules(RULES_MD);
-  const names = (q: string) => pickTurnRules(rules, q).map((r) => r.name);
-  assert.deepEqual(names("Можно ли реле на gpio5?"), ["esp32-факты"]);
-  const examples = pickExamples(rules, "Можно ли реле на gpio5?");
+  const names = (signals: Parameters<typeof pickTurnRules>[1]) =>
+    pickTurnRules(rules, signals).map((r) => r.name);
+  assert.deepEqual(names(["опасность"]), ["опасное"]);
+  assert.deepEqual(names(["нужен_факт_из_книги"]), []);
+  const examples = pickExamples(rules, ["нужен_расчёт"]);
   assert.deepEqual(
     examples.map((r) => r.name),
     ["образец-gpio"],
@@ -111,14 +125,27 @@ test("a turn rule fires on its words, case and ё aside", async () => {
     buildExamplesBlock(examples),
     /<образец>\nТак выглядит хороший ответ[\s\S]*5 мА[\s\S]*<\/образец>$/,
   );
-  assert.deepEqual(names("Что такое резистор?"), []);
-  const rule = parseRules("## ё\nвид: ход\nкогда: Ёмкость\nтекст").rules;
-  assert.equal(pickTurnRules(rule, "какая емкость").length, 1);
   assert.equal(buildTurnRulesBlock([]), "");
   assert.match(
-    buildTurnRulesBlock(pickTurnRules(rules, "ESP32")),
+    buildTurnRulesBlock(pickTurnRules(rules, ["опасность"])),
     /<правила хода>\nВ этом ответе соблюдай:\n- Вывод GPIO/,
   );
+});
+
+test("signals come from a yes/no answer by the schema; anything else is not read", async () => {
+  const { buildSignalsPrompt, parseSignals } =
+    await import("../src/chat/signals.js");
+  assert.deepEqual(
+    parseSignals(
+      '{"нужен_расчёт":"да","нужен_факт_из_книги":"нет","человек_утверждает":"нет","опасность":"да"}',
+    ),
+    ["нужен_расчёт", "опасность"],
+  );
+  assert.equal(parseSignals('{"нужен_расчёт":"да"}'), null);
+  assert.equal(parseSignals("да"), null);
+  const prompt = buildSignalsPrompt("А если 9 В?", "Какой резистор нужен?");
+  assert.match(prompt, /Прошлый вопрос человека: «Какой резистор нужен\?»/);
+  assert.match(prompt, /- опасность: /);
 });
 
 test("the chat sends instruction rules in the system prompt and turn rules with the question only", async () => {
@@ -149,10 +176,11 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
     onResult: () => {},
     warn: () => {},
   };
-  const bench = new Workbench({} as never, io, subject);
+  const store = { stats: () => ({ chunks: 0 }) };
+  const bench = new Workbench(store as never, io, subject);
   assert.equal(await bench.start(), null);
   const signal = new AbortController().signal;
-  const opts = { sources: false };
+  const opts = {};
 
   await bench.ask("Можно ли реле на GPIO5?", () => {}, signal, opts);
   const first = fake.chats.at(-1) as unknown as ChatBody;
@@ -165,12 +193,14 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
   assert.ok(!system.includes("12 мА"));
   assert.match(first.messages.at(-1)!.content, /<правила хода>[\s\S]*12 мА/);
   assert.match(first.messages.at(-1)!.content, /<образец>[\s\S]*5 мА/);
-  assert.deepEqual(bench.rules().fired, ["esp32-факты", "образец-gpio"]);
+  // Признаки вопроса: цифра → нужен_расчёт, «реле» → опасность (так отвечает поддельная модель).
+  assert.deepEqual(bench.rules().signals, ["нужен_расчёт", "опасность"]);
+  assert.deepEqual(bench.rules().fired, ["опасное", "образец-gpio"]);
   // Числа образца — не источник для проверки чисел: в факты хода идут только правила хода.
   assert.deepEqual(bench.lastFacts()?.rules, [
     "Вывод GPIO ESP32 даёт не больше 12 мА.",
   ]);
-  assert.equal(bench.rules().problems.length, 2);
+  assert.equal(bench.rules().problems.length, 4);
   // В конспект правила хода и образцы не попадают.
   assert.equal(
     plainText(first.messages.at(-1)!.content),

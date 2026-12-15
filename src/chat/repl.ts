@@ -62,6 +62,7 @@ import {
 } from "../ui/index.js";
 import { findPaths, loadAttachment } from "./attachments.js";
 import {
+  buildUnsourcedNote,
   checkAnswer,
   isNumberFinding,
   judgeRecompute,
@@ -71,7 +72,14 @@ import {
   type QuantityRules,
   type RecomputeVerdict,
 } from "./check.js";
-import { createCloud } from "../cloud.js";
+import { createCloud, describeLink } from "../cloud.js";
+import {
+  buildClaims,
+  describeEscalation,
+  escalateClaims,
+  isLayerJson,
+  type AskLayer,
+} from "./layers.js";
 import {
   findReviewReasons,
   formatCorrection,
@@ -477,6 +485,76 @@ export async function chat(
 
   const unsourcedOf = (facts: AnsweredTurn): readonly NumberFinding[] =>
     checkAnswer(facts, subject.quantities).filter(isNumberFinding);
+
+  /** Облачные слои идут через бюджет проверки; при WB_CLOUD=off спрашиваются только локальные. */
+  const layersCloud =
+    cloud ?? createCloud({ ...cloudSettings(), enabled: false });
+  /** Слой с моделью чата спрашивается через её сессию (то же окно), остальные — через звено. */
+  const makeAskLayer =
+    (signal: AbortSignal): AskLayer =>
+    async (layer, request) => {
+      const isChatModel =
+        layer.kind === "ollama" && layer.model === config.models.main;
+      if (isChatModel) {
+        const prompt = `${request.system}\n\n${request.prompt}`;
+        const text = await bench.askOnce(prompt, request.schema);
+        return text === null
+          ? { kind: "unavailable", reason: "модель не ответила" }
+          : { kind: "answered", text };
+      }
+      return layersCloud.askLink(layer, {
+        ...request,
+        accept: isLayerJson,
+        signal,
+      });
+    };
+
+  /**
+   * Числа из общих знаний модели сверяют слои цикла уточнений (quality.ts → layers, chat/layers.ts);
+   * итог — на экран и в конспект под ответом. Без слоёв числа только помечаются.
+   */
+  const settleUnsourced = async (signal: AbortSignal): Promise<void> => {
+    const facts = bench.lastFacts();
+    if (facts === null) return;
+    const findings = unsourcedOf(facts);
+    const note = buildUnsourcedNote(findings);
+    if (note === null) return;
+    const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
+    if (quality.layers.length === 0) {
+      line(muted(`ℹ ${note} — /review пересчитает или сверит`));
+      bench.remark(facts.index, facts.answer, [{ kind: "note", text: note }]);
+      return;
+    }
+
+    const raws = findings.flatMap((f) =>
+      f.kind === "unsourced" ? [f.raw] : [],
+    );
+    const claims = buildClaims(facts.answer, raws);
+    const route = quality.layers.map(describeLink).join(" → ");
+    line(
+      muted(
+        `⇡ сверяю числа без источника (${claims.map((c) => c.raw).join(", ")}): ${route}…`,
+      ),
+    );
+    const escalation = await escalateClaims(
+      claims,
+      facts,
+      quality.layers,
+      makeAskLayer(signal),
+    );
+
+    for (const skipped of escalation.skipped)
+      line(muted(`  ${skipped.layer} пропущен: ${skipped.reason}`));
+    const remarks = describeEscalation(escalation);
+    for (const remark of remarks)
+      if (remark.kind !== "checked")
+        line(
+          remark.kind === "fix"
+            ? warn(`⚠ ${remark.text}`)
+            : muted(`ℹ ${remark.text}`),
+        );
+    bench.remark(facts.index, facts.answer, remarks);
+  };
 
   /**
    * Вся математика — через калькулятор: если в ответе есть числа без источника (посчитаны в уме или
@@ -895,6 +973,7 @@ export async function chat(
         );
       if (result.ok && !busy.signal.aborted)
         await recheckFileClaim(busy.signal);
+      if (result.ok && !busy.signal.aborted) await settleUnsourced(busy.signal);
       if (result.ok && !busy.signal.aborted) await startAutoCheck();
     } finally {
       busy = null;

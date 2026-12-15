@@ -60,6 +60,12 @@ import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
 import {
+  buildSignalsPrompt,
+  parseSignals,
+  SIGNALS_SCHEMA,
+  type QuestionSignal,
+} from "./signals.js";
+import {
   describeToolForSearch,
   isSameToolSet,
   pickToolNames,
@@ -74,6 +80,7 @@ import {
   listInstructionTexts,
   mergeRules,
   parseRules,
+  hasSignalRules,
   pickExamples,
   pickTurnRules,
   TURN_RULES_TAG,
@@ -480,6 +487,8 @@ export class Workbench {
   readonly #rulesProblems: readonly string[];
   /** Имена правил хода, сработавших на последний вопрос, — для /rules. */
   #firedRules: readonly string[] = [];
+  /** Признаки последнего вопроса (chat/signals.ts): по ним включаются правила хода и образцы. */
+  #signals: readonly QuestionSignal[] = [];
 
   constructor(
     store: KnowledgeStore,
@@ -667,6 +676,21 @@ export class Workbench {
     this.#session = opened.value;
     this.#opened = { system, tools };
     return null;
+  }
+
+  /**
+   * Признаки вопроса узким запросом со схемой JSON. Без правил хода и образцов запрос не нужен;
+   * модель недоступна или ответила не по схеме — признаков нет, ход идёт без правил хода.
+   */
+  async #readSignals(question: string): Promise<QuestionSignal[]> {
+    if (!hasSignalRules(this.#rules)) return [];
+    const previous = this.#last?.question ?? null;
+    const prompt = buildSignalsPrompt(question, previous);
+    const answer = await this.askOnce(prompt, SIGNALS_SCHEMA);
+    const signals = answer === null ? null : parseSignals(answer);
+    if (signals === null)
+      this.#io.warn("признаки вопроса не прочитаны — правила хода пропущены");
+    return signals ?? [];
   }
 
   /** Инструменты сессии из всех: подобранные под вопрос или все. */
@@ -950,8 +974,11 @@ export class Workbench {
       : { kind: "off" };
     const sources = search.kind === "searched" ? [...search.hits] : [];
     await this.#pickToolsFor(question);
-    const turnRules = pickTurnRules(this.#rules, question);
-    const examples = pickExamples(this.#rules, question);
+    // Служебный ход (пересчёт, запись файла по просьбе проверки) правил хода не получает.
+    const serviceTurn = options.sources === false;
+    this.#signals = serviceTurn ? [] : await this.#readSignals(question);
+    const turnRules = pickTurnRules(this.#rules, this.#signals);
+    const examples = pickExamples(this.#rules, this.#signals);
     this.#firedRules = [...turnRules, ...examples].map((rule) => rule.name);
     const turn: PreparedTurn = {
       question,
@@ -1043,11 +1070,13 @@ export class Workbench {
     readonly all: readonly Rule[];
     readonly problems: readonly string[];
     readonly fired: readonly string[];
+    readonly signals: readonly QuestionSignal[];
   } {
     return {
       all: this.#rules,
       problems: this.#rulesProblems,
       fired: this.#firedRules,
+      signals: this.#signals,
     };
   }
 
