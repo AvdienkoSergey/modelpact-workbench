@@ -11,7 +11,13 @@ import { dirname } from "node:path";
 
 import type { LayerTally } from "../chat/layers.js";
 import type { CaseVerdict } from "./cases.js";
-import type { CacheProbe, CaseRun, SideRequest, TurnCost } from "./run.js";
+import type {
+  BookCheckResult,
+  CacheProbe,
+  CaseRun,
+  SideRequest,
+  TurnCost,
+} from "./run.js";
 import { isCacheKept } from "./run.js";
 
 /** Набор заданий по умолчанию: эталоны предмета (`modelCheck`). */
@@ -40,6 +46,8 @@ export interface BenchSummary {
   readonly tails: number | null;
   /** Числа без источника после слоёв цикла уточнений; null — слои не запускались. */
   readonly layers: LayerCounts | null;
+  /** Числа со ссылкой, сверенные по фрагментам; null — сверка не запускалась или замер старый. */
+  readonly book: BookCounts | null;
   readonly failed: number;
   /**
    * Медианы, а не средние: один ход, на котором Mac ушёл в своп (замер 2026-12-15: 720 с вместо
@@ -52,6 +60,17 @@ export interface BenchSummary {
   readonly medianAnswerSeconds: number;
 }
 
+/** Сверка чисел со ссылкой во всех ответах вместе. */
+export interface BookCounts {
+  readonly confirmed: number;
+  /** Фрагмент о другом, сказано на другой странице. */
+  readonly elsewhere: number;
+  /** Фрагмент о другом, в библиотеке не нашлось. */
+  readonly unsupported: number;
+  /** Ответов, исправленных по найденной странице. */
+  readonly fixed: number;
+}
+
 /** Задание в файле замеров: без регулярных выражений эталона, только итог. */
 export type SavedCase =
   | {
@@ -60,6 +79,7 @@ export type SavedCase =
       readonly verdict: CaseVerdict;
       readonly cost: TurnCost;
       readonly layers: LayerTally | null;
+      readonly book: BookCheckResult | null;
       /** Только у неверного ответа: верные файл не раздувают. */
       readonly answer?: string;
     }
@@ -75,6 +95,7 @@ export function toSavedCase(run: CaseRun): SavedCase {
     verdict: run.verdict,
     cost: run.cost,
     layers: run.layers,
+    book: run.book,
     ...answer,
   };
 }
@@ -121,6 +142,18 @@ function countLayers(tallies: readonly LayerTally[]): LayerCounts | null {
   };
 }
 
+function countBook(results: readonly BookCheckResult[]): BookCounts | null {
+  if (results.length === 0) return null;
+  const sum = (pick: (r: BookCheckResult) => number): number =>
+    results.reduce((total, r) => total + pick(r), 0);
+  return {
+    confirmed: sum((r) => r.confirmed),
+    elsewhere: sum((r) => r.elsewhere),
+    unsupported: sum((r) => r.unsupported),
+    fixed: results.filter((r) => r.fixed).length,
+  };
+}
+
 export function summarize(runs: readonly CaseRun[]): BenchSummary {
   const answered = runs.flatMap((run) =>
     run.kind === "answered" ? [run] : [],
@@ -140,6 +173,9 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
     tails: answered.filter((run) => run.verdict.tail).length,
     layers: countLayers(
       answered.flatMap((run) => (run.layers === null ? [] : [run.layers])),
+    ),
+    book: countBook(
+      answered.flatMap((run) => (run.book === null ? [] : [run.book])),
     ),
     failed: runs.length - answered.length,
     medianSeconds: median(answered.map((run) => run.cost.seconds)),
@@ -165,11 +201,16 @@ export function describeSummary(summary: BenchSummary): string {
     summary.layers === null
       ? ""
       : ` (слои: подтверждено ${summary.layers.confirmed}, опровергнуто ${summary.layers.wrong}, неточно ${summary.layers.imprecise}, нужен источник ${summary.layers.unconfirmed})`;
+  const book =
+    summary.book === null
+      ? ""
+      : `числа со ссылкой: подтверждено ${summary.book.confirmed}, о другом ${summary.book.elsewhere + summary.book.unsupported} (найдено на другой странице ${summary.book.elsewhere}), исправлено ответов ${summary.book.fixed}; `;
   return (
     `калькулятор вызван ${formatShare(summary.calculatorCalled)}, ` +
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
     `вопросы верны ${formatShare(summary.questionsRight)}, ` +
     `чисел без источника ${summary.unsourced}${layers}, ` +
+    book +
     tails +
     `ход (медиана) ${formatSeconds(summary.medianSeconds)}: ` +
     `чтение ${formatSeconds(summary.medianReadSeconds)}, ` +
@@ -192,7 +233,16 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
       : ` · без источника: ${verdict.unsourced.join(", ")}`;
   const tail = verdict.tail ? " · хвост «Хочешь…?»" : "";
   const layers = run.layers === null ? "" : ` · ${describeTally(run.layers)}`;
-  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${tail}`;
+  const book = run.book === null ? "" : describeBookResult(run.book);
+  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${book}${tail}`;
+}
+
+/** « · число со ссылкой о другом: 1, исправлено» — только если что-то не подтвердилось. */
+function describeBookResult(result: BookCheckResult): string {
+  const misplaced = result.elsewhere + result.unsupported;
+  if (misplaced === 0) return "";
+  const fixed = result.fixed ? ", ответ исправлен" : "";
+  return ` · чисел со ссылкой о другом: ${misplaced}${fixed}`;
 }
 
 /** «слои: подтверждено 4.2 В; опровергнуто 4.35 В; нужен источник 50 кОм» — только непустые. */
@@ -303,6 +353,24 @@ function parseLayerCounts(value: unknown): LayerCounts | null {
   return { confirmed, wrong, imprecise, unconfirmed };
 }
 
+/** Итог сверки чисел со ссылкой из файла; у замера до неё поля нет — null. */
+function parseBookCounts(value: unknown): BookCounts | null {
+  const r = asRecord(value);
+  if (r === null) return null;
+  const confirmed = readNumber(r, "confirmed");
+  const elsewhere = readNumber(r, "elsewhere");
+  const unsupported = readNumber(r, "unsupported");
+  const fixed = readNumber(r, "fixed");
+  if (
+    confirmed === null ||
+    elsewhere === null ||
+    unsupported === null ||
+    fixed === null
+  )
+    return null;
+  return { confirmed, elsewhere, unsupported, fixed };
+}
+
 /** Итог из строки файла; строка старого или чужого вида — null. */
 export function parseSummary(value: unknown): BenchSummary | null {
   const r = asRecord(value);
@@ -313,6 +381,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
   const unsourced = readNumber(r, "unsourced");
   const tails = readNumber(r, "tails");
   const layers = parseLayerCounts(r.layers);
+  const book = parseBookCounts(r.book);
   const failed = readNumber(r, "failed");
   const medianSeconds = readNumber(r, "medianSeconds");
   const medianReadSeconds = readNumber(r, "medianReadSeconds");
@@ -335,6 +404,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
     unsourced,
     tails,
     layers,
+    book,
     failed,
     medianSeconds,
     medianReadSeconds,

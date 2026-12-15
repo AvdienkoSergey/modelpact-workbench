@@ -47,7 +47,7 @@ import {
   DIAGRAM_RULES_TAG,
   isDiagramRequested,
 } from "../diagrams/index.js";
-import type { TurnFacts } from "./check.js";
+import type { Fragment, TurnFacts } from "./check.js";
 import { CORRECTION_TAG } from "./auto-review.js";
 import {
   isFileWriteRequest,
@@ -1331,13 +1331,22 @@ export class Workbench {
 
   /**
    * Заменить последний ответ исправленным (например, ссылки после проверки): в памяти чата,
-   * в фактах хода и в будущем конспекте. Возвращает факты с новым ответом; null — ответа нет.
+   * в фактах хода и в будущем конспекте. `addedFragments` — страницы, на которые ссылается
+   * исправленный ответ (сверка чисел со ссылкой нашла их взамен). Возвращает факты с новым ответом;
+   * null — ответа нет.
    */
-  async replaceLastAnswer(answer: string): Promise<AnsweredTurn | null> {
+  async replaceLastAnswer(
+    answer: string,
+    addedFragments: readonly Fragment[] = [],
+  ): Promise<AnsweredTurn | null> {
     const last = this.#last;
     if (last === null) return null;
     await this.rewriteLastAnswer(answer);
-    const replaced = { ...last, answer: plainText(answer) };
+    const replaced = {
+      ...last,
+      answer: plainText(answer),
+      fragments: [...last.fragments, ...addedFragments],
+    };
     this.#last = replaced;
     this.#facts.set(replaced.index, replaced);
     return replaced;

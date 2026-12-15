@@ -459,6 +459,64 @@ function checkCitations(
   return { findings, reported };
 }
 
+/**
+ * Числа ответа, которые подтвердил фрагмент книги: число есть во фрагменте, на который ссылается
+ * предложение, и его нет среди расчётов. Код видит только совпадение числа, а не то, что фрагмент
+ * говорит о том же (0,22–1,0 мкФ у стабилизатора — не номинал развязывающего конденсатора).
+ * Эти утверждения потом сверяет модель (chat/book-claims.ts).
+ */
+export interface BookBackedClaim {
+  /** Предложение ответа без ссылок [N]: что именно утверждается. */
+  readonly sentence: string;
+  /** Числа предложения, найденные во фрагменте, как написаны в ответе. */
+  readonly raws: readonly string[];
+  readonly fragment: Fragment;
+}
+
+/** Предложение без ссылок [N] и [N, стр. M]: модель проверяет утверждение, а не ссылку. */
+const dropFragmentRefs = (text: string): string =>
+  text
+    .replace(/\s*\[\d+(?:,\s*стр\.?\s*\d+)?\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Утверждения одного предложения: по одному на фрагмент, где нашлись его числа. */
+function findSentenceClaims(
+  sentence: Sentence,
+  answer: readonly Quantity[],
+  sources: Sources,
+): BookBackedClaim[] {
+  const { cited } = findCitation(sentence.text, sources.fragments);
+  const computed = listComputed(sources);
+  const end = sentence.start + sentence.text.length;
+  const inSentence = answer.filter(
+    (q) => q.index >= sentence.start && q.index < end,
+  );
+  const fromBook = inSentence.filter((q) => !matchesAny(q, computed));
+  const claims = cited.map((source) => ({
+    sentence: dropFragmentRefs(sentence.text),
+    raws: fromBook
+      .filter((q) => matchesAny(q, source.values))
+      .map((q) => q.raw),
+    fragment: source.fragment,
+  }));
+  return claims.filter((claim) => claim.raws.length > 0);
+}
+
+export function findBookBackedClaims(
+  facts: TurnFacts,
+  rules: QuantityRules = NO_QUANTITIES,
+): BookBackedClaim[] {
+  const sources = collectSources(facts, rules);
+  const answer = quantities(facts.answer, rules);
+  const bookish = splitSentences(facts.answer).filter((s) =>
+    BOOKISH.test(s.text),
+  );
+  return bookish.flatMap((sentence) =>
+    findSentenceClaims(sentence, answer, sources),
+  );
+}
+
 /** Числа во встречных вопросах ответа («а если заменить на 100 кОм?») — предложения, а не утверждения. */
 function insideQuestions(answerText: string): (q: Quantity) => boolean {
   const questions = splitSentences(answerText).filter((s) =>

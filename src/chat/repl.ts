@@ -62,6 +62,7 @@ import {
 } from "../ui/index.js";
 import { findPaths, loadAttachment } from "./attachments.js";
 import {
+  findBookBackedClaims,
   buildUnsourcedNote,
   checkAnswer,
   isNumberFinding,
@@ -74,6 +75,13 @@ import {
   type RecomputeVerdict,
 } from "./check.js";
 import { createCloud, describeLink } from "../cloud.js";
+import {
+  describeBookClaims,
+  isMisplaced,
+  makeAskFound,
+  makeSearchPages,
+  settleBookClaims,
+} from "./book-claims.js";
 import {
   buildClaims,
   describeEscalation,
@@ -539,6 +547,63 @@ export async function chat(
       cloud: layersCloud,
       signal,
     });
+
+  /**
+   * Числа со ссылкой на книгу: говорит ли фрагмент то же самое (chat/book-claims.ts). Если фрагмент
+   * о другом — модель исправляет ответ по найденной странице, и исправленный ответ заменяет прежний.
+   * Идёт до слоёв: число, которое не подтвердилось нигде, слои потом увидят как число без источника.
+   */
+  const settleBookNumbers = async (signal: AbortSignal): Promise<void> => {
+    const facts = bench.lastFacts();
+    if (facts === null) return;
+    const claims = findBookBackedClaims(facts, subject.quantities);
+    if (claims.length === 0) return;
+    const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
+    if (quality.bookCheck.length === 0) return;
+    const checkers = quality.bookCheck.map(describeLink).join(" → ");
+    line(muted(`📖 сверяю числа со ссылкой по фрагментам (${checkers})…`));
+    const settlement = await settleBookClaims(
+      facts,
+      claims,
+      {
+        askFound: makeAskFound(quality.bookCheck, {
+          chatModel: config.models.main,
+          askChat: (prompt, schema) => bench.askOnce(prompt, schema),
+          cloud: layersCloud,
+          signal,
+        }),
+        searchPages: makeSearchPages(store, config.rag.minScore),
+        askOnce: (prompt) => bench.askOnce(prompt),
+        replaceAnswer: async (answer, fragments) => {
+          await bench.replaceLastAnswer(answer, fragments);
+        },
+      },
+      config.checkRetry,
+    );
+    if (settlement.kind === "nothing") return;
+    if (settlement.kind === "unavailable") {
+      line(warn("! числа со ссылкой не сверены: модель проверки не ответила"));
+      return;
+    }
+    const summary = describeBookClaims(settlement.outcomes);
+    const misplaced = settlement.outcomes.some(isMisplaced);
+    line(misplaced ? warn(`⚠ ${summary}`) : muted(`ℹ ${summary}`));
+    const { fix } = settlement;
+    if (fix.kind === "rejected")
+      line(
+        warn(
+          `↻ исправление не принято: ${fix.reason} — остаётся исходный ответ`,
+        ),
+      );
+    if (fix.kind === "kept") {
+      line(muted("↻ ответ исправлен по найденной странице:"));
+      const answer = startAnswer(false);
+      answer.push(fix.answer);
+      answer.end();
+      line("");
+    }
+    if (misplaced) await keepRemarks(facts, [{ kind: "note", text: summary }]);
+  };
 
   /**
    * Числа из общих знаний модели сверяют слои цикла уточнений (quality.ts → layers, chat/layers.ts);
@@ -1078,6 +1143,8 @@ export async function chat(
         );
       if (result.ok && !busy.signal.aborted)
         await recheckFileClaim(busy.signal);
+      if (result.ok && !busy.signal.aborted)
+        await settleBookNumbers(busy.signal);
       if (result.ok && !busy.signal.aborted) await settleUnsourced(busy.signal);
       if (result.ok && !busy.signal.aborted) await startAutoCheck();
     } finally {

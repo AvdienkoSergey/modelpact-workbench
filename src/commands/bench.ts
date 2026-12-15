@@ -8,6 +8,7 @@
  * затем проверка кэша Ollama. Модель отвечает на один запрос за раз, поэтому всё по очереди.
  */
 import { appendFile, mkdir } from "node:fs/promises";
+import type { JsonSchema } from "modelpact";
 import { dirname, resolve } from "node:path";
 
 import {
@@ -16,6 +17,13 @@ import {
   makeAskLayer,
   tallyEscalation,
 } from "../chat/layers.js";
+import {
+  makeAskFound,
+  makeSearchPages,
+  settleBookClaims,
+  tallyBookClaims,
+} from "../chat/book-claims.js";
+import { findBookBackedClaims, type Fragment } from "../chat/check.js";
 import { Workbench } from "../chat/workbench.js";
 import { createCloud, describeLink } from "../cloud.js";
 import { cloudSettings, config } from "../config.js";
@@ -47,6 +55,7 @@ import {
   type CacheReport,
 } from "../bench/report.js";
 import {
+  type SettleBook,
   probeCache,
   runCase,
   type CaseRun,
@@ -165,6 +174,44 @@ async function makeSettle(
   };
 }
 
+/**
+ * Сверка чисел со ссылкой, как в чате после ответа: модели из quality.ts (bookCheck), исправление по
+ * найденной странице заменяет ответ, и задание судит уже его. null — сверка выключена (`bookCheck: []`).
+ */
+async function makeSettleBook(
+  bench: Workbench,
+  store: KnowledgeStore,
+  subject: Subject,
+): Promise<SettleBook | null> {
+  const { quality } = await loadQuality();
+  if (quality.bookCheck.length === 0) return null;
+  out(
+    muted(
+      `  числа со ссылкой сверяет: ${quality.bookCheck.map(describeLink).join(" → ")}`,
+    ),
+  );
+  const deps = {
+    askFound: makeAskFound(quality.bookCheck, {
+      chatModel: config.models.main,
+      askChat: (prompt: string, schema: JsonSchema) =>
+        bench.askOnce(prompt, schema),
+      cloud: createCloud(cloudSettings()),
+    }),
+    searchPages: makeSearchPages(store, config.rag.minScore),
+    askOnce: (prompt: string) => bench.askOnce(prompt),
+    replaceAnswer: async (answer: string, fragments: readonly Fragment[]) => {
+      await bench.replaceLastAnswer(answer, fragments);
+    },
+  };
+  return async (facts) => {
+    const claims = findBookBackedClaims(facts, subject.quantities);
+    const settlement = await settleBookClaims(facts, claims, deps, true);
+    if (settlement.kind !== "checked") return null;
+    const tally = tallyBookClaims(settlement.outcomes);
+    return { ...tally, fixed: settlement.fix.kind === "kept" };
+  };
+}
+
 /** Все задания по кругу `runs` раз; каждая строка печатается, как только готова. */
 async function runAllCases(
   bench: Workbench,
@@ -173,6 +220,7 @@ async function runAllCases(
   cases: readonly BenchCase[],
   runs: number,
   settle: SettleNumbers | null,
+  settleBook: SettleBook | null,
 ): Promise<CaseRun[]> {
   const signal = new AbortController().signal;
   const results: CaseRun[] = [];
@@ -186,6 +234,7 @@ async function runAllCases(
         subject.quantities,
         signal,
         settle,
+        settleBook,
       );
       results.push(run);
       out(`  ${describeCase(run)}`);
@@ -237,6 +286,7 @@ export async function benchCommand(
 
   const cases = listBenchCases(lookup.set);
   const settle = await makeSettle(bench, options.layers);
+  const settleBook = await makeSettleBook(bench, store, subject);
   const runs = await runAllCases(
     bench,
     meter,
@@ -244,6 +294,7 @@ export async function benchCommand(
     cases,
     options.runs,
     settle,
+    settleBook,
   );
   const summary = summarize(runs);
   await printSummary(summary, options.set);

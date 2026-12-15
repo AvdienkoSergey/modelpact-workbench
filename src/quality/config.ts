@@ -50,6 +50,11 @@ export interface Quality {
   readonly autoReview: Switch<AutoReview>;
   /** Слои цикла уточнений по порядку (chat/layers.ts); пусто — числа без источника только помечаются. */
   readonly layers: readonly CloudLink[];
+  /**
+   * Модели, которые сверяют числа со ссылкой: говорит ли фрагмент то же (chat/book-claims.ts).
+   * Спрашивается первая, что отвечает: облачная при WB_CLOUD=off пропускается. Пусто — не сверять.
+   */
+  readonly bookCheck: readonly CloudLink[];
 }
 
 /**
@@ -85,10 +90,20 @@ export const DEFAULT_LAYERS: readonly CloudLink[] = [
   { kind: "claude", model: "opus" },
 ];
 
+/**
+ * haiku — дешёвая и не занимает память Mac (вторая локальная модель рядом с gemma вытесняла бы её).
+ * Без облака — модель чата: она уже в памяти.
+ */
+export const DEFAULT_BOOK_CHECK: readonly CloudLink[] = [
+  { kind: "claude", model: "haiku" },
+  { kind: "ollama", model: config.models.main },
+];
+
 export const DEFAULT_QUALITY: Quality = {
   junk: { kind: "on", ...DEFAULT_JUNK },
   autoReview: { kind: "on", ...DEFAULT_REVIEW },
   layers: DEFAULT_LAYERS,
+  bookCheck: DEFAULT_BOOK_CHECK,
 };
 
 // ── Разбор ─────────────────────────────────────────────────────────────────
@@ -212,12 +227,14 @@ function makeQualityDecoder(defaults: Quality): Decoder<Quality> {
         defaults.autoReview,
       ),
       layers: optional(array(layer), defaults.layers),
+      bookCheck: optional(array(layer), defaults.bookCheck),
     })(input, path);
     return raw.ok
       ? ok({
           junk: raw.value.search.junk,
           autoReview: raw.value.autoReview,
           layers: raw.value.layers,
+          bookCheck: raw.value.bookCheck,
         })
       : raw;
   };
