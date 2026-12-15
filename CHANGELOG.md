@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.14.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.13.0...v1.14.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** mark numbers from the model's general knowledge under the answer, on screen and in the note ([4730fb1](https://github.com/AvdienkoSergey/modelpact-workbench/commit/4730fb1abae61ddf59ca9d0092079d5380e885ca))
+* **chat:** question signals switch turn rules; configurable clarification layers check unsourced numbers ([1afed92](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1afed923b61de0ac567c46895f984ec9cb2ca5b0))
+* **rules:** answer examples in rules.md (вид: образец), and count «Хочешь…?» tails in wb bench ([f3a22e6](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f3a22e608284f79f84b4220fd151e5f46002efae))
+* **rules:** answer examples in rules.md (вид: образец), and count «Хочешь…?» tails in wb bench ([bc53437](https://github.com/AvdienkoSergey/modelpact-workbench/commit/bc5343784cf59cfb467cf9eb5a6a7fb52c14209c))
+
+
+### Bug Fixes
+
+* **cites:** ask the page check in one word again; keep the JSON quote check only in wb bench --cites ([ba1a518](https://github.com/AvdienkoSergey/modelpact-workbench/commit/ba1a518fc953bca01a43c184f31714143991dd5e))
+* **cites:** ask the page check in one word again; keep the JSON quote check only in wb bench --cites ([9cf28ba](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9cf28babe0a90f19bc09aa933483abf417fa6cbf))
+
 ## [1.13.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.12.0...v1.13.0) (2026-12-15)
 
 
