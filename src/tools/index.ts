@@ -105,6 +105,22 @@ function pickPageRange(
 
 // ── Инструменты ────────────────────────────────────────────────────────────
 
+/** Инструменты ядра (библиотека, проекты) и предмета (калькуляторы и т. п.) порознь. */
+export interface ToolGroups {
+  readonly core: Tool[];
+  readonly subject: Tool[];
+}
+
+/** Инструменты ядра и предмета порознь, в одной обёртке: подбор под вопрос берёт из каждой группы. */
+export function makeToolGroups(ctx: ToolContext, subject: Subject): ToolGroups {
+  const wrap = (spec: ToolSpec): Tool => wrapTool(spec, ctx);
+  const core = [...libraryTools(ctx), ...projectTools(ctx, subject)];
+  return {
+    core: core.map(wrap),
+    subject: subject.tools(ctx).map(wrap),
+  };
+}
+
 /** Общие инструменты и инструменты предмета, все в одной обёртке. Инструменты предмета идут после list_library. */
 export function makeTools(ctx: ToolContext, subject: Subject): Tool[] {
   const specs = [

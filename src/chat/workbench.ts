@@ -28,7 +28,7 @@ import { makeOllamaProvider } from "modelpact-providers";
 import { config, type ThinkMode } from "../config.js";
 import { searchKnowledge, cite } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
-import { makeTools, type ToolContext } from "../tools/index.js";
+import { makeToolGroups, makeTools, type ToolContext } from "../tools/index.js";
 import {
   estimateTokens,
   listSkills,
@@ -57,7 +57,14 @@ import { stripLeaks } from "./leaks.js";
 import { FACTS_SUMMARY, renderRemarks, type Remark } from "../notes.js";
 import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
-import { withTemperature, type ChatPrefix } from "../ollama.js";
+import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
+import {
+  describeToolForSearch,
+  isSameToolSet,
+  pickToolNames,
+  scoreTools,
+  type ToolVector,
+} from "./tool-pick.js";
 import {
   buildTurnRulesBlock,
   DEFAULT_RULES,
@@ -228,6 +235,20 @@ function fillEmptyQuestion(text: string, hasImages: boolean): string {
     : "Посмотри вложение.";
 }
 
+/** Инструменты сессии: все или подобранные под вопрос по именам. */
+type ToolSet =
+  | { readonly kind: "all" }
+  | { readonly kind: "picked"; readonly names: readonly string[] };
+
+/** Векторы описаний инструментов по группам: подбор берёт лучшие из каждой. */
+interface ToolVectors {
+  readonly subject: readonly ToolVector[];
+  readonly core: readonly ToolVector[];
+}
+
+/** Просьба записать файл: эти инструменты нужны, даже если описание не похоже на вопрос. */
+const FILE_TOOLS = ["read_project_file", "write_project_file"];
+
 /** Автопоиск хода: выключен (просьба о файле, служебный ход) или сделан, с находками или без. */
 type LibrarySearch =
   | { readonly kind: "off" }
@@ -392,6 +413,12 @@ export class Workbench {
     readonly tools: ChatPrefix["tools"];
   } | null = null;
   #toolsEnabled = true;
+  /** Какие инструменты в сессии: все или подобранные под вопрос (до первого вопроса — ни одного). */
+  #toolSet: ToolSet = config.toolPick.enabled
+    ? { kind: "picked", names: [] }
+    : { kind: "all" };
+  /** Векторы описаний инструментов: считаются один раз, при первом подборе. */
+  #toolVectors: ToolVectors | null = null;
   #project: string | null = null;
   /** Время каждого сообщения истории (ISO) — для дат в конспекте. */
   #times: string[] = [];
@@ -548,32 +575,34 @@ export class Workbench {
   }
 
   /** Инструменты сессии; их вызовы сохраняются в #turnTools для проверки ответа. */
-  #makeTools(): ReturnType<typeof makeTools> {
-    return makeTools(
-      {
-        store: this.store,
-        confirm: this.#io.confirm,
-        onCall: (name, args) => {
-          this.#turnTools.push({ name, args, result: "" });
-          this.#io.onCall(name, args);
-        },
-        onResult: (name, ok, text) => {
-          const run = this.#turnTools.findLast(
-            (t) => t.name === name && t.result === "",
-          );
-          if (run !== undefined) run.result = text;
-          this.#io.onResult(name, ok, text);
-        },
-        showImage: this.#io.showImage ?? (async () => {}),
-        currentProject: () => this.#project,
-        loadSkill: (name) => this.#loadSkill(name),
-        setProject: (slug) => {
-          this.#project = slug;
-          void saveCurrentProject(slug).catch(() => {});
-        },
+  /** Что инструменты знают о чате: библиотека, проект, подтверждение и показ вызовов. */
+  #toolContext(): ToolContext {
+    return {
+      store: this.store,
+      confirm: this.#io.confirm,
+      onCall: (name, args) => {
+        this.#turnTools.push({ name, args, result: "" });
+        this.#io.onCall(name, args);
       },
-      this.#subject,
-    );
+      onResult: (name, ok, text) => {
+        const run = this.#turnTools.findLast(
+          (t) => t.name === name && t.result === "",
+        );
+        if (run !== undefined) run.result = text;
+        this.#io.onResult(name, ok, text);
+      },
+      showImage: this.#io.showImage ?? (async () => {}),
+      currentProject: () => this.#project,
+      loadSkill: (name) => this.#loadSkill(name),
+      setProject: (slug) => {
+        this.#project = slug;
+        void saveCurrentProject(slug).catch(() => {});
+      },
+    };
+  }
+
+  #makeTools(): ReturnType<typeof makeTools> {
+    return makeTools(this.#toolContext(), this.#subject);
   }
 
   /**
@@ -609,7 +638,9 @@ export class Workbench {
       maxToolRounds: 6,
       fetch: withTemperature(config.temperature, this.#fetch),
     });
-    const tools = this.#toolsEnabled ? this.#makeTools() : [];
+    const tools = this.#toolsEnabled
+      ? this.#selectTools(this.#makeTools())
+      : [];
     const { access, seesImages } = await requestAccess(provider, tools);
     this.#seesImages = seesImages;
     if (access.kind === "unavailable") return describeFailure(access.reason);
@@ -622,6 +653,81 @@ export class Workbench {
     this.#session = opened.value;
     this.#opened = { system, tools };
     return null;
+  }
+
+  /** Инструменты сессии из всех: подобранные под вопрос или все. */
+  #selectTools(
+    all: ReturnType<typeof makeTools>,
+  ): ReturnType<typeof makeTools> {
+    const set = this.#toolSet;
+    if (set.kind === "all") return all;
+    return all.filter((tool) => set.names.includes(tool.name));
+  }
+
+  /** Векторы описаний инструментов предмета и ядра (один запрос к bge-m3 на сессию чата). */
+  async #readToolVectors(): Promise<ToolVectors> {
+    if (this.#toolVectors !== null) return this.#toolVectors;
+    const groups = makeToolGroups(this.#toolContext(), this.#subject);
+    const all = [...groups.subject, ...groups.core];
+    const vectors = await embed(all.map(describeToolForSearch));
+    const withVectors = all.map((tool, i) => ({
+      name: tool.name,
+      vector: vectors[i] ?? new Float32Array(),
+    }));
+    const subjectCount = groups.subject.length;
+    this.#toolVectors = {
+      subject: withVectors.slice(0, subjectCount),
+      core: withVectors.slice(subjectCount),
+    };
+    return this.#toolVectors;
+  }
+
+  /**
+   * Подобрать инструменты под вопрос и, если набор другой, переоткрыть сессию с ним (Ollama
+   * перечитает инструкцию и историю — точность важнее этих секунд). Поиск не сработал — все инструменты.
+   */
+  async #pickToolsFor(question: string): Promise<void> {
+    if (this.#toolSet.kind === "all" || !this.#toolsEnabled) return;
+    const previous = this.#last?.question;
+    const texts = previous === undefined ? [question] : [question, previous];
+    let names: string[];
+    try {
+      const tools = await this.#readToolVectors();
+      const queries = await embed(texts);
+      const groups = [
+        {
+          scores: scoreTools(queries, tools.subject),
+          count: config.toolPick.subject,
+        },
+        {
+          scores: scoreTools(queries, tools.core),
+          count: config.toolPick.core,
+        },
+      ];
+      names = pickToolNames({
+        groups,
+        recent: this.#last?.tools.map((run) => run.name) ?? [],
+        required: isFileWriteRequest(question) ? FILE_TOOLS : [],
+        order: this.#makeTools().map((tool) => tool.name),
+      });
+    } catch (error) {
+      this.#io.warn(
+        `подбор инструментов не сработал: ${describeError(error)} — даю модели все`,
+      );
+      this.#toolSet = { kind: "all" };
+      if (this.#session !== null) await this.reopen();
+      return;
+    }
+    if (isSameToolSet(names, this.#toolSet.names)) return;
+    this.#toolSet = { kind: "picked", names };
+    if (this.#session === null) return;
+    const problem = await this.reopen();
+    if (problem !== null) this.#io.warn(problem);
+  }
+
+  /** Инструменты, которые модель видит сейчас (/tools и замер). */
+  toolNames(): readonly string[] {
+    return this.#opened?.tools.map((tool) => tool.name) ?? [];
   }
 
   /** Начало запроса чата до первого вопроса — для прогрева; null — сессия не открыта. */
@@ -828,6 +934,7 @@ export class Workbench {
       ? await this.#searchSources(question)
       : { kind: "off" };
     const sources = search.kind === "searched" ? [...search.hits] : [];
+    await this.#pickToolsFor(question);
     const turnRules = pickTurnRules(this.#rules, question);
     this.#firedRules = turnRules.map((rule) => rule.name);
     const turn: PreparedTurn = {

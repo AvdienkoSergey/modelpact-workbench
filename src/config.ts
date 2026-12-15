@@ -175,6 +175,16 @@ export const config = {
   ghosttyHint: env.WB_GHOSTTY_HINT !== "off",
   /** /review: число без источника в ответе → один раз попросить модель пересчитать его калькулятором (WB_CHECK_RETRY=off — только предупредить). */
   checkRetry: env.WB_CHECK_RETRY !== "off",
+  /**
+   * Инструменты под вопрос (WB_TOOL_PICK=off — все в каждом ходе): модель видит самые похожие на
+   * вопрос — из инструментов предмета (WB_TOOL_PICK_SUBJECT, 3) и ядра (WB_TOOL_PICK_CORE, 2) — и
+   * вызванные в прошлом ходе.
+   */
+  toolPick: {
+    enabled: env.WB_TOOL_PICK !== "off",
+    subject: parsePositive(env.WB_TOOL_PICK_SUBJECT, 3),
+    core: parsePositive(env.WB_TOOL_PICK_CORE, 2),
+  },
   /** Прогрев при старте чата: модель, поиск и инструкция грузятся до первого вопроса (WB_WARMUP=off — без прогрева). */
   warmUp: env.WB_WARMUP !== "off",
   paths: {
