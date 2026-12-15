@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.20.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.19.1...v1.20.0) (2026-12-15)
+
+
+### Features
+
+* **check:** numbers with a book reference are checked against what the fragment says, and the answer is fixed from the right page ([9515af8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9515af8cbed9a698ba744f594b2cf136f822c0ed))
+* **check:** numbers with a book reference are checked against what the fragment says, and the answer is fixed from the right page ([10bea78](https://github.com/AvdienkoSergey/modelpact-workbench/commit/10bea7881cb329b4730b93afba99f071572e6d02))
+
 ## [1.19.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.19.0...v1.19.1) (2026-12-15)
 
 
