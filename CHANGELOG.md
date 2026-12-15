@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.2.0...v1.3.0) (2026-12-15)
+
+
+### Features
+
+* **notes:** /open prints the notes before waiting for a question ([f528958](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f528958971f3add67e77e5d2d6ed1ff6292109d8))
+* **notes:** /open prints the notes before waiting for a question ([574bcec](https://github.com/AvdienkoSergey/modelpact-workbench/commit/574bcec0d62a8098ac9a3c1e3af87c009453a52d))
+
+
+### Refactoring
+
+* **notes:** good-code pass over /open printing ([55d07a8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/55d07a88f05148be847ef43863f5985cb5cf42fc))
+* **notes:** good-code pass over /open printing ([1a72618](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1a726188d6d6d51f5634772fd100dc8723f1a8aa))
+
 ## [1.2.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.1.0...v1.2.0) (2026-12-15)
 
 
