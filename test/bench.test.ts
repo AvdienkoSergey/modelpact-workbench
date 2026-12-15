@@ -30,6 +30,7 @@ const facts = (answer: string, tools: string[] = []) => ({
   fragments: [],
   attachments: [],
   context: [],
+  rules: [],
   answer,
 });
 
@@ -70,7 +71,7 @@ test("a calc case needs the calculator; a question needs the right words", async
   };
   assert.deepEqual(
     judgeCase(calc, facts("Нужно 150 Ом", ["led_resistor"]), NO_QUANTITIES),
-    { kind: "calc", right: true, calculator: "called", unsourced: 0 },
+    { kind: "calc", right: true, calculator: "called", unsourced: [] },
   );
   const inHead = judgeCase(calc, facts("Нужно 150 Ом"), NO_QUANTITIES);
   assert.equal(inHead.kind === "calc" && inHead.calculator, "skipped");
@@ -111,6 +112,30 @@ test("a formula in LaTeX counts like the same formula in plain text", async () =
   assert.equal(isAnswerRight(timer, "f = 1 / ((R1 + 2*R2) * C)"), false);
 });
 
+test("a number from a turn rule has a source; the rest are listed as written", async () => {
+  const { judgeCase } = await import("../src/bench/cases.js");
+  const { NO_QUANTITIES } = await import("../src/chat/check.js");
+  const milliamps = {
+    ...NO_QUANTITIES,
+    units: [["мА", "A", 1e-3]] as const,
+  };
+  const question = {
+    kind: "question" as const,
+    id: "gpio",
+    question: { topic: "gpio", question: "сколько тока?", must: [/мА/] },
+  };
+  const answer = "Вывод даёт не больше 12 мА, а реле нужно 70 мА.";
+  const ruleText = "Вывод GPIO ESP32 надёжно даёт не больше 12 мА.";
+  const bare = judgeCase(question, facts(answer), milliamps);
+  assert.deepEqual(bare.unsourced, ["12 мА", "70 мА"]);
+  const withRule = judgeCase(
+    question,
+    { ...facts(answer), rules: [ruleText] },
+    milliamps,
+  );
+  assert.deepEqual(withRule.unsourced, ["70 мА"]);
+});
+
 test("the summary counts shares and survives the bench file", async () => {
   const {
     summarize,
@@ -143,7 +168,7 @@ test("the summary counts shares and survives the bench file", async () => {
         kind: "calc",
         right: true,
         calculator: "called",
-        unsourced: 1,
+        unsourced: ["4,7 кОм"],
       },
     },
     {
@@ -155,7 +180,7 @@ test("the summary counts shares and survives the bench file", async () => {
         kind: "calc",
         right: false,
         calculator: "skipped",
-        unsourced: 0,
+        unsourced: [],
       },
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
