@@ -15,11 +15,13 @@
  *     Вывод GPIO ESP32 даёт не больше 12 мА и только 3,3 В.
  *
  * `вид: инструкция` — правило в системном промпте всегда. `вид: ход` — правило в сообщении хода,
- * если в вопросе есть одно из слов `когда` (без учёта регистра, «ё» как «е»). Текст до первого
+ * если в вопросе есть одно из слов `когда` (без учёта регистра, «ё» как «е»). `вид: образец` —
+ * короткий пример хорошего ответа, подкладывается так же, как правило хода, но отдельным блоком:
+ * маленькая модель повторяет образец охотнее, чем держит запрет. Текст до первого
  * `##` — описание файла для человека, модель его не видит.
  */
 
-export type RuleKind = "instruction" | "turn";
+export type RuleKind = "instruction" | "turn" | "example";
 
 /** Откуда правило: из ядра или из файла предмета. */
 export type RuleOrigin = "core" | "subject";
@@ -33,7 +35,12 @@ interface RuleBase {
 
 export type Rule =
   | (RuleBase & { readonly kind: "instruction" })
-  | (RuleBase & { readonly kind: "turn"; readonly when: readonly string[] });
+  | (RuleBase & { readonly kind: "turn"; readonly when: readonly string[] })
+  /** Образец хорошего ответа: подкладывается в ход, как правило хода, но отдельным блоком. */
+  | (RuleBase & {
+      readonly kind: "example";
+      readonly when: readonly string[];
+    });
 
 export interface ParsedRules {
   readonly rules: readonly Rule[];
@@ -44,6 +51,7 @@ export interface ParsedRules {
 const KIND_WORDS: Readonly<Record<string, RuleKind>> = {
   инструкция: "instruction",
   ход: "turn",
+  образец: "example",
 };
 
 const instruction = (name: string, text: string): Rule => ({
@@ -130,7 +138,7 @@ function parseSection(section: RuleSection): ParsedRule {
   if (kind === undefined)
     return {
       ok: false,
-      problem: `«${name}»: вид «${kindWord}» — бывает «инструкция» или «ход»`,
+      problem: `«${name}»: вид «${kindWord}» — бывает «инструкция», «ход» или «образец»`,
     };
   const enabled = parseEnabled(fields.get("включено"));
   if (enabled === null)
@@ -143,9 +151,9 @@ function parseSection(section: RuleSection): ParsedRule {
   if (when.length === 0)
     return {
       ok: false,
-      problem: `«${name}»: у правила хода нет «когда» — оно бы не сработало ни разу`,
+      problem: `«${name}»: нет «когда» — правило бы не сработало ни разу`,
     };
-  return { ok: true, rule: { ...base, kind: "turn", when } };
+  return { ok: true, rule: { ...base, kind, when } };
 }
 
 export function parseRules(source: string): ParsedRules {
@@ -180,19 +188,32 @@ export const listInstructionTexts = (rules: readonly Rule[]): string[] =>
 const foldText = (text: string): string =>
   text.toLowerCase().replace(/ё/g, "е");
 
-/** Правила хода, которые сработали на этот вопрос. */
-export function pickTurnRules(
+/** Включённые правила вида `kind`, чьё слово `когда` есть в вопросе. */
+function pickFiredRules(
   rules: readonly Rule[],
   question: string,
+  kind: "turn" | "example",
 ): Rule[] {
   const folded = foldText(question);
   return rules.filter(
     (rule) =>
       rule.enabled &&
-      rule.kind === "turn" &&
+      rule.kind === kind &&
       rule.when.some((word) => folded.includes(foldText(word))),
   );
 }
+
+/** Правила хода, которые сработали на этот вопрос. */
+export const pickTurnRules = (
+  rules: readonly Rule[],
+  question: string,
+): Rule[] => pickFiredRules(rules, question, "turn");
+
+/** Образцы, которые сработали на этот вопрос. */
+export const pickExamples = (
+  rules: readonly Rule[],
+  question: string,
+): Rule[] => pickFiredRules(rules, question, "example");
 
 export const TURN_RULES_TAG = /\n*<правила хода>[\s\S]*?<\/правила хода>/g;
 
@@ -201,4 +222,20 @@ export function buildTurnRulesBlock(rules: readonly Rule[]): string {
   if (rules.length === 0) return "";
   const lines = rules.map((rule) => `- ${rule.text}`).join("\n");
   return `\n\n<правила хода>\nВ этом ответе соблюдай:\n${lines}\n</правила хода>`;
+}
+
+export const EXAMPLES_TAG = /\n*<образец>[\s\S]*?<\/образец>/g;
+
+/**
+ * Блок образцов для сообщения хода; без образцов — пустая строка. Числа образца — не источник:
+ * модель должна повторить форму ответа, а числа брать из калькулятора и библиотеки этого хода.
+ */
+export function buildExamplesBlock(examples: readonly Rule[]): string {
+  if (examples.length === 0) return "";
+  const texts = examples.map((rule) => rule.text).join("\n\n");
+  return (
+    "\n\n<образец>\nТак выглядит хороший ответ на похожий вопрос. Повтори его форму, " +
+    "а числа бери только из калькулятора и фрагментов этого хода, не из образца.\n" +
+    `${texts}\n</образец>`
+  );
 }

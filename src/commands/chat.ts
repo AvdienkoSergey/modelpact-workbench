@@ -289,7 +289,7 @@ function describeRule(rule: Rule, fired: boolean): string {
   const where =
     rule.kind === "instruction"
       ? "инструкция"
-      : `ход, когда: ${rule.when.join(", ")}`;
+      : `${rule.kind === "turn" ? "ход" : "образец"}, когда: ${rule.when.join(", ")}`;
   const origin = rule.origin === "core" ? "ядро" : "предмет";
   const off = rule.enabled ? "" : ", выключено";
   return `  ${mark} ${rule.name} — ${where} (${origin}${off})`;

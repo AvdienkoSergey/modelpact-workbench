@@ -45,6 +45,12 @@ const RULES_MD = `# Правила электроники
 включено: нет
 Задавай проверочный вопрос.
 
+## образец-gpio
+вид: образец
+когда: GPIO
+Вопрос: можно ли лампу на GPIO?
+Ответ: только через транзистор с током базы 5 мА [platt.pdf, стр. 40].
+
 ## без-слов
 вид: ход
 Это правило не сработает.
@@ -59,7 +65,7 @@ test("the rules file: turn rules need words, a bad rule is reported and skipped"
   const { rules, problems } = parseRules(RULES_MD);
   assert.deepEqual(
     rules.map((r) => r.name),
-    ["esp32-факты", "схемы", "учёба"],
+    ["esp32-факты", "схемы", "учёба", "образец-gpio"],
   );
   const esp = rules[0]!;
   assert.ok(esp.kind === "turn");
@@ -81,15 +87,30 @@ test("a subject rule replaces the core rule of the same name, or switches it off
   assert.ok(!texts.some((t) => t.includes("```mermaid")));
   assert.ok(!texts.some((t) => t.includes("проверочный вопрос")));
   assert.ok(texts.some((t) => t.includes("search_library")));
-  assert.equal(merged.at(-1)!.name, "esp32-факты");
+  assert.equal(merged.at(-1)!.name, "образец-gpio");
 });
 
 test("a turn rule fires on its words, case and ё aside", async () => {
-  const { buildTurnRulesBlock, parseRules, pickTurnRules } =
-    await import("../src/rules.js");
+  const {
+    buildExamplesBlock,
+    buildTurnRulesBlock,
+    parseRules,
+    pickExamples,
+    pickTurnRules,
+  } = await import("../src/rules.js");
   const { rules } = parseRules(RULES_MD);
   const names = (q: string) => pickTurnRules(rules, q).map((r) => r.name);
   assert.deepEqual(names("Можно ли реле на gpio5?"), ["esp32-факты"]);
+  const examples = pickExamples(rules, "Можно ли реле на gpio5?");
+  assert.deepEqual(
+    examples.map((r) => r.name),
+    ["образец-gpio"],
+  );
+  assert.equal(buildExamplesBlock([]), "");
+  assert.match(
+    buildExamplesBlock(examples),
+    /<образец>\nТак выглядит хороший ответ[\s\S]*5 мА[\s\S]*<\/образец>$/,
+  );
   assert.deepEqual(names("Что такое резистор?"), []);
   const rule = parseRules("## ё\nвид: ход\nкогда: Ёмкость\nтекст").rules;
   assert.equal(pickTurnRules(rule, "какая емкость").length, 1);
@@ -143,9 +164,14 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
   );
   assert.ok(!system.includes("12 мА"));
   assert.match(first.messages.at(-1)!.content, /<правила хода>[\s\S]*12 мА/);
-  assert.deepEqual(bench.rules().fired, ["esp32-факты"]);
+  assert.match(first.messages.at(-1)!.content, /<образец>[\s\S]*5 мА/);
+  assert.deepEqual(bench.rules().fired, ["esp32-факты", "образец-gpio"]);
+  // Числа образца — не источник для проверки чисел: в факты хода идут только правила хода.
+  assert.deepEqual(bench.lastFacts()?.rules, [
+    "Вывод GPIO ESP32 даёт не больше 12 мА.",
+  ]);
   assert.equal(bench.rules().problems.length, 2);
-  // В конспект правила хода не попадают.
+  // В конспект правила хода и образцы не попадают.
   assert.equal(
     plainText(first.messages.at(-1)!.content),
     "Можно ли реле на GPIO5?",
@@ -154,6 +180,7 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
   await bench.ask("А что такое резистор?", () => {}, signal, opts);
   const second = fake.chats.at(-1) as unknown as ChatBody;
   assert.ok(!second.messages.at(-1)!.content.includes("<правила хода>"));
+  assert.ok(!second.messages.at(-1)!.content.includes("<образец>"));
   assert.deepEqual(bench.rules().fired, []);
   bench.close();
 });

@@ -67,11 +67,14 @@ import {
   type ToolVector,
 } from "./tool-pick.js";
 import {
+  buildExamplesBlock,
   buildTurnRulesBlock,
   DEFAULT_RULES,
+  EXAMPLES_TAG,
   listInstructionTexts,
   mergeRules,
   parseRules,
+  pickExamples,
   pickTurnRules,
   TURN_RULES_TAG,
   type Rule,
@@ -199,6 +202,7 @@ export const plainText = (content: string): string =>
     .replace(WRITE_HINT_TAG, "")
     .replace(CORRECTION_TAG, "")
     .replace(TURN_RULES_TAG, "")
+    .replace(EXAMPLES_TAG, "")
     .replace(ATTACH_TAG, (_, name: string) => `\n[вложение: ${name}]`)
     .trim();
 
@@ -272,14 +276,20 @@ function buildSourcesBlock(search: LibrarySearch): string {
   );
 }
 
-/** Сообщение модели: вопрос, тексты вложений, фрагменты библиотеки, правила схемы, подсказка о файле и поправка проверки. */
+/** Что сработало на вопрос из rules.md: правила хода и образцы ответа. */
+interface FiredRules {
+  readonly turnRules: readonly Rule[];
+  readonly examples: readonly Rule[];
+}
+
+/** Сообщение модели: вопрос, тексты вложений, фрагменты библиотеки, правила схемы, подсказка о файле, правила хода, образцы и поправка проверки. */
 function buildInput(
   question: string,
   attachments: readonly Attachment[],
   search: LibrarySearch,
   correction: string | null,
   subjectDiagramRules: string,
-  turnRules: readonly Rule[],
+  fired: FiredRules,
 ): string {
   const diagramRules = isDiagramRequested(question)
     ? `\n\n${buildDiagramRules(subjectDiagramRules)}`
@@ -294,7 +304,8 @@ function buildInput(
     buildSourcesBlock(search) +
     diagramRules +
     writeHint +
-    buildTurnRulesBlock(turnRules) +
+    buildTurnRulesBlock(fired.turnRules) +
+    buildExamplesBlock(fired.examples) +
     corrected
   );
 }
@@ -940,7 +951,8 @@ export class Workbench {
     const sources = search.kind === "searched" ? [...search.hits] : [];
     await this.#pickToolsFor(question);
     const turnRules = pickTurnRules(this.#rules, question);
-    this.#firedRules = turnRules.map((rule) => rule.name);
+    const examples = pickExamples(this.#rules, question);
+    this.#firedRules = [...turnRules, ...examples].map((rule) => rule.name);
     const turn: PreparedTurn = {
       question,
       input: buildInput(
@@ -949,11 +961,12 @@ export class Workbench {
         search,
         this.#takeCorrection(),
         this.#subject.diagramRules ?? "",
-        turnRules,
+        { turnRules, examples },
       ),
       images,
       attachments,
       sources,
+      // Только правила хода: числа образца — пример формы, а не источник для проверки чисел.
       rules: turnRules.map((rule) => rule.text),
       thought: thinkingReason(question, this.thinkMode) !== null,
       askedAt: new Date().toISOString(),
