@@ -125,7 +125,10 @@ export function appendMissingDiagrams(
   }
   if (kept.length === 0) return summary;
   const section = kept.join("\n\n");
-  return `${summary.trim()}\n\n#### Схемы\n\n${section}`;
+  // Раздел «Схемы» прежней выжимки уже стоит в конце: новые схемы — под тем же заголовком.
+  const hasSection = /^#### Схемы$/m.test(summary);
+  const heading = hasSection ? "" : "#### Схемы\n\n";
+  return `${summary.trim()}\n\n${heading}${section}`;
 }
 
 /** Ключ «та же схема»: ключ кэша для разобранной, текст без лишних пробелов для сломанной. */

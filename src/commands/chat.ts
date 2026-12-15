@@ -56,6 +56,16 @@ import {
 } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
+import {
+  type AppendedSummary,
+  appendPreviousDiagrams,
+  buildAppendedSummary,
+  buildTurnPromptText,
+  hasTurns,
+  type SqueezedPart,
+  type SqueezePart,
+  splitSqueezeParts,
+} from "../squeeze-parts.js";
 import { addSummaryFacts, buildSummaryPromptText } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
 import { estimateTokens } from "../skills.js";
@@ -380,6 +390,46 @@ export function createChatCommands(
     );
   };
 
+  /** Каждый ход — отдельным запросом к модели; прежние выжимки — как есть. */
+  const squeezeTurns = async (
+    parts: readonly SqueezePart[],
+    wish: string,
+  ): Promise<SqueezedPart[]> => {
+    const turnCount = parts.filter((part) => part.kind === "turn").length;
+    const squeezed: SqueezedPart[] = [];
+    let turnsDone = 0;
+    for (const part of parts) {
+      if (part.kind === "summary") {
+        squeezed.push(part);
+        continue;
+      }
+      turnsDone += 1;
+      line(muted(`  ход ${part.n} — ${turnsDone} из ${turnCount}…`));
+      const prompt = buildTurnPromptText(part.blocks);
+      const summary = await bench.summarize(prompt, wish);
+      squeezed.push({ kind: "turn", n: part.n, summary });
+    }
+    return squeezed;
+  };
+
+  /**
+   * Слова модели для выжимки. С новыми ходами — по одному ходу, дописывая к прежним выжимкам;
+   * только выжимки — пересказ заново (так человек просит переписать выжимку с пожеланием).
+   */
+  const buildModelSummary = async (
+    selected: readonly NoteBlock[],
+    wish: string,
+  ): Promise<AppendedSummary> => {
+    const parts = splitSqueezeParts(selected);
+    if (!hasTurns(parts)) {
+      const prompt = buildSummaryPromptText(selected);
+      const body = await bench.summarize(prompt, wish);
+      return { body, diagrams: "" };
+    }
+    const squeezed = await squeezeTurns(parts, wish);
+    return buildAppendedSummary(squeezed);
+  };
+
   /**
    * Текст выжимки: слова модели (с пожеланием человека), вопросы и процитированные страницы —
    * кодом, схемы сжатых ходов — как есть, с картинками.
@@ -390,16 +440,16 @@ export function createChatCommands(
     wish: string,
     id: number,
   ): Promise<string> => {
-    const prompt = buildSummaryPromptText(selected);
-    const summarized = await bench.summarize(prompt, wish);
+    const summarized = await buildModelSummary(selected, wish);
     // Вопросы и процитированные страницы берёт код: модель их теряла и придумывала.
-    const withFacts = addSummaryFacts(summarized, selected);
+    const withFacts = addSummaryFacts(summarized.body, selected);
+    const withPrevious = appendPreviousDiagrams(withFacts, summarized.diagrams);
     // Модель не пересказывает схемы: переносим их из сжатых ходов как есть.
     const sources = selected.map((b) => ({
       label: toBlockRef(b),
       text: b.text,
     }));
-    const withDiagrams = diagrams.appendMissingDiagrams(withFacts, sources);
+    const withDiagrams = diagrams.appendMissingDiagrams(withPrevious, sources);
     const label = { kind: "summary", id } as const;
     const linked = await diagrams.addImageLinks(
       withDiagrams,
