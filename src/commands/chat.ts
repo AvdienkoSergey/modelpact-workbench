@@ -39,6 +39,7 @@ import {
   readNote,
   replaceWithSummary,
   restoreBackup,
+  toScreenText,
   titleFromFirstQuestion,
   verdictMark,
   toHistory,
@@ -460,17 +461,22 @@ export function createChatCommands(
   };
 
   /** Экран после отката: сжатые ходы как были и как сжать заново с пожеланием. */
+  /** Блоки конспекта на экране: подпись хода или выжимки и текст, как ответ модели. */
+  const printBlocks = (blocks: readonly NoteBlock[]): void => {
+    for (const block of blocks) {
+      line("");
+      line(strong(blockLabel(block)));
+      ctx.printMarkdown(toScreenText(block.text));
+    }
+  };
+
   const showRolledBack = async (
     selected: readonly NoteBlock[],
     selectionArg: string,
   ): Promise<void> => {
     screen.clear();
     line(good("↩ сжатие отменено: конспект и чат как были"));
-    for (const block of selected) {
-      line("");
-      line(strong(blockLabel(block)));
-      ctx.printMarkdown(block.text);
-    }
+    printBlocks(selected);
     const again = formatSqueezeCommand(selectionArg);
     line("");
     line(
@@ -604,12 +610,19 @@ export function createChatCommands(
         line(bad(`✗ ${opened.problem}`));
         return;
       }
+      // Конспект на чистом экране, итог открытия — внизу, у приглашения к вопросу.
+      screen.clear();
+      line(muted(`› /open ${arg.trim()}`));
+      line(strong(picked.title));
+      printBlocks(note.blocks);
+      line("");
       line(
         good(
           `✓ открыт «${picked.title}»: ${plural(opened.loaded, ["сообщение", "сообщения", "сообщений"])} в контексте, /save будет дописывать сюда`,
         ),
       );
       if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
+      await ctx.status();
     },
     note: async () => {
       if (bench.note === null) {

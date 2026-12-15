@@ -22,6 +22,7 @@ import {
   renderNote,
   replaceWithSummary,
   restoreBackup,
+  toScreenText,
   formatSpan,
   toBlocks,
   toHistory,
@@ -241,4 +242,13 @@ test("keep after /squeeze: the summary stays and the copy of the original is gon
 
   assert.equal(await readFile(path, "utf8"), "выжимка\n");
   assert.deepEqual(await readdir(join(dir, ".history")), []);
+});
+
+test("a notes block on screen: the «Расчёты и источники» HTML becomes a plain heading line", () => {
+  const text =
+    "Ответ.\n\n<details><summary>Расчёты и источники</summary>\n\n- 📚 [1] library/led.md\n</details>";
+  assert.equal(
+    toScreenText(text),
+    "Ответ.\n\n_Расчёты и источники:_\n\n- 📚 [1] library/led.md\n",
+  );
 });
