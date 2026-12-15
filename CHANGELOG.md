@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.16.0...v1.17.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** whole pages only for book facts; cut the offer tail by code ([a0f430e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a0f430ee96e1b986b27234e9f6059333e94acde9))
+
 ## [1.16.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.15.0...v1.16.0) (2026-12-15)
 
 
