@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.8.0...v1.8.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **model-check:** read LaTeX formulas in an answer as plain text before checking it ([cf13f39](https://github.com/AvdienkoSergey/modelpact-workbench/commit/cf13f39c04c820d88db9d268b59a09966ab22283))
+* **model-check:** read LaTeX formulas in an answer as plain text before checking it ([413626b](https://github.com/AvdienkoSergey/modelpact-workbench/commit/413626bd45f58ec856162d108f6245266822f790))
+
 ## [1.8.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.7.0...v1.8.0) (2026-12-15)
 
 
