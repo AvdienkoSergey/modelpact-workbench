@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.2...v1.4.0) (2026-12-15)
+
+
+### Features
+
+* **squeeze:** squeeze each turn on its own and append it to the previous summary ([d3b4240](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d3b4240319d4be2c87c05b2f8f77f7f09030e172))
+* **squeeze:** squeeze each turn on its own and append it to the previous summary instead of retelling it ([3d2c221](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3d2c2212e7cd9c17a0c3a8edb153c3156f1d7054))
+
 ## [1.3.2](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.1...v1.3.2) (2026-12-15)
 
 
