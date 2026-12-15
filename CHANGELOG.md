@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.14.0...v1.15.0) (2026-12-15)
+
+
+### Features
+
+* **chat:** whole book pages for fact questions; layers in wb bench; cloud layers get narrow requests ([1425405](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1425405bd0c85d0e4c68925cfbd912a808fb5fcb))
+
 ## [1.14.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.13.0...v1.14.0) (2026-12-15)
 
 
