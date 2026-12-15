@@ -1,5 +1,66 @@
 # Changelog
 
+## [1.9.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.8.1...v1.9.0) (2026-12-15)
+
+
+### Features
+
+* **bench:** wb bench measures the chat harness and the Ollama cache ([d117de4](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d117de4defe68a8ab398c513733009f0a4bf641c))
+* **bench:** wb bench measures the chat on the subject's reference tasks and whether a side request costs the Ollama cache ([f0db110](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f0db1109e5a896c2296335d7ef206f3781b07421))
+* core of the workbench as its own package ([714557f](https://github.com/AvdienkoSergey/modelpact-workbench/commit/714557f94e9a79b82f62751031a915705cbe552a))
+* **notes:** /open prints the notes before waiting for a question ([f528958](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f528958971f3add67e77e5d2d6ed1ff6292109d8))
+* **notes:** /open prints the notes before waiting for a question ([574bcec](https://github.com/AvdienkoSergey/modelpact-workbench/commit/574bcec0d62a8098ac9a3c1e3af87c009453a52d))
+* **notes:** /squeeze keeps my questions and only cited pages by code ([9996649](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9996649be13983004b9c850746df4c1152e3368d))
+* **notes:** /squeeze keeps my questions and only cited pages by code ([5bed4e1](https://github.com/AvdienkoSergey/modelpact-workbench/commit/5bed4e1fb774ac4a75a07d100e96bdfbd7e39756))
+* **notes:** /squeeze shows the summary and asks to roll it back ([6f071c0](https://github.com/AvdienkoSergey/modelpact-workbench/commit/6f071c028ef1603a630d0405791248c363339636))
+* **notes:** /squeeze shows the summary and asks to roll it back ([19130d8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/19130d810365f79381bbb5f4496b0770090c9b78))
+* **rules:** one rules file for the model, and wb bench judges the cache by reading time ([71778bd](https://github.com/AvdienkoSergey/modelpact-workbench/commit/71778bdbfa711a1cfde043a228f5098795d1358c))
+* **rules:** one rules file for the model: instruction rules always, turn rules only when the question has their words, /rules shows them ([3084a86](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3084a861ffa552a90229ede6e2a05194576fa535))
+* **squeeze:** check each summary citation against its library page, match cited pages by book and drop LaTeX arrows ([a171752](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a171752df4ac51104206313efa5144605faf2447))
+* **squeeze:** check summary citations against library pages, match cited pages by book, drop LaTeX arrows ([b3262bf](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b3262bf98733ef35e1216e64d79907280d004f97))
+* **squeeze:** fix unconfirmed citations from the whole library or drop them; sources follow the final citations ([a4b36f5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a4b36f58f09a4d907e02cf041815dc7c76d3cd9c))
+* **squeeze:** replace an unconfirmed citation with a page the model confirms anywhere in the library, or drop it, and list sources from the final citations ([a80c6b6](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a80c6b6e55b45e0475b096d4042232ee774d4396))
+* **squeeze:** squeeze each turn on its own and append it to the previous summary ([d3b4240](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d3b4240319d4be2c87c05b2f8f77f7f09030e172))
+* **squeeze:** squeeze each turn on its own and append it to the previous summary instead of retelling it ([3d2c221](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3d2c2212e7cd9c17a0c3a8edb153c3156f1d7054))
+
+
+### Bug Fixes
+
+* **bench:** judge the Ollama cache by reading time, report medians and keep the text of a wrong answer ([c266121](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c2661214fd5d03e891beb28a7af56283c295c141))
+* **library:** HTML text is unescaped once and scripts are always dropped ([0e0b48d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0e0b48d57f24b1210464b402fb4c8791fc9c286d))
+* **library:** HTML text is unescaped once and scripts are always dropped ([0ef9507](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0ef95070cc6d7e46d30b218dcaa7d05f688bf05f))
+* **model-check:** read LaTeX formulas in an answer as plain text before checking it ([cf13f39](https://github.com/AvdienkoSergey/modelpact-workbench/commit/cf13f39c04c820d88db9d268b59a09966ab22283))
+* **model-check:** read LaTeX formulas in an answer as plain text before checking it ([413626b](https://github.com/AvdienkoSergey/modelpact-workbench/commit/413626bd45f58ec856162d108f6245266822f790))
+* **squeeze:** the model no longer echoes the old summary title or lists found-only pages ([1e12a07](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1e12a07c0d67df3aaa8c37a059a8e773b7ddc5f8))
+* **squeeze:** the model no longer echoes the old summary title or lists found-only pages ([b541e20](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b541e20f712299bf6a0c6f14cee66cb1c909d9c6))
+
+
+### Refactoring
+
+* **notes:** good-code pass over /open printing ([55d07a8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/55d07a88f05148be847ef43863f5985cb5cf42fc))
+* **notes:** good-code pass over /open printing ([1a72618](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1a726188d6d6d51f5634772fd100dc8723f1a8aa))
+
+
+### Documentation
+
+* badges and a Russian README, like modelpact ([77ee1c5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/77ee1c5f19ef15d7b873da92b9b3a4f41b688825))
+* security policy, contributing guide, code of conduct and templates ([52f2127](https://github.com/AvdienkoSergey/modelpact-workbench/commit/52f21279a3c8f8a3abf7e22a24307ae3d59a4de8))
+
+
+### Build System
+
+* **deps-dev:** bump @types/node ([b3fdcef](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b3fdcef78bc3ddf269c8e648b6e9e6091ee56474))
+* **deps-dev:** bump @types/node from 26.6.11 to 26.6.12 in the dev-dependencies group across 1 directory ([bf70a6a](https://github.com/AvdienkoSergey/modelpact-workbench/commit/bf70a6a863756aa0a4aadb023d68d1524165d76c))
+* **deps:** bump the dependencies group across 1 directory with 2 updates ([f3186b9](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f3186b9d184caee0acaa9bb0e622f81131ec9f67))
+* **deps:** bump the dependencies group across 1 directory with 2 updates ([ffa7de5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/ffa7de5f1231f42c7907fe9e0f0212367ce62c9b))
+* lint with eslint, like the sibling packages ([9fc588d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9fc588d7b0d261d26032c954aa8eef233835070c))
+
+
+### CI
+
+* lint, format check and CodeQL, like the sibling packages ([02cbd75](https://github.com/AvdienkoSergey/modelpact-workbench/commit/02cbd752823ed304ed2ab5f6355b1261d4d3a295))
+* run on pull requests only, like the sibling packages ([33db98f](https://github.com/AvdienkoSergey/modelpact-workbench/commit/33db98f20e336a06417397e78e88083af283ce7f))
+
 ## [1.8.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.8.0...v1.8.1) (2026-12-15)
 
 
