@@ -19,7 +19,7 @@ import { paint, preview } from "../console.js";
 import * as diagrams from "../diagrams/index.js";
 import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
 import { indexFile, indexProjectReadme } from "../kb/ingest.js";
-import { cite } from "../kb/search.js";
+import { cite, isNote } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import {
   backupNote,
@@ -56,6 +56,15 @@ import {
 } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
+import type { BookPages } from "../book-ref.js";
+import {
+  buildCheckPrompt,
+  type CheckVerdict,
+  type CitationCheck,
+  findCitationChecks,
+  markUnconfirmed,
+  parseCheckVerdict,
+} from "../citation-check.js";
 import {
   type AppendedSummary,
   appendPreviousDiagrams,
@@ -66,7 +75,11 @@ import {
   type SqueezePart,
   splitSqueezeParts,
 } from "../squeeze-parts.js";
-import { addSummaryFacts, buildSummaryPromptText } from "../summary-facts.js";
+import {
+  addSummaryFacts,
+  buildSummaryPromptText,
+  findKnownFiles,
+} from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
 import { estimateTokens } from "../skills.js";
 import { tokens as contextTokens } from "../ui/context.js";
@@ -390,6 +403,45 @@ export function createChatCommands(
     );
   };
 
+  /** Файлы библиотеки без конспектов: по ним узнаётся книга ссылки. */
+  const findLibraryPaths = (): string[] =>
+    store.paths().filter((path) => !isNote(path));
+
+  /** Спросить модель про одну ссылку; null — модель недоступна. */
+  const askCitationVerdict = async (
+    check: CitationCheck,
+  ): Promise<CheckVerdict | null> => {
+    const pages = check.cite.pages.map((page) => ({
+      page,
+      text: store.pageText(check.path, page),
+    }));
+    const prompt = buildCheckPrompt(check, pages);
+    const answer = await bench.askOnce(prompt);
+    return answer === null ? null : parseCheckVerdict(answer);
+  };
+
+  /**
+   * Ссылки текста модели сверить со страницами библиотеки: каждую — узким вопросом «да или нет».
+   * Неподтверждённые помечаются; без модели текст остаётся как есть.
+   */
+  const verifyCitations = async (
+    text: string,
+    known: readonly BookPages[],
+  ): Promise<string> => {
+    const checks = findCitationChecks(text, findLibraryPaths(), known);
+    const unconfirmed: CitationCheck[] = [];
+    for (const check of checks) {
+      line(muted(`  проверяю ссылку ${check.cite.raw}…`));
+      const verdict = await askCitationVerdict(check);
+      if (verdict === null) {
+        line(warn("  ! ссылки не проверены: модель недоступна"));
+        return text;
+      }
+      if (verdict !== "confirmed") unconfirmed.push(check);
+    }
+    return markUnconfirmed(text, unconfirmed);
+  };
+
   /** Каждый ход — отдельным запросом к модели; прежние выжимки — как есть. */
   const squeezeTurns = async (
     parts: readonly SqueezePart[],
@@ -407,7 +459,9 @@ export function createChatCommands(
       line(muted(`  ход ${part.n} — ${turnsDone} из ${turnCount}…`));
       const prompt = buildTurnPromptText(part.blocks);
       const summary = await bench.summarize(prompt, wish);
-      squeezed.push({ kind: "turn", n: part.n, summary });
+      const known = findKnownFiles(part.blocks);
+      const checked = await verifyCitations(summary, known);
+      squeezed.push({ kind: "turn", n: part.n, summary: checked });
     }
     return squeezed;
   };
@@ -423,7 +477,9 @@ export function createChatCommands(
     const parts = splitSqueezeParts(selected);
     if (!hasTurns(parts)) {
       const prompt = buildSummaryPromptText(selected);
-      const body = await bench.summarize(prompt, wish);
+      const summary = await bench.summarize(prompt, wish);
+      const known = findKnownFiles(selected);
+      const body = await verifyCitations(summary, known);
       return { body, diagrams: "" };
     }
     const squeezed = await squeezeTurns(parts, wish);
