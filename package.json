@@ -1,6 +1,6 @@
 {
   "name": "modelpact-workbench",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "A terminal workbench on a local Ollama model: chat, a book library with search, notes, projects and answer checks. The subject (electronics, chemistry, music) plugs in.",
   "keywords": [
     "llm",

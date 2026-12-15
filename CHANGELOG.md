@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.19.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.18.0...v1.19.0) (2026-12-15)
+
+
+### Features
+
+* **bench:** named task sets for wb bench --set ([a320dfa](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a320dfa20fa2a6fa22625424bed18d563ac54a0c))
+* **bench:** named task sets for wb bench --set ([8d35494](https://github.com/AvdienkoSergey/modelpact-workbench/commit/8d3549453c19a783c5a980eafd8d8acc25f83a09))
+
 ## [1.18.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.17.0...v1.18.0) (2026-12-15)
 
 
