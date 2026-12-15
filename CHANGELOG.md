@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.12.0...v1.13.0) (2026-12-15)
+
+
+### Features
+
+* **cites:** check a citation with a JSON schema and a quote from the… ([ebcfc1d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/ebcfc1d57865e017e85e32314862857dace44a78))
+
 ## [1.12.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.11.0...v1.12.0) (2026-12-15)
 
 
