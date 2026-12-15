@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.15.0...v1.16.0) (2026-12-15)
+
+
+### Features
+
+* **search:** add the start of the next book page; bench keeps layer details ([19a678c](https://github.com/AvdienkoSergey/modelpact-workbench/commit/19a678c78b77958e47ef6eb05f8822bfa42d8c19))
+
 ## [1.15.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.14.0...v1.15.0) (2026-12-15)
 
 
