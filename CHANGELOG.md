@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.4.0...v1.5.0) (2026-12-15)
+
+
+### Features
+
+* **squeeze:** check each summary citation against its library page, match cited pages by book and drop LaTeX arrows ([a171752](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a171752df4ac51104206313efa5144605faf2447))
+* **squeeze:** check summary citations against library pages, match cited pages by book, drop LaTeX arrows ([b3262bf](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b3262bf98733ef35e1216e64d79907280d004f97))
+
 ## [1.4.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.3.2...v1.4.0) (2026-12-15)
 
 
