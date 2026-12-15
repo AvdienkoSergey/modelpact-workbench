@@ -95,7 +95,26 @@ const isBullet = (line: string): boolean => /^\s*([-*•]|\d+\.)\s/.test(line);
 const toQuestionItem = (line: string): string =>
   line.trim().replace(/^([*•]|\d+\.)\s+/, "- ");
 
-/** Вынуть раздел «Открытые вопросы»: его пункты до следующего заголовка или строки не пунктом. */
+/** Пункт «Открытые вопросы: …» одной строкой — так модель пишет их внутри хода. */
+const INLINE_OPEN_QUESTIONS =
+  /^\s*(?:[-*•]|\d+\.)\s+\**Открытые вопросы:?\**:?\**\s*(.*)$/;
+
+/** Пустой вопрос: «—», «нет», «-» — модель так пишет, что вопросов нет. */
+const isEmptyQuestion = (item: string): boolean =>
+  /^(- )?\s*([—–-]+|нет|отсутствуют)?\.?$/i.test(item.trim());
+
+/** Вопросы из пункта «Открытые вопросы: …»; пустой пункт — без вопросов. */
+function parseInlineQuestions(line: string): string[] | null {
+  const match = INLINE_OPEN_QUESTIONS.exec(line);
+  if (match === null) return null;
+  const item = `- ${match[1]!.trim()}`;
+  return isEmptyQuestion(item) ? [] : [item];
+}
+
+/**
+ * Вынуть открытые вопросы: раздел «Открытые вопросы» (его пункты до следующего заголовка
+ * или строки не пунктом) и пункты «Открытые вопросы: …». Пустые («—», «нет») выбрасываются.
+ */
 export function splitOpenQuestions(text: string): OpenQuestionsSplit {
   const kept: string[] = [];
   const questions: string[] = [];
@@ -103,6 +122,11 @@ export function splitOpenQuestions(text: string): OpenQuestionsSplit {
   for (const line of text.split("\n")) {
     if (OPEN_QUESTIONS_LINE.test(line.trim())) {
       inside = true;
+      continue;
+    }
+    const inline = parseInlineQuestions(line);
+    if (inline !== null) {
+      questions.push(...inline);
       continue;
     }
     const isQuestionLine = inside && (isBullet(line) || line.trim() === "");
@@ -113,7 +137,8 @@ export function splitOpenQuestions(text: string): OpenQuestionsSplit {
     inside = false;
     kept.push(line);
   }
-  return { text: collapseBlankLines(kept.join("\n")), questions };
+  const filled = questions.filter((item) => !isEmptyQuestion(item));
+  return { text: collapseBlankLines(kept.join("\n")), questions: filled };
 }
 
 const uniqueLines = (lines: readonly string[]): string[] => [...new Set(lines)];

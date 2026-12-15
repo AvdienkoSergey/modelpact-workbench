@@ -102,6 +102,24 @@ function foundPages(text: string): CitedFile[] {
   return lines.map((m) => ({ path: m[1]!.trim(), pages: [Number(m[2])] }));
 }
 
+/**
+ * Страницы, на которые ссылается текст выжимки, по файлам. Ссылка, книгу которой не узнать
+ * (ни по имени среди `libraryPaths`, ни по странице среди `known`), в список не попадает.
+ */
+export function findCitedFiles(
+  text: string,
+  libraryPaths: readonly string[],
+  known: readonly CitedFile[],
+): CitedFile[] {
+  const files = findBookCites(text).flatMap((cite) =>
+    cite.pages.flatMap((page): CitedFile[] => {
+      const path = findBookPath(cite.book, page, libraryPaths, known);
+      return path === null ? [] : [{ path, pages: [page] }];
+    }),
+  );
+  return mergeCitedFiles(files);
+}
+
 /** Все файлы, которые сжатые ходы нашли или процитировали: по ним узнаётся книга ссылки. */
 export function findKnownFiles(blocks: readonly Block[]): CitedFile[] {
   const files = blocks.flatMap((block): CitedFile[] => {
@@ -110,7 +128,7 @@ export function findKnownFiles(blocks: readonly Block[]): CitedFile[] {
     if (block.role !== "assistant") return [];
     return foundPages(block.text);
   });
-  return mergeByFile(files);
+  return mergeCitedFiles(files);
 }
 
 /** Процитированные страницы одного ответа: найденные в библиотеке, на которые ответ сослался. */
@@ -127,7 +145,7 @@ function parseSourceLines(section: string): CitedFile[] {
 }
 
 /** Склеить страницы по файлам, без повторов, по возрастанию. */
-function mergeByFile(files: readonly CitedFile[]): CitedFile[] {
+export function mergeCitedFiles(files: readonly CitedFile[]): CitedFile[] {
   const byPath = new Map<string, Set<number>>();
   for (const file of files) {
     const pages = byPath.get(file.path) ?? new Set<number>();
@@ -149,7 +167,7 @@ export function findCitedSources(blocks: readonly Block[]): CitedFile[] {
     if (block.role !== "assistant") return [];
     return citedInAnswer(block.text);
   });
-  return mergeByFile(files);
+  return mergeCitedFiles(files);
 }
 
 // ── Выжимка ─────────────────────────────────────────────────────────────────
@@ -314,14 +332,15 @@ export function cleanModelSummary(summary: string): string {
 
 /**
  * Выжимка с разделами, которые собирает код: пометки на непроцитированных страницах,
- * «Мои вопросы» дословно и «Источники» — только процитированное.
+ * «Мои вопросы» дословно и «Источники» — по умолчанию процитированное в ответах; когда ссылки
+ * выжимки проверены, вызывающий передаёт `sources` — страницы, на которые она ссылается.
  */
 export function addSummaryFacts(
   summary: string,
   blocks: readonly Block[],
+  sources: readonly CitedFile[] = findCitedSources(blocks),
 ): string {
   const questions = findQuestions(blocks);
-  const sources = findCitedSources(blocks);
   const known = findKnownFiles(blocks);
   const marked = markUncitedPages(cleanModelSummary(summary), sources, known);
   const questionsPart =

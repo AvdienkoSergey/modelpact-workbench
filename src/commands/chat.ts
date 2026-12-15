@@ -19,7 +19,7 @@ import { paint, preview } from "../console.js";
 import * as diagrams from "../diagrams/index.js";
 import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
 import { indexFile, indexProjectReadme } from "../kb/ingest.js";
-import { cite, isNote } from "../kb/search.js";
+import { cite, isNote, searchKnowledge } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import {
   backupNote,
@@ -58,11 +58,16 @@ import { detectOs, findProgram } from "../platform/system.js";
 import { reviewNote } from "../review-note.js";
 import type { BookPages } from "../book-ref.js";
 import {
+  applyCiteFixes,
   buildCheckPrompt,
   type CheckVerdict,
   type CitationCheck,
+  describeCiteFix,
+  findCandidatePages,
+  findCiteFix,
   findCitationChecks,
-  markUnconfirmed,
+  type FixedCite,
+  type PageRef,
   parseCheckVerdict,
 } from "../citation-check.js";
 import {
@@ -78,7 +83,11 @@ import {
 import {
   addSummaryFacts,
   buildSummaryPromptText,
+  type CitedFile,
+  findCitedFiles,
+  findCitedSources,
   findKnownFiles,
+  mergeCitedFiles,
 } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
 import { estimateTokens } from "../skills.js";
@@ -228,6 +237,14 @@ const describeCut = (fitted: FittedNote & { kind: "cut" }): Part[] => [
   ),
   muted(" — /squeeze сожмёт их в выжимку"),
 ];
+
+/** Сколько фрагментов поиска брать для ссылки, которую страница не подтвердила. */
+const CITE_SEARCH_HITS = 10;
+/** Сколько разных страниц из них спросить у модели: каждая — отдельный запрос. */
+const CITE_CANDIDATE_PAGES = 3;
+
+/** Слова модели для выжимки и проверены ли в них ссылки (без модели — нет). */
+type ModelSummary = AppendedSummary & { readonly citationsChecked: boolean };
 
 /** Итог /squeeze: новая выжимка, копия оригинала и картинки, нарисованные для выжимки. */
 interface SqueezedNote {
@@ -407,49 +424,73 @@ export function createChatCommands(
   const findLibraryPaths = (): string[] =>
     store.paths().filter((path) => !isNote(path));
 
-  /** Спросить модель про одну ссылку; null — модель недоступна. */
-  const askCitationVerdict = async (
-    check: CitationCheck,
+  /** Есть ли утверждение на этих страницах; null — модель недоступна. */
+  const askPagesVerdict = async (
+    claim: string,
+    pages: readonly PageRef[],
   ): Promise<CheckVerdict | null> => {
-    const pages = check.cite.pages.map((page) => ({
-      page,
-      text: store.pageText(check.path, page),
+    const texts = pages.map((page) => ({
+      ...page,
+      text: store.pageText(page.path, page.page),
     }));
-    const prompt = buildCheckPrompt(check, pages);
+    const prompt = buildCheckPrompt(claim, texts);
     const answer = await bench.askOnce(prompt);
     return answer === null ? null : parseCheckVerdict(answer);
   };
 
+  /** Страницы всей библиотеки, похожие на утверждение, кроме страниц самой ссылки. */
+  const searchCandidatePages = async (
+    check: CitationCheck,
+  ): Promise<PageRef[]> => {
+    const hits = await searchKnowledge(
+      store,
+      check.claim,
+      CITE_SEARCH_HITS,
+      config.rag.minScore,
+    ).catch((error: unknown) => {
+      line(
+        warn(`    поиск по библиотеке не сработал: ${describeError(error)}`),
+      );
+      return [];
+    });
+    return findCandidatePages(hits, check, CITE_CANDIDATE_PAGES);
+  };
+
   /**
-   * Ссылки текста модели сверить со страницами библиотеки: каждую — узким вопросом «да или нет».
-   * Неподтверждённые помечаются; без модели текст остаётся как есть.
+   * Ссылки текста модели сверить с библиотекой: верные оставить, неверные заменить подтверждённой
+   * страницей или убрать. null — модель недоступна, текст не проверен.
    */
-  const verifyCitations = async (
+  const fixCitations = async (
     text: string,
     known: readonly BookPages[],
-  ): Promise<string> => {
+  ): Promise<string | null> => {
     const checks = findCitationChecks(text, findLibraryPaths(), known);
-    const unconfirmed: CitationCheck[] = [];
+    const fixed: FixedCite[] = [];
     for (const check of checks) {
       line(muted(`  проверяю ссылку ${check.cite.raw}…`));
-      const verdict = await askCitationVerdict(check);
-      if (verdict === null) {
+      const fix = await findCiteFix(check, {
+        askVerdict: askPagesVerdict,
+        searchPages: searchCandidatePages,
+      });
+      if (fix === null) {
         line(warn("  ! ссылки не проверены: модель недоступна"));
-        return text;
+        return null;
       }
-      if (verdict !== "confirmed") unconfirmed.push(check);
+      line(muted(`    ${describeCiteFix(check, fix)}`));
+      fixed.push({ check, fix });
     }
-    return markUnconfirmed(text, unconfirmed);
+    return applyCiteFixes(text, fixed);
   };
 
   /** Каждый ход — отдельным запросом к модели; прежние выжимки — как есть. */
   const squeezeTurns = async (
     parts: readonly SqueezePart[],
     wish: string,
-  ): Promise<SqueezedPart[]> => {
+  ): Promise<{ squeezed: SqueezedPart[]; citationsChecked: boolean }> => {
     const turnCount = parts.filter((part) => part.kind === "turn").length;
     const squeezed: SqueezedPart[] = [];
     let turnsDone = 0;
+    let citationsChecked = true;
     for (const part of parts) {
       if (part.kind === "summary") {
         squeezed.push(part);
@@ -460,30 +501,53 @@ export function createChatCommands(
       const prompt = buildTurnPromptText(part.blocks);
       const summary = await bench.summarize(prompt, wish);
       const known = findKnownFiles(part.blocks);
-      const checked = await verifyCitations(summary, known);
-      squeezed.push({ kind: "turn", n: part.n, summary: checked });
+      const checked = await fixCitations(summary, known);
+      if (checked === null) citationsChecked = false;
+      squeezed.push({ kind: "turn", n: part.n, summary: checked ?? summary });
     }
-    return squeezed;
+    return { squeezed, citationsChecked };
   };
 
   /**
    * Слова модели для выжимки. С новыми ходами — по одному ходу, дописывая к прежним выжимкам;
    * только выжимки — пересказ заново (так человек просит переписать выжимку с пожеланием).
+   * Ссылки в словах модели проверены и исправлены, если модель была доступна.
    */
   const buildModelSummary = async (
     selected: readonly NoteBlock[],
     wish: string,
-  ): Promise<AppendedSummary> => {
+  ): Promise<ModelSummary> => {
     const parts = splitSqueezeParts(selected);
     if (!hasTurns(parts)) {
       const prompt = buildSummaryPromptText(selected);
       const summary = await bench.summarize(prompt, wish);
       const known = findKnownFiles(selected);
-      const body = await verifyCitations(summary, known);
-      return { body, diagrams: "" };
+      const checked = await fixCitations(summary, known);
+      const body = checked ?? summary;
+      return { body, diagrams: "", citationsChecked: checked !== null };
     }
-    const squeezed = await squeezeTurns(parts, wish);
-    return buildAppendedSummary(squeezed);
+    const { squeezed, citationsChecked } = await squeezeTurns(parts, wish);
+    return { ...buildAppendedSummary(squeezed), citationsChecked };
+  };
+
+  /**
+   * Источники выжимки. Ссылки проверены — прежние «Источники» и страницы, на которые выжимка
+   * ссылается теперь; не проверены — процитированное в ответах, как раньше.
+   */
+  const findSummarySources = (
+    summarized: ModelSummary,
+    selected: readonly NoteBlock[],
+  ): CitedFile[] => {
+    if (!summarized.citationsChecked) return findCitedSources(selected);
+    const previous = selected.filter((block) => block.kind === "summary");
+    const previousSources = findCitedSources(previous);
+    const known = findKnownFiles(selected);
+    const ownSources = findCitedFiles(
+      summarized.body,
+      findLibraryPaths(),
+      known,
+    );
+    return mergeCitedFiles([...previousSources, ...ownSources]);
   };
 
   /**
@@ -498,7 +562,12 @@ export function createChatCommands(
   ): Promise<string> => {
     const summarized = await buildModelSummary(selected, wish);
     // Вопросы и процитированные страницы берёт код: модель их теряла и придумывала.
-    const withFacts = addSummaryFacts(summarized.body, selected);
+    const summarySources = findSummarySources(summarized, selected);
+    const withFacts = addSummaryFacts(
+      summarized.body,
+      selected,
+      summarySources,
+    );
     const withPrevious = appendPreviousDiagrams(withFacts, summarized.diagrams);
     // Модель не пересказывает схемы: переносим их из сжатых ходов как есть.
     const sources = selected.map((b) => ({
