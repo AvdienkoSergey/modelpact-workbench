@@ -53,21 +53,29 @@ export type CloudAnswer =
 
 export interface Cloud {
   readonly ask: (request: CloudRequest) => Promise<CloudAnswer>;
+  /**
+   * Одно звено, без цепочки: слой цикла уточнений (chat/layers.ts). Локальное звено ollama
+   * спрашивается и при WB_CLOUD=off и не тратит бюджет; облачное — только когда облако доступно.
+   */
+  readonly askLink: (
+    link: CloudLink,
+    request: CloudRequest,
+  ) => Promise<CloudAnswer>;
   /** Сколько долларов потрачено в этой сессии. */
   readonly spent: () => number;
 }
 
 const CLAUDE_ALIASES = new Set(["haiku", "sonnet", "opus"]);
 
-type LinkParse =
+export type LinkParse =
   | { readonly ok: true; readonly link: CloudLink }
   | { readonly ok: false; readonly problem: string };
 
 const link = (value: CloudLink): LinkParse => ({ ok: true, link: value });
 const problem = (text: string): LinkParse => ({ ok: false, problem: text });
 
-/** Одно слово WB_CLOUD_CHAIN → звено или причина, почему это не звено. */
-function parseLink(word: string): LinkParse {
+/** Одно слово WB_CLOUD_CHAIN или слой quality.ts → звено или причина, почему это не звено. */
+export function parseLink(word: string): LinkParse {
   const [prefix, ...rest] = word.split(":");
   const model = rest.join(":");
   if (rest.length === 0)
@@ -208,22 +216,29 @@ export function createCloud(
     spentUsd += usd;
   };
 
+  /** Почему облачное звено нельзя спросить: облако выключено или бюджет сессии кончился. */
+  const cloudBlockedReason = (): string | null => {
+    if (!settings.enabled) return "облако выключено (WB_CLOUD=off)";
+    if (spentUsd >= settings.budgetUsd)
+      return `бюджет сессии исчерпан ($${spentUsd.toFixed(2)} из $${settings.budgetUsd})`;
+    return null;
+  };
   const unavailableReason = (): string | null => {
     if (!settings.enabled) return "облако выключено (WB_CLOUD=off)";
     if (links.length === 0)
       return problems.length > 0
         ? `WB_CLOUD_CHAIN: ${problems.join("; ")}`
         : "WB_CLOUD_CHAIN пуст";
-    if (spentUsd >= settings.budgetUsd)
-      return `бюджет сессии исчерпан ($${spentUsd.toFixed(2)} из $${settings.budgetUsd})`;
-    return null;
+    return cloudBlockedReason();
   };
 
-  const ask = async (request: CloudRequest): Promise<CloudAnswer> => {
-    const blocked = unavailableReason();
-    if (blocked !== null) return { kind: "unavailable", reason: blocked };
+  /** Звенья по порядку с политикой escalate: упавшее или ответившее не по форме передаёт ход следующему. */
+  const askChain = async (
+    chainLinks: readonly CloudLink[],
+    request: CloudRequest,
+  ): Promise<CloudAnswer> => {
     const sides = Object.fromEntries(
-      links.map((link) => [
+      chainLinks.map((link) => [
         describeLink(link),
         makeLinkProvider(link, settings, addCost),
       ]),
@@ -246,7 +261,7 @@ export function createCloud(
       ]);
       if (!result.ok) {
         const lastFailure = describeLinkFailure(
-          links.at(-1),
+          chainLinks.at(-1),
           result.error,
           settings,
         );
@@ -278,5 +293,20 @@ export function createCloud(
     }
   };
 
-  return { ask, spent: () => spentUsd };
+  const ask = async (request: CloudRequest): Promise<CloudAnswer> => {
+    const blocked = unavailableReason();
+    if (blocked !== null) return { kind: "unavailable", reason: blocked };
+    return askChain(links, request);
+  };
+
+  const askLink = async (
+    link: CloudLink,
+    request: CloudRequest,
+  ): Promise<CloudAnswer> => {
+    const blocked = link.kind === "ollama" ? null : cloudBlockedReason();
+    if (blocked !== null) return { kind: "unavailable", reason: blocked };
+    return askChain([link], request);
+  };
+
+  return { ask, askLink, spent: () => spentUsd };
 }
