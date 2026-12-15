@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.0.2...v1.1.0) (2026-12-15)
+
+
+### Features
+
+* **notes:** /squeeze shows the summary and asks to roll it back ([6f071c0](https://github.com/AvdienkoSergey/modelpact-workbench/commit/6f071c028ef1603a630d0405791248c363339636))
+* **notes:** /squeeze shows the summary and asks to roll it back ([19130d8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/19130d810365f79381bbb5f4496b0770090c9b78))
+
 ## [1.0.2](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.0.1...v1.0.2) (2026-12-14)
 
 
