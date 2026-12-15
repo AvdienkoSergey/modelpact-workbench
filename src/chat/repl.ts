@@ -66,6 +66,7 @@ import {
   checkAnswer,
   isNumberFinding,
   judgeRecompute,
+  judgeRefutedFix,
   quantities,
   type Finding,
   type NumberFinding,
@@ -77,8 +78,11 @@ import {
   buildClaims,
   describeEscalation,
   escalateClaims,
+  buildFixRequest,
   makeAskLayer,
+  refutedRaws,
   type AskLayer,
+  type ClaimOutcome,
 } from "./layers.js";
 import {
   findReviewReasons,
@@ -169,7 +173,7 @@ function describeRejection(
   verdict: Exclude<RecomputeVerdict, { readonly kind: "keep" }>,
 ): string {
   if (verdict.kind === "no-calculator") return "модель не вызвала калькулятор";
-  return `чисел без источника было ${verdict.before}, стало ${verdict.after}`;
+  return `сомнительных чисел было ${verdict.before}, осталось ${verdict.after}`;
 }
 
 const findingText = (f: Finding): string =>
@@ -542,6 +546,29 @@ export async function chat(
             : muted(`ℹ ${remark.text}`),
         );
     bench.remark(facts.index, facts.answer, remarks);
+    await fixRefuted(facts, escalation.outcomes, signal);
+  };
+
+  /** Опровергнутые слоем числа: один раз просим модель исправить ответ — расчёт калькулятором, факт по проверке. */
+  const fixRefuted = async (
+    facts: AnsweredTurn,
+    outcomes: readonly ClaimOutcome[],
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const request = buildFixRequest(outcomes);
+    if (request === null || !config.checkRetry || signal.aborted) return;
+    const refuted = refutedRaws(outcomes);
+    line(
+      muted(
+        `↻ опровергнуто: ${refuted.join(", ")} — прошу модель пересчитать и исправить ответ…`,
+      ),
+    );
+    await askForFix(
+      facts,
+      request,
+      (second) => judgeRefutedFix(refuted, second.answer),
+      signal,
+    );
   };
 
   /**
@@ -564,25 +591,41 @@ export async function chat(
         `↻ числа без источника: ${numbers} — прошу модель посчитать калькулятором и исправить ответ…`,
       ),
     );
-    const result = await bench.ask(
+    return askForFix(
+      facts,
       `[автопроверка] В твоём ответе числа без источника: ${numbers}. Каждое из них посчитай калькулятором (инструментом), ` +
         "а если это цитата из книги — сверь с фрагментом. Дай исправленный ответ целиком, без извинений.",
-      () => undefined,
+      (second, merged) =>
+        judgeRecompute(
+          unsourced.length,
+          unsourcedOf(merged).length,
+          hasCalculation(second, subject.quantities),
+        ),
       signal,
-      { sources: false },
     );
+  };
+
+  /**
+   * Один служебный ход с просьбой исправить ответ. Исправление показывается и остаётся, только если
+   * `judge` говорит, что стало лучше; иначе ход откатывается. Второй попытки нет, чтобы чат не тормозил.
+   */
+  const askForFix = async (
+    facts: AnsweredTurn,
+    request: string,
+    judge: (second: AnsweredTurn, merged: AnsweredTurn) => RecomputeVerdict,
+    signal: AbortSignal,
+  ): Promise<AnsweredTurn | null> => {
+    const result = await bench.ask(request, () => undefined, signal, {
+      sources: false,
+    });
     const second = result.ok ? bench.lastFacts() : null;
     if (second === null || second === facts) return null;
     const merged = mergeRecomputedTurn(facts, second);
-    const verdict = judgeRecompute(
-      unsourced.length,
-      unsourcedOf(merged).length,
-      hasCalculation(second, subject.quantities),
-    );
+    const verdict = judge(second, merged);
     if (verdict.kind !== "keep") {
       line(
         warn(
-          `↻ исправление не принято: ${describeRejection(verdict)} — проверяю исходный ответ`,
+          `↻ исправление не принято: ${describeRejection(verdict)} — остаётся исходный ответ`,
         ),
       );
       const problem = await bench.undoLastTurn(facts);

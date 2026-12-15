@@ -200,6 +200,7 @@ test("the summary counts shares and survives the bench file", async () => {
       layers: {
         confirmed: [],
         wrong: [],
+        imprecise: [],
         unconfirmed: ["4,7 кОм"],
         outcomes: [],
       },
@@ -239,13 +240,18 @@ test("the summary counts shares and survives the bench file", async () => {
   assert.deepEqual(summary.questionsRight, { passed: 0, total: 0 });
   assert.equal(summary.unsourced, 1);
   assert.equal(summary.tails, 1);
-  assert.deepEqual(summary.layers, { confirmed: 0, wrong: 0, unconfirmed: 1 });
+  assert.deepEqual(summary.layers, {
+    confirmed: 0,
+    wrong: 0,
+    imprecise: 0,
+    unconfirmed: 1,
+  });
   assert.equal(summary.failed, 1);
   assert.equal(summary.medianSeconds, 3);
   assert.equal(summary.medianReadSeconds, 1);
   assert.match(
     describeSummary(summary),
-    /калькулятор вызван 1\/2.*чисел без источника 1 \(слои: подтверждено 0, опровергнуто 0, нужен источник 1\).*чтение 1,0 с.*сбоев 1/,
+    /калькулятор вызван 1\/2.*чисел без источника 1 \(слои: подтверждено 0, опровергнуто 0, неточно 0, нужен источник 1\).*чтение 1,0 с.*сбоев 1/,
   );
 
   const file = join(home, "data", "summary-test.jsonl");

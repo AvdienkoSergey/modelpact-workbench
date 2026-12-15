@@ -553,6 +553,20 @@ export type RecomputeVerdict =
       readonly after: number;
     };
 
+/**
+ * Лучше ли ответ после просьбы исправить опровергнутые числа: опровергнутых в нём стало меньше.
+ * Калькулятор не обязателен — опровергнутое число бывает фактом, а не расчётом.
+ */
+export function judgeRefutedFix(
+  refuted: readonly string[],
+  answer: string,
+): RecomputeVerdict {
+  const left = refuted.filter((raw) => answer.includes(raw)).length;
+  if (left >= refuted.length)
+    return { kind: "not-better", before: refuted.length, after: left };
+  return { kind: "keep" };
+}
+
 /** `before` и `after` — сколько чисел без источника; `calculated` — калькулятор вернул число. */
 export function judgeRecompute(
   before: number,
