@@ -228,9 +228,19 @@ function fillEmptyQuestion(text: string, hasImages: boolean): string {
     : "Посмотри вложение.";
 }
 
-function buildSourcesBlock(sources: readonly Hit[]): string {
-  if (sources.length === 0) return "";
-  const fragments = sources
+/** Автопоиск хода: выключен (просьба о файле, служебный ход) или сделан, с находками или без. */
+type LibrarySearch =
+  | { readonly kind: "off" }
+  | { readonly kind: "searched"; readonly hits: readonly Hit[] };
+
+const NOTHING_FOUND_BLOCK =
+  "\n\n<библиотека>\nПоиск по библиотеке по этому вопросу ничего не нашёл. " +
+  "Если отвечаешь из общих знаний, пометь это и не ставь ссылок на книги.\n</библиотека>";
+
+function buildSourcesBlock(search: LibrarySearch): string {
+  if (search.kind === "off") return "";
+  if (search.hits.length === 0) return NOTHING_FOUND_BLOCK;
+  const fragments = search.hits
     .map((hit, i) => `[${i + 1}] (${cite(hit)})\n${hit.text}`)
     .join("\n\n");
   return (
@@ -244,7 +254,7 @@ function buildSourcesBlock(sources: readonly Hit[]): string {
 function buildInput(
   question: string,
   attachments: readonly Attachment[],
-  sources: readonly Hit[],
+  search: LibrarySearch,
   correction: string | null,
   subjectDiagramRules: string,
   turnRules: readonly Rule[],
@@ -259,7 +269,7 @@ function buildInput(
   return (
     question +
     inlineDocuments(attachments) +
-    buildSourcesBlock(sources) +
+    buildSourcesBlock(search) +
     diagramRules +
     writeHint +
     buildTurnRulesBlock(turnRules) +
@@ -684,17 +694,19 @@ export class Workbench {
   }
 
   /** Поиск по библиотеке для вопроса; если не вышло — предупреждение и пустой список. */
-  async #searchSources(question: string): Promise<Hit[]> {
+  /** Автопоиск по вопросу; поиск не сработал — как выключенный: о пустой библиотеке модели не говорим. */
+  async #searchSources(question: string): Promise<LibrarySearch> {
     try {
-      return await searchKnowledge(
+      const hits = await searchKnowledge(
         this.store,
         question,
         config.rag.autoTopK,
         config.rag.minScore,
       );
+      return { kind: "searched", hits };
     } catch (error) {
       this.#io.warn(`поиск по библиотеке не сработал: ${describeError(error)}`);
-      return [];
+      return { kind: "off" };
     }
   }
 
@@ -712,6 +724,7 @@ export class Workbench {
       fragments: turn.sources.map((hit, i) => ({
         n: i + 1,
         cite: cite(hit),
+        path: hit.path,
         page: hit.page,
         text: hit.text,
       })),
@@ -811,7 +824,10 @@ export class Workbench {
       this.sourcesOn &&
       options.sources !== false &&
       !isFileWriteRequest(question);
-    const sources = searchOn ? await this.#searchSources(question) : [];
+    const search: LibrarySearch = searchOn
+      ? await this.#searchSources(question)
+      : { kind: "off" };
+    const sources = search.kind === "searched" ? [...search.hits] : [];
     const turnRules = pickTurnRules(this.#rules, question);
     this.#firedRules = turnRules.map((rule) => rule.name);
     const turn: PreparedTurn = {
@@ -819,7 +835,7 @@ export class Workbench {
       input: buildInput(
         question,
         attachments,
-        sources,
+        search,
         this.#takeCorrection(),
         this.#subject.diagramRules ?? "",
         turnRules,
@@ -1073,6 +1089,20 @@ export class Workbench {
     } finally {
       side.session.close();
     }
+  }
+
+  /**
+   * Заменить последний ответ исправленным (например, ссылки после проверки): в памяти чата,
+   * в фактах хода и в будущем конспекте. Возвращает факты с новым ответом; null — ответа нет.
+   */
+  async replaceLastAnswer(answer: string): Promise<AnsweredTurn | null> {
+    const last = this.#last;
+    if (last === null) return null;
+    await this.rewriteLastAnswer(answer);
+    const replaced = { ...last, answer: plainText(answer) };
+    this.#last = replaced;
+    this.#facts.set(replaced.index, replaced);
+    return replaced;
   }
 
   /** Последний ответ модели в истории или null. */

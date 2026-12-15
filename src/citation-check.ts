@@ -140,6 +140,50 @@ export function findCandidatePages(
   return unique.slice(0, limit);
 }
 
+// ── Ссылки ответа чата ──────────────────────────────────────────────────────
+
+/** Фрагмент библиотеки, который модель видела в ходе под номером [n]. */
+export interface NumberedFragment {
+  readonly n: number;
+  readonly path: string;
+  readonly page: number | null;
+}
+
+/** Ссылка на фрагмент по номеру: `[2]` или `[2, стр. 40]`. */
+const FRAGMENT_NUMBER = /\[(\d+)(?:,\s*стр\.?\s*(\d+))?\]/g;
+
+/**
+ * Номера фрагментов в ответе — ссылками на книгу: `[2]` → `[Platt, стр. 183]`. Страница — та, что
+ * написала модель, иначе страница фрагмента. Номер без такого фрагмента или без страницы остаётся.
+ */
+export function replaceFragmentNumbers(
+  text: string,
+  fragments: readonly NumberedFragment[],
+): string {
+  return text.replace(
+    FRAGMENT_NUMBER,
+    (raw, n: string, page: string | undefined) => {
+      const fragment = fragments.find((f) => f.n === Number(n));
+      if (fragment === undefined) return raw;
+      const shownPage = page === undefined ? fragment.page : Number(page);
+      if (shownPage === null) return raw;
+      return `[${formatBookName(fragment.path)}, стр. ${shownPage}]`;
+    },
+  );
+}
+
+/** Страницы, которые модель видела в ходе, по файлам: по ним узнаётся книга ссылки. */
+export function findFragmentPages(
+  fragments: readonly NumberedFragment[],
+): BookPages[] {
+  const paths = [...new Set(fragments.map((f) => f.path))];
+  return paths.map((path) => {
+    const own = fragments.filter((f) => f.path === path);
+    const pages = own.flatMap((f) => (f.page === null ? [] : [f.page]));
+    return { path, pages };
+  });
+}
+
 // ── Вопрос модели ───────────────────────────────────────────────────────────
 
 const describePage = (page: PageText): string => {
