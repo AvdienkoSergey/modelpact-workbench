@@ -21,6 +21,7 @@ import {
   type AiSession,
   type ContextUsage,
   type ImageInput,
+  type JsonSchema,
   type ModelAccess,
 } from "modelpact";
 import { makeOllamaProvider } from "modelpact-providers";
@@ -1181,8 +1182,11 @@ export class Workbench {
     }
   }
 
-  /** Отдельный запрос к модели без истории и инструментов (служебный: починить схему и т. п.); null — модель недоступна. */
-  async askOnce(prompt: string): Promise<string | null> {
+  /**
+   * Отдельный запрос к модели без истории и инструментов (служебный: починить схему, проверить
+   * ссылку); `schema` ограничивает ответ JSON-схемой (`format` в Ollama). null — модель недоступна.
+   */
+  async askOnce(prompt: string, schema?: JsonSchema): Promise<string | null> {
     // То же окно, что у чата: другой num_ctx заставляет Ollama перезагрузить модель — сейчас и на следующем вопросе.
     const side = await openSideSession(
       config.models.main,
@@ -1192,10 +1196,10 @@ export class Workbench {
     if (side.kind === "failed") return null;
     try {
       // Служебный запрос — без рассуждений (кроме WB_THINK=on): так во много раз быстрее.
-      const answer = await side.session.prompt(
-        prompt,
-        turnOptions(config.think === "on"),
-      );
+      const options = turnOptions(config.think === "on");
+      const constrained =
+        schema === undefined ? options : { ...options, schema };
+      const answer = await side.session.prompt(prompt, constrained);
       return answer.ok ? answer.value : null;
     } finally {
       side.session.close();

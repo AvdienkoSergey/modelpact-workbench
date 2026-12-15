@@ -264,7 +264,7 @@ export async function chat(
   /** Ссылки ответа на книги сверяются с библиотекой по /review. */
   const citeFixer = makeCiteFixer({
     store,
-    askOnce: (prompt) => bench.askOnce(prompt),
+    askOnce: (prompt, schema) => bench.askOnce(prompt, schema),
     minScore: config.rag.minScore,
     report: {
       progress: (text) => line(muted(text)),

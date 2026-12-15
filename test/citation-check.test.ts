@@ -17,6 +17,7 @@ import {
   findCitationChecks,
   findCitedPages,
   type PageRef,
+  isQuoteOnPages,
   parseCheckVerdict,
 } from "../src/citation-check.js";
 import {
@@ -93,10 +94,44 @@ test("каждая строка со ссылкой — проверка с ут
   assert.match(prompt, /Утверждение: Полупроводники: кремний и германий/);
 });
 
-test("ответ модели: только «да» подтверждает", () => {
-  assert.equal(parseCheckVerdict("Да."), "confirmed");
-  assert.equal(parseCheckVerdict("нет, там про другое"), "rejected");
-  assert.equal(parseCheckVerdict("Скорее всего да"), "unclear");
+test("ответ модели словами: только «да» подтверждает", () => {
+  assert.equal(parseCheckVerdict("Да.", []), "confirmed");
+  assert.equal(parseCheckVerdict("нет, там про другое", []), "rejected");
+  assert.equal(parseCheckVerdict("Скорее всего да", []), "unclear");
+});
+
+const PAGE = {
+  path: BORISOV,
+  page: 10,
+  text: "Кремний и герма-\nний — полупроводники: их сопротивление падает при нагреве.",
+};
+
+test("ответ по схеме: «да» подтверждает, только если цитата есть на странице", () => {
+  const answer = (quote: string, found: string) =>
+    JSON.stringify({ quote, found });
+  assert.equal(
+    parseCheckVerdict(answer("Кремний и германий — полупроводники", "да"), [
+      PAGE,
+    ]),
+    "confirmed",
+  );
+  // Выдуманная цитата: «да» не подтверждает.
+  assert.equal(
+    parseCheckVerdict(answer("Стекло — хороший диэлектрик и изолятор", "да"), [
+      PAGE,
+    ]),
+    "unclear",
+  );
+  // Слишком короткая цитата ничего не доказывает.
+  assert.equal(parseCheckVerdict(answer("Кремний", "да"), [PAGE]), "unclear");
+  assert.equal(parseCheckVerdict(answer("", "нет"), [PAGE]), "rejected");
+});
+
+test("цитата с правкой окончания и «ё» всё ещё находится на странице", () => {
+  assert.ok(
+    isQuoteOnPages("сопротивление полупроводников падает при нагреве", [PAGE]),
+  );
+  assert.ok(!isQuoteOnPages("сопротивление растёт при охлаждении", [PAGE]));
 });
 
 test("страницы поиска: без повторов и без страниц самой ссылки", () => {

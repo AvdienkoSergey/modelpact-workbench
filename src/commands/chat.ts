@@ -423,7 +423,7 @@ export function createChatCommands(
   /** Ссылки выжимки сверяются с библиотекой: верные остаются, неверные заменяются или убираются. */
   const citeFixer = makeCiteFixer({
     store,
-    askOnce: (prompt) => bench.askOnce(prompt),
+    askOnce: (prompt, schema) => bench.askOnce(prompt, schema),
     minScore: config.rag.minScore,
     report: {
       progress: (text) => line(muted(text)),

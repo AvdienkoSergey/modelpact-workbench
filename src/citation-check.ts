@@ -13,6 +13,8 @@
  */
 import { basename } from "node:path";
 
+import { jsonSchema, type JsonSchema } from "modelpact";
+
 import {
   type BookCite,
   type BookPages,
@@ -192,7 +194,33 @@ const describePage = (page: PageText): string => {
   return `Страница: ${page.path}, стр. ${page.page}\n${body}`;
 };
 
-/** Узкий вопрос модели: есть ли утверждение на этих страницах, одним словом. */
+/**
+ * Ответ модели на проверку — JSON по этой схеме (`format` в Ollama): сначала дословная цитата
+ * со страницы, потом вердикт. Схема не даёт 12B-модели написать «скорее всего да», а цитата
+ * сначала заставляет найти место на странице и только потом решать; код потом сам ищет её
+ * на странице.
+ */
+const CHECK_SCHEMA_OBJECT = {
+  type: "object",
+  properties: {
+    quote: { type: "string" },
+    found: { type: "string", enum: ["да", "нет"] },
+  },
+  required: ["quote", "found"],
+};
+
+/** CHECK_SCHEMA_OBJECT — константа: если modelpact её не принимает, это ошибка в этом файле. */
+function requireSchema(schema: JsonSchema | null): JsonSchema {
+  if (schema === null)
+    throw new Error(
+      "citation-check.ts: CHECK_SCHEMA is not a valid JSON schema",
+    );
+  return schema;
+}
+
+export const CHECK_SCHEMA = requireSchema(jsonSchema(CHECK_SCHEMA_OBJECT));
+
+/** Узкий вопрос модели: есть ли утверждение на этих страницах; ответ — JSON по CHECK_SCHEMA. */
 export function buildCheckPrompt(
   claim: string,
   pages: readonly PageText[],
@@ -200,14 +228,35 @@ export function buildCheckPrompt(
   const pagesText = pages.map(describePage).join("\n\n");
   return (
     "Проверь ссылку на книгу. Ниже текст страницы и утверждение. " +
-    "Есть ли на этой странице это утверждение или то же по смыслу? " +
-    "Ответь одним словом: да или нет.\n\n" +
+    "Есть ли на этой странице это утверждение или то же по смыслу?\n" +
+    "Ответь JSON: в поле quote перепиши дословно одно предложение со страницы, где это сказано " +
+    "(пустая строка, если такого нет), в поле found — «да» или «нет».\n\n" +
     `${pagesText}\n\nУтверждение: ${claim}`
   );
 }
 
-/** «Да.» → подтверждено, «Нет» → нет; остальное — неясно. */
-export function parseCheckVerdict(answer: string): CheckVerdict {
+/** Ответ по CHECK_SCHEMA: цитата и вердикт; null — это не такой JSON. */
+interface CheckAnswer {
+  readonly quote: string;
+  readonly found: boolean;
+}
+
+function parseCheckAnswer(answer: string): CheckAnswer | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(answer);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { quote, found } = parsed as Record<string, unknown>;
+  if (typeof quote !== "string") return null;
+  if (found !== "да" && found !== "нет") return null;
+  return { quote, found: found === "да" };
+}
+
+/** «Да.» → подтверждено, «Нет» → нет; остальное — неясно. Ответ словами, без схемы. */
+function parseWordVerdict(answer: string): CheckVerdict {
   const firstWord =
     answer
       .trim()
@@ -216,6 +265,49 @@ export function parseCheckVerdict(answer: string): CheckVerdict {
   if (firstWord === "да" || firstWord === "yes") return "confirmed";
   if (firstWord === "нет" || firstWord === "no") return "rejected";
   return "unclear";
+}
+
+/** Слова текста для сравнения: без регистра, «ё» как «е», перенос «-\n» склеен, короткие слова убраны. */
+const listWords = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/-\s*\n\s*/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 3);
+
+/** Короче — цитата ничего не доказывает: «да, это» найдётся на любой странице. */
+const MIN_QUOTE_WORDS = 3;
+/** Доля слов цитаты, которые должны быть на странице: модель иногда правит окончание или OCR-опечатку. */
+const QUOTE_WORDS_SHARE = 0.8;
+
+/** Есть ли цитата модели на одной из страниц: почти все её слова — слова страницы. */
+export function isQuoteOnPages(
+  quote: string,
+  pages: readonly PageText[],
+): boolean {
+  const quoteWords = listWords(quote);
+  if (quoteWords.length < MIN_QUOTE_WORDS) return false;
+  return pages.some((page) => {
+    const pageWords = new Set(listWords(page.text));
+    const present = quoteWords.filter((word) => pageWords.has(word));
+    return present.length >= quoteWords.length * QUOTE_WORDS_SHARE;
+  });
+}
+
+/**
+ * Вердикт по ответу модели. «да» подтверждает, только если цитата правда есть на странице:
+ * «да» с выдуманной цитатой — неясно. Ответ не по схеме (провайдер без `format`) читается
+ * по первому слову, как раньше.
+ */
+export function parseCheckVerdict(
+  answer: string,
+  pages: readonly PageText[],
+): CheckVerdict {
+  const checked = parseCheckAnswer(answer);
+  if (checked === null) return parseWordVerdict(answer);
+  if (!checked.found) return "rejected";
+  return isQuoteOnPages(checked.quote, pages) ? "confirmed" : "unclear";
 }
 
 // ── Итог ссылки ─────────────────────────────────────────────────────────────

@@ -303,13 +303,19 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
   assert.deepEqual(parseBenchOptions(["--runs", "3", "--no-cache"]), {
     runs: 3,
     cache: false,
+    cites: false,
   });
-  assert.deepEqual(parseBenchOptions(["--runs", "ноль"]), {
+  assert.deepEqual(parseBenchOptions(["--runs", "ноль", "--cites"]), {
     runs: 1,
     cache: true,
+    cites: true,
   });
 
-  const ok = await benchCommand({} as never, subject, { runs: 1, cache: true });
+  const ok = await benchCommand({} as never, subject, {
+    runs: 1,
+    cache: true,
+    cites: false,
+  });
   assert.ok(ok);
   const lines = (await readFile(BENCH_FILE, "utf8")).trim().split("\n");
   const record = JSON.parse(lines.at(-1)!) as {
@@ -321,4 +327,59 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
   assert.deepEqual(record.summary.calcRight, { passed: 1, total: 1 });
   assert.equal(record.cases[0]!.cost!.requests, 2);
   assert.equal(record.cache.kind, "measured");
+});
+
+test("cite bench: a sentence of the page is a «yes» there and a «no» two pages on", async () => {
+  const { buildCiteCases, findClaimSentence } =
+    await import("../src/bench/cites.js");
+  const long =
+    "Конденсатор заряжается через резистор, и напряжение на нём растёт по экспоненте.";
+  assert.equal(findClaimSentence(`Рис. 3. ${long} Коротко.`), long);
+  assert.equal(findClaimSentence("Таблица 1. R1 = 10 кОм."), null);
+
+  const page = (n: number, text: string) => ({
+    path: "platt.pdf",
+    page: n,
+    text,
+  });
+  const book = {
+    path: "platt.pdf",
+    pages: [
+      page(1, long),
+      page(2, "Продолжение."),
+      page(3, "Про реле и катушку."),
+    ],
+  };
+  const cases = buildCiteCases([book], 1);
+  assert.deepEqual(
+    cases.map((c) => [c.page.page, c.expected]),
+    [
+      [1, "confirmed"],
+      [3, "rejected"],
+    ],
+  );
+});
+
+test("cite bench summary: a false «yes» and a missed one are counted apart", async () => {
+  const { summarizeCiteMode } = await import("../src/bench/cites.js");
+  const run = (
+    expected: "confirmed" | "rejected",
+    verdict: "confirmed" | "rejected" | "unclear" | null,
+  ) => ({ mode: "json" as const, expected, verdict, seconds: 2 });
+  const summary = summarizeCiteMode("json", [
+    run("confirmed", "confirmed"),
+    run("confirmed", "unclear"),
+    run("rejected", "confirmed"),
+    run("rejected", null),
+  ]);
+  assert.deepEqual(summary, {
+    mode: "json",
+    total: 4,
+    right: 1,
+    falseConfirmed: 1,
+    missed: 1,
+    unclear: 1,
+    failed: 1,
+    averageSeconds: 2,
+  });
 });

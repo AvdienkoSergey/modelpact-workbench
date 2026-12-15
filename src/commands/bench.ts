@@ -7,13 +7,24 @@
  * Как: задания из эталонов предмета идут через настоящий Workbench, каждое в новом разговоре;
  * затем проверка кэша Ollama. Модель отвечает на один запрос за раз, поэтому всё по очереди.
  */
-import { resolve } from "node:path";
+import { appendFile, mkdir } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { Workbench } from "../chat/workbench.js";
 import { config } from "../config.js";
 import { out } from "../console.js";
 import { createChatMeter, type ChatMeter } from "../bench/meter.js";
 import { listBenchCases, type BenchCase } from "../bench/cases.js";
+import {
+  buildCiteCases,
+  CITE_ASK_MODES,
+  describeCiteSummary,
+  summarizeCiteMode,
+  type BookText,
+  type CiteAskMode,
+  type CiteCase,
+  type CiteRun,
+} from "../bench/cites.js";
 import {
   appendRecord,
   describeCache,
@@ -27,6 +38,7 @@ import {
   type CacheReport,
 } from "../bench/report.js";
 import { probeCache, runCase, type CaseRun } from "../bench/run.js";
+import { isNote } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { estimateTokens } from "../skills.js";
 import type { Subject } from "../subject.js";
@@ -38,14 +50,20 @@ export interface BenchOptions {
   /** Сколько раз прогнать весь набор: у модели есть разброс, один прогон может обмануть. */
   readonly runs: number;
   readonly cache: boolean;
+  /** Вместо заданий чата — замер проверки ссылок (bench/cites.ts). */
+  readonly cites: boolean;
 }
 
-/** `--runs 3`, `--no-cache`; неверное число прогонов — один прогон. */
+/** `--runs 3`, `--no-cache`, `--cites`; неверное число прогонов — один прогон. */
 export function parseBenchOptions(args: readonly string[]): BenchOptions {
   const at = args.indexOf("--runs");
   const asked = at < 0 ? 1 : Number(args[at + 1]);
   const runs = Number.isInteger(asked) && asked > 0 ? asked : 1;
-  return { runs, cache: !args.includes("--no-cache") };
+  return {
+    runs,
+    cache: !args.includes("--no-cache"),
+    cites: args.includes("--cites"),
+  };
 }
 
 /** Чат без человека: файлы не пишет, о вызовах не рассказывает, предупреждения печатает. */
@@ -121,6 +139,7 @@ export async function benchCommand(
   subject: Subject,
   options: BenchOptions,
 ): Promise<boolean> {
+  if (options.cites) return benchCitesCommand(store, subject);
   const set = subject.modelCheck;
   if (set === undefined) {
     out(bad("у предмета нет эталонных заданий (modelCheck) — мерить нечем"));
@@ -158,5 +177,99 @@ export async function benchCommand(
   };
   await appendRecord(BENCH_FILE, record);
   out(muted(`  записано: ${BENCH_FILE}`));
+  return true;
+}
+
+// ── wb bench --cites ────────────────────────────────────────────────────────
+
+export const CITES_BENCH_FILE = resolve(config.paths.data, "cites-bench.jsonl");
+
+/** Пар «да»/«нет»: каждая — четыре запроса (два задания × два способа), ~10 с каждый на 12B. */
+const CITE_PAIRS = 10;
+
+/** Книги библиотеки (без конспектов) с текстами страниц. */
+function readBookTexts(store: KnowledgeStore): BookText[] {
+  const paths = store.paths().filter((path) => !isNote(path));
+  return paths.map((path) => {
+    const numbers = store.pages(path);
+    const pages = numbers.map((page) => ({
+      path,
+      page,
+      text: store.pageText(path, page),
+    }));
+    return { path, pages };
+  });
+}
+
+/** Одно задание одним способом: вопрос модели, время и вердикт. */
+async function askCiteCase(
+  bench: Workbench,
+  mode: CiteAskMode,
+  citeCase: CiteCase,
+): Promise<CiteRun> {
+  const prompt = mode.buildPrompt(citeCase.claim, citeCase.page);
+  const startedAt = Date.now();
+  const answer = await bench.askOnce(prompt, mode.schema ?? undefined);
+  const seconds = (Date.now() - startedAt) / 1000;
+  const verdict = answer === null ? null : mode.parse(answer, citeCase.page);
+  return { mode: mode.name, expected: citeCase.expected, verdict, seconds };
+}
+
+/** Каждое задание — сразу обоими способами: дрейф скорости Mac за прогон ложится на оба поровну. */
+async function runCiteCases(
+  bench: Workbench,
+  cases: readonly CiteCase[],
+): Promise<CiteRun[]> {
+  const runs: CiteRun[] = [];
+  for (const [i, citeCase] of cases.entries()) {
+    out(muted(`  задание ${i + 1} из ${cases.length}`));
+    for (const mode of CITE_ASK_MODES) {
+      const run = await askCiteCase(bench, mode, citeCase);
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
+async function benchCitesCommand(
+  store: KnowledgeStore,
+  subject: Subject,
+): Promise<boolean> {
+  const books = readBookTexts(store);
+  const cases = buildCiteCases(books, CITE_PAIRS);
+  if (cases.length === 0) {
+    out(
+      bad(
+        "в библиотеке нет страниц с текстом — мерить проверку ссылок не на чем",
+      ),
+    );
+    return false;
+  }
+  out(
+    strong(
+      `Замер проверки ссылок: ${config.models.main}, ${cases.length} заданий`,
+    ),
+  );
+  const bench = openQuietBench(store, subject, globalThis.fetch);
+  const runs = await runCiteCases(bench, cases);
+  bench.close();
+
+  const summaries = CITE_ASK_MODES.map((mode) => ({
+    label: mode.label,
+    summary: summarizeCiteMode(mode.name, runs),
+  }));
+  out(strong("Итог"));
+  for (const { label, summary } of summaries)
+    out(`  ${describeCiteSummary(summary, label)}`);
+
+  const record = {
+    at: new Date().toISOString(),
+    model: config.models.main,
+    summaries: summaries.map(({ summary }) => summary),
+    runs,
+  };
+  await mkdir(dirname(CITES_BENCH_FILE), { recursive: true });
+  await appendFile(CITES_BENCH_FILE, `${JSON.stringify(record)}\n`);
+  out(muted(`  записано: ${CITES_BENCH_FILE}`));
   return true;
 }

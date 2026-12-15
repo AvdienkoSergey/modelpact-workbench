@@ -64,6 +64,25 @@ test("KnowledgeStore: replace, search, delete", () => {
   store.close();
 });
 
+test("KnowledgeStore.pages: page numbers in order, without service pages", () => {
+  const store = new KnowledgeStore(":memory:");
+  const meta = { mtime: 1, size: 10, model: "m", format: 1 };
+  const chunk = (page: number, service = false) => ({
+    page,
+    text: `стр. ${page}`,
+    vec: normalize([1, 0, 0]),
+    service,
+  });
+  store.replace("library/b.pdf", meta, [
+    chunk(5),
+    chunk(1, true),
+    chunk(3),
+    chunk(3),
+  ]);
+  assert.deepEqual(store.pages("library/b.pdf"), [3, 5]);
+  store.close();
+});
+
 test("notes differ from books by their path", async () => {
   const { isNote } = await import("../src/kb/search.js");
   assert.ok(isNote("journal/2026-12-07-svetodiody.md"));
