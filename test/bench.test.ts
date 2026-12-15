@@ -204,6 +204,7 @@ test("the summary counts shares and survives the bench file", async () => {
         unconfirmed: ["4,7 кОм"],
         outcomes: [],
       },
+      book: { confirmed: 1, elsewhere: 1, unsupported: 0, fixed: true },
     },
     {
       kind: "answered",
@@ -218,6 +219,7 @@ test("the summary counts shares and survives the bench file", async () => {
         tail: false,
       },
       layers: null,
+      book: null,
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
   ] as const;
@@ -230,8 +232,19 @@ test("the summary counts shares and survives the bench file", async () => {
     verdict: runs[1].verdict,
     cost: runs[1].cost,
     layers: null,
+    book: null,
     answer: "неверно",
   });
+  assert.deepEqual(summary.book, {
+    confirmed: 1,
+    elsewhere: 1,
+    unsupported: 0,
+    fixed: 1,
+  });
+  assert.match(
+    describeSummary(summary),
+    /числа со ссылкой: подтверждено 1, о другом 1 \(найдено на другой странице 1\), исправлено ответов 1/,
+  );
   // Медиана не даёт одному зависшему ходу решить итог.
   assert.equal(median([50, 720, 45]), 50);
   assert.equal(median([1, 2, 3, 4]), 2.5);

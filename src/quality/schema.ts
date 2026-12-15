@@ -64,6 +64,13 @@ export interface QualityConfig {
    * По умолчанию `["ollama:<WB_CHECK_MODEL>", "sonnet", "opus"]`.
    */
   readonly layers?: readonly string[];
+  /**
+   * Сверка чисел со ссылкой на книгу: говорит ли фрагмент то же самое, что ответ (то же число про
+   * тот же предмет). Модели пишутся, как у `layers`; спрашивается первая, что ответила (облачная
+   * при WB_CLOUD=off пропускается). `ollama:bespoke-minicheck` спрашивается в её формате
+   * Document/Claim. `[]` — не сверять. По умолчанию `["haiku", "ollama:<модель чата>"]`.
+   */
+  readonly bookCheck?: readonly string[];
 }
 
 /** Обёртка для подсказок редактора: возвращает настройки как есть. */

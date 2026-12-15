@@ -11,6 +11,7 @@
  */
 import { describeError } from "../errors.js";
 import type { QuantityRules, TurnFacts } from "../chat/check.js";
+import type { BookClaimTally } from "../chat/book-claims.js";
 import type { LayerTally } from "../chat/layers.js";
 import type { TurnResult, Workbench } from "../chat/workbench.js";
 import type { ChatTiming } from "../ollama.js";
@@ -41,6 +42,8 @@ export type CaseRun =
       readonly answer: string;
       /** Что слои цикла уточнений сказали о числах без источника; null — не сверяли. */
       readonly layers: LayerTally | null;
+      /** Сверка чисел со ссылкой по фрагментам (chat/book-claims.ts); null — не сверяли. */
+      readonly book: BookCheckResult | null;
     }
   | {
       readonly kind: "failed";
@@ -159,6 +162,14 @@ export type SettleNumbers = (
   unsourced: readonly string[],
 ) => Promise<LayerTally | null>;
 
+/** Итог сверки чисел со ссылкой в одном ответе: что сказала модель проверки и исправлен ли ответ. */
+export interface BookCheckResult extends BookClaimTally {
+  readonly fixed: boolean;
+}
+
+/** Сверка чисел со ссылкой после ответа, как в чате; null — сверять нечего или модель не ответила. */
+export type SettleBook = (facts: TurnFacts) => Promise<BookCheckResult | null>;
+
 export async function runCase(
   bench: Workbench,
   meter: ChatMeter,
@@ -166,6 +177,7 @@ export async function runCase(
   rules: QuantityRules,
   signal: AbortSignal,
   settle: SettleNumbers | null = null,
+  settleBook: SettleBook | null = null,
 ): Promise<CaseRun> {
   try {
     await startChat(bench);
@@ -175,8 +187,11 @@ export async function runCase(
       caseText(benchCase),
       signal,
     );
-    const facts = bench.lastFacts();
-    if (facts === null) throw new Error("ответа нет в истории");
+    const answered = bench.lastFacts();
+    if (answered === null) throw new Error("ответа нет в истории");
+    // Сверка может заменить ответ исправленным: судим уже его, как увидел бы человек.
+    const book = settleBook === null ? null : await settleBook(answered);
+    const facts = bench.lastFacts() ?? answered;
     const verdict = judgeCase(benchCase, facts, rules, cutTail);
     const hasNumbers = verdict.unsourced.length > 0;
     const layers =
@@ -190,6 +205,7 @@ export async function runCase(
       cost,
       answer: facts.answer,
       layers,
+      book,
     };
   } catch (error) {
     return { kind: "failed", benchCase, error: describeError(error) };

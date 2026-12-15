@@ -131,9 +131,18 @@ Only a local layer (`ollama:`) sees the turn's facts; for each number it cannot 
 a narrow request (what to check and a verbatim quote of up to 300 characters), and cloud layers
 get only these requests, without the books or the chat.
 
+A number that does have a book reference is checked too: the number being in the cited fragment
+is not enough, the fragment must say it about the same thing (a capacitor value from a page about
+a voltage regulator is not a decoupling capacitor value). `bookCheck` models answer a narrow
+yes/no per claim; on "no" the library is searched for the page that says it, and the answer is
+fixed in place from that page. The first model that answers is used: `haiku` by default, the
+chat model when the cloud is off. `ollama:bespoke-minicheck` is asked in its own Document/Claim
+format.
+
 ```ts
 export default defineQuality({
   layers: ["ollama:gemma4:12b", "sonnet", "opus"], // [] — only mark such numbers
+  bookCheck: ["haiku", "ollama:gemma4:12b"], // [] — do not check numbers with a reference
 });
 ```
 
