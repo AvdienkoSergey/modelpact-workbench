@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.11.0...v1.12.0) (2026-12-15)
+
+
+### Features
+
+* **bench:** list the numbers without a source, and count numbers from turn rules as sourced ([0e50e9f](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0e50e9fc41b28b1011e85e0637ded1ae7e254faf))
+* **bench:** list the numbers without a source, and count numbers from turn rules as sourced ([16723c5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/16723c523ca3648658e9f885f40e33fbeb742b07))
+
 ## [1.11.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.10.1...v1.11.0) (2026-12-15)
 
 
