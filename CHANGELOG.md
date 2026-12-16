@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.23.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.22.0...v1.23.0) (2026-12-16)
+
+
+### Features
+
+* **quality:** book check uses the chat model by default ([5be9046](https://github.com/AvdienkoSergey/modelpact-workbench/commit/5be9046eebd8f0b5d00ca5c4d812fc038440e5ac))
+* **quality:** the book check uses the chat model by default instead of haiku ([c856bd5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c856bd56b5ac090a7d74efc687f2097b1b502350))
+* **rag:** grade library hits before the answer (CRAG) ([fd31f24](https://github.com/AvdienkoSergey/modelpact-workbench/commit/fd31f249e8e76583129645e1b702e19d3ed658bc))
+* **rag:** the chat model grades each library hit before the answer (CRAG) ([5111122](https://github.com/AvdienkoSergey/modelpact-workbench/commit/511112222a0b11ba7c8b0a174853c76367cf0685))
+
 ## [1.22.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.21.0...v1.22.0) (2026-12-16)
 
 
