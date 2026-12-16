@@ -29,7 +29,7 @@ import {
   width,
   writeQueue,
 } from "../src/ui/index.js";
-import { panelView } from "../src/side.js";
+import { panelView, parsePanelMark } from "../src/side.js";
 
 const text = (block: Block): string => blockToAnsi({ color: false }, block);
 
@@ -365,4 +365,52 @@ test("panel: requests of another or a closed chat are not shown as running; the 
   assert.ok(few.includes("/squeeze"));
   assert.ok(!few.includes("фон: автопроверка"));
   assert.ok(!parsePanelLayout({ requests: { cout: 1 } }).ok);
+});
+
+test("panel: what does not fit the window is named, not cut silently; skill descriptions go first", () => {
+  const withSkills: ChatFacts = {
+    ...facts,
+    skills: [
+      {
+        name: "конспекты",
+        description: "как вести, сохранять и сжимать мои конспекты",
+      },
+      {
+        name: "esp32",
+        description: "пины и питание ESP32 и всё про них подробно",
+      },
+    ],
+  };
+  const live = panelView(
+    { kind: "ok", snapshot: buildSnapshot(withSkills, 42) },
+    () => true,
+  );
+  const queue = { kind: "ok", queue: panelQueue() } as const;
+  const setup = {
+    source: { kind: "default" },
+    folders: [],
+    queue,
+    now: 1_014_000,
+  } as const;
+  const full = sidePanel(live, 30 as Columns, setup);
+  assert.ok(text(full).includes("как вести"));
+  const terse = sidePanel(live, 30 as Columns, {
+    ...setup,
+    rows: full.length - 3,
+  });
+  assert.ok(terse.length <= full.length - 3);
+  assert.ok(!text(terse).includes("как вести"));
+  assert.ok(text(terse).includes("ЗАПРОСЫ"));
+  const tight = sidePanel(live, 30 as Columns, { ...setup, rows: 24 });
+  assert.ok(tight.length <= 24, String(tight.length));
+  assert.match(text(tight), /↓ не влезло: .*ЗАПРОСЫ/);
+});
+
+test("side.pid: the panel's process and version; a mark without a version is from an older wb", () => {
+  assert.deepEqual(parsePanelMark("123\n1.24.1\n"), {
+    pid: 123,
+    version: "1.24.1",
+  });
+  assert.deepEqual(parsePanelMark("123"), { pid: 123, version: null });
+  assert.equal(parsePanelMark(""), null);
 });

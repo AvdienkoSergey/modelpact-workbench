@@ -38,7 +38,12 @@ import {
 import { findGhostty } from "../ghostty.js";
 import { runCommand as runProgram } from "../platform/command.js";
 import { opensByItself } from "../platform/split.js";
-import { detectSplitMethod, openSplit, panelRunning } from "../side.js";
+import {
+  closeOutdatedPanel,
+  detectSplitMethod,
+  openSplit,
+  panelRunning,
+} from "../side.js";
 import { loadCurrentProject } from "../tools/workspace.js";
 import { MarkdownStream } from "../ui/markdown.js";
 import {
@@ -1226,13 +1231,16 @@ export async function chat(
   }
 
   // Боковая панель открывается сама там, где терминал умеет открыть сплит командой и панель
-  // ещё не открыта (при WB_SIDE=off — только по /side).
-  const opensPanel =
+  // ещё не открыта (при WB_SIDE=off — только по /side). Панель от прошлой версии wb закрывается
+  // и открывается заново: старый код не знает новых блоков.
+  const autoSplit =
     config.side &&
     tty &&
     firstQuestion === undefined &&
-    opensByItself(detectSplitMethod()) &&
-    !panelRunning();
+    opensByItself(detectSplitMethod());
+  if (autoSplit && closeOutdatedPanel())
+    await new Promise((done) => setTimeout(done, 300));
+  const opensPanel = autoSplit && !panelRunning();
   if (opensPanel) {
     await publish();
     const outcome = await openSplit();
