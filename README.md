@@ -32,9 +32,33 @@ Built on [modelpact](https://github.com/AvdienkoSergey/modelpact),
   OpenAI-compatible server).
 - A side panel in tmux, Ghostty, WezTerm, kitty or Windows Terminal, and a manual hint
   everywhere else.
+- Multi-line questions: Shift+Enter, Alt+Enter or Ctrl+J start a new line, a trailing `\`
+  does too, and pasted text stays one question (see [Multi-line input](#multi-line-input)).
 - `wb doctor`: Node, Ollama, models, helper programs, with the install command for this OS.
 
 Works on macOS, Linux and Windows. Needs Node.js 22.13 or newer and Ollama.
+
+## Multi-line input
+
+Enter sends the question. Shift+Enter, Alt+Enter, Ctrl+J or a `\` at the end of the line
+start a new line instead, and text pasted from the clipboard stays one question.
+
+Shift+Enter needs a terminal that tells it apart from Enter. The chat asks for that itself
+(the kitty keyboard protocol and xterm `modifyOtherKeys`):
+
+- Ghostty, kitty, WezTerm, foot: works as is.
+- tmux 3.2 or newer: add to `~/.tmux.conf`, then restart tmux (`tmux kill-server`):
+
+  ```
+  set -s extended-keys on
+  set -as terminal-features 'xterm*:extkeys'
+  ```
+
+  Inside Ghostty, `TERM` is `xterm-ghostty`, which the `xterm*` pattern covers.
+
+- Any other terminal: map Shift+Enter to send `ESC` + `Return` (the same as Alt+Enter), for
+  example in iTerm2: Settings → Profiles → Keys → Key Mappings → `+`, Shift+Return, "Send Hex
+  Codes", `0x1b 0x0d`. Ctrl+J works everywhere without setup, tmux included.
 
 ## Install
 
