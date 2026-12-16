@@ -14,6 +14,8 @@ import type { AiProvider, JsonSchema } from "modelpact";
 import { makeClaudeCliProvider, orchestrate } from "modelpact-orchestrator";
 import { makeOllamaProvider, makeOpenAiProvider } from "modelpact-providers";
 
+import { requests, trackOllama, type RequestHandle } from "./requests.js";
+
 /** Одно звено WB_CLOUD_CHAIN. */
 export type CloudLink =
   | { readonly kind: "claude"; readonly model: string }
@@ -112,18 +114,34 @@ export const describeLink = (link: CloudLink): string =>
     ? link.model
     : `${link.kind}:${link.model}`;
 
-/** Каждому звену — свой транспорт; claude сообщает цену каждого вызова. */
+/** Что звено сообщило о вызове: токены для очереди боковой панели. */
+export interface LinkUsage {
+  readonly read: number;
+  readonly wrote: number;
+  readonly costUsd: number;
+}
+
+/** Каждому звену — свой транспорт; claude сообщает цену и токены каждого вызова. */
 function makeProvider(
   link: CloudLink,
   settings: CloudSettings,
   onCost: (usd: number) => void,
+  onUsage: (usage: LinkUsage) => void = () => undefined,
 ): AiProvider {
   if (link.kind === "claude")
     return makeClaudeCliProvider({
       model: link.model,
       maxBudgetUsd: settings.maxUsdPerCall,
       command: settings.claudeBin,
-      onTurn: (turn) => onCost(turn.costUsd),
+      onTurn: (turn) => {
+        onCost(turn.costUsd);
+        const { usage } = turn;
+        onUsage({
+          read: usage.input + usage.cacheRead + usage.cacheCreation,
+          wrote: usage.output,
+          costUsd: turn.costUsd,
+        });
+      },
     });
   if (link.kind === "openai")
     return makeOpenAiProvider({
@@ -133,7 +151,12 @@ function makeProvider(
         ? {}
         : { apiKey: settings.openaiKey }),
     });
-  return makeOllamaProvider({ model: link.model, host: settings.ollamaHost });
+  // Локальное звено учитывает обёртка fetch, как и чат.
+  return makeOllamaProvider({
+    model: link.model,
+    host: settings.ollamaHost,
+    fetch: trackOllama(),
+  });
 }
 
 /** Отказ звена от провайдера: вид из словаря modelpact и, бывает, подробности. */
@@ -237,10 +260,18 @@ export function createCloud(
     chainLinks: readonly CloudLink[],
     request: CloudRequest,
   ): Promise<CloudAnswer> => {
+    // Облачные звенья — одна строка очереди на вызов цепочки; локальное звено учитывает fetch.
+    const firstRemote = chainLinks.find((link) => link.kind !== "ollama");
+    const tracked: RequestHandle | null =
+      firstRemote === undefined
+        ? null
+        : requests.begin({ model: describeLink(firstRemote), place: "cloud" });
     const sides = Object.fromEntries(
       chainLinks.map((link) => [
         describeLink(link),
-        makeLinkProvider(link, settings, addCost),
+        makeLinkProvider(link, settings, addCost, (usage) =>
+          tracked?.add(usage),
+        ),
       ]),
     );
     const failures: string[] = [];
@@ -248,9 +279,10 @@ export function createCloud(
       sides,
       system: request.system,
       policy: { kind: "escalate", accept: (answer) => request.accept(answer) },
-      onRoute: (_side, reason) => {
+      onRoute: (side, reason) => {
         if (reason !== "accepted" && reason !== "only side")
           failures.push(describeRoute(reason));
+        if (linkByName.get(side)?.kind !== "ollama") tracked?.rename(side);
       },
     });
     const before = spentUsd;
@@ -260,6 +292,8 @@ export function createCloud(
         whenAborted(request.signal),
       ]);
       if (!result.ok) {
+        if (request.signal?.aborted === true) tracked?.abort();
+        else tracked?.fail(result.error.kind);
         const lastFailure = describeLinkFailure(
           chainLinks.at(-1),
           result.error,
@@ -270,13 +304,16 @@ export function createCloud(
           reason: [...failures, lastFailure].join("; "),
         };
       }
-      if (!request.accept(result.value.text))
+      if (!request.accept(result.value.text)) {
+        tracked?.fail("ответ не по схеме");
         return {
           kind: "unavailable",
           reason: [...failures, `${result.value.side}: ответ не по схеме`].join(
             "; ",
           ),
         };
+      }
+      tracked?.finish();
       return {
         kind: "answered",
         side: result.value.side,
@@ -284,6 +321,9 @@ export function createCloud(
         costUsd: spentUsd - before,
       };
     } catch (error) {
+      if (request.signal?.aborted === true) tracked?.abort();
+      else
+        tracked?.fail(error instanceof Error ? error.message : String(error));
       return {
         kind: "unavailable",
         reason: error instanceof Error ? error.message : String(error),

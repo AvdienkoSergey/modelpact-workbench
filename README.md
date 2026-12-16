@@ -155,6 +155,20 @@ reach the turn; if none fits, the search takes the next hits, and if those do no
 model answers without the books and says so. It costs one request per hit, a few seconds per turn;
 `WB_RAG_GRADE=off` turns it off. `wb bench` reports how many fragments were dropped.
 
+The side panel's "Запросы" (requests) block shows the queue of model requests as it happens: which
+layer is asking (the answer, question signals, CRAG, the number checks, a background review, a slash
+command such as `/squeeze › ход 2`), which model (☁ for the cloud), whether it is still waiting or
+already writing, how many tokens it read and wrote, and how long it took; below are the last finished
+requests and the session totals per model. "Waiting" means sent but not writing yet: from outside,
+Ollama's queue and reading a long prompt look the same. The chat writes the queue to
+`data/requests.json`. Turn the block off or tune it in `side-panel.ts`:
+
+```ts
+export default defineSidePanel({
+  requests: { count: 6 }, // finished requests to show (default 4); false turns the block off
+});
+```
+
 Environment variables (`WB_HOME`, `WB_MAIN_MODEL`, `WB_CONTEXT`, `WB_CLOUD` and others)
 are listed in `src/config.ts`.
 

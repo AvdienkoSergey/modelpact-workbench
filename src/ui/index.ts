@@ -9,6 +9,7 @@
  * - text.ts — модель текста: Span/Line/Block с тоном вместо цвета;
  * - theme.ts — тон → ANSI, единственное место с цветами;
  * - context.ts, snapshot.ts — предметные типы: окно контекста и снимок состояния чата;
+ * - requests.ts — очередь запросов к моделям на диске (data/requests.json) для панели;
  * - panel-schema.ts, panel-config.ts — настройки боковой панели (side-panel.ts): что можно написать и разбор;
  * - components.ts, help.ts, markdown.ts — компоненты «данные → Block» (Markdown потоком);
  * - terminal.ts, image.ts — управляющие последовательности терминала и картинки.
@@ -20,6 +21,7 @@ export * from "./text.js";
 export * from "./theme.js";
 export * from "./context.js";
 export * from "./snapshot.js";
+export * from "./requests.js";
 export * from "./panel-config.js";
 export * from "./panel-schema.js";
 export * from "./components.js";

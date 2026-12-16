@@ -30,7 +30,9 @@ import {
   type PanelView,
   parsePid,
   type Pid,
+  readQueue,
   readSnapshot,
+  REQUESTS_FILE,
   sidePanel,
   SNAPSHOT_FILE,
   type Stored,
@@ -75,12 +77,16 @@ export async function side(title: string): Promise<void> {
   const paint = colorFromEnv(out);
   // Настройки грузятся при старте и при каждом сохранении side-panel.ts, а не на каждой перерисовке.
   let source: LayoutSource = await loadPanelLayout();
+  /** Идут ли запросы: тогда время у них тикает, и панель перерисовывается каждую секунду. */
+  let ticking = false;
   const draw = (): void => {
     const folders = readFolders(layoutOf(source).folders);
+    const queue = readQueue();
+    ticking = queue.kind === "ok" && queue.queue.active.length > 0;
     const block = sidePanel(
       panelView(readSnapshot()),
       columnsOr(columnsOf(out, 30) - 2, 30),
-      { source, folders, title },
+      { source, folders, title, queue, now: Date.now() },
     );
     const rows = block
       .slice(0, Math.max(1, rowsOf(out, 40) - 1))
@@ -112,7 +118,8 @@ export async function side(title: string): Promise<void> {
   };
   // Следим за папкой data/: файл заменяется через rename, и слежка за самим файлом потерялась бы.
   watch(config.paths.data, (_event, name) => {
-    if (name === basename(SNAPSHOT_FILE)) soon();
+    if (name === basename(SNAPSHOT_FILE) || name === basename(REQUESTS_FILE))
+      soon();
   });
   // Настройки панели правят руками: при сохранении side-panel.ts панель перечитывает его и перерисовывается.
   const reload = async (): Promise<void> => {
@@ -124,6 +131,9 @@ export async function side(title: string): Promise<void> {
   });
   // Раз в пару секунд — на случай, если чат упал, ничего не записав.
   setInterval(draw, 2000);
+  setInterval(() => {
+    if (ticking) draw();
+  }, 1000);
   draw();
   await new Promise(() => {});
 }

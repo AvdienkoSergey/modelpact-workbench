@@ -35,6 +35,12 @@ import {
   labelOr,
   nonEmpty,
 } from "./refine.js";
+import type {
+  QueueItem,
+  QueueTotal,
+  RequestQueue,
+  StoredQueue,
+} from "./requests.js";
 import {
   currentNote,
   type NoteView,
@@ -57,6 +63,7 @@ import {
   s,
   strong,
   warn,
+  width,
   type Span,
   type Tone,
   wrapWords,
@@ -350,6 +357,156 @@ function folderSection(view: FolderView, w: Columns): Line[] {
   return [...head(`(${entries.length})`), ...empty, ...rows, ...more];
 }
 
+// ── Запросы к моделям ──────────────────────────────────────────────────────
+
+/** 0.8с, 14с, 1м05с: сколько шёл или идёт запрос. */
+export function duration(ms: number): string {
+  const seconds = Math.max(0, ms) / 1000;
+  if (seconds < 10) return `${seconds.toFixed(1)}с`;
+  if (seconds < 60) return `${Math.round(seconds)}с`;
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}м${String(whole % 60).padStart(2, "0")}с`;
+}
+
+/** Прочитано→написано; у облака ещё цена. */
+function usageText(read: number, wrote: number, costUsd: number): string {
+  const money =
+    costUsd > 0 ? ` · $${costUsd.toFixed(costUsd < 0.01 ? 3 : 2)}` : "";
+  return `${tokens(read)}→${tokens(wrote)}${money}`;
+}
+
+const placeMark = (place: QueueItem["place"]): string =>
+  place === "cloud" ? "☁ " : "";
+
+/** Значок и тон состояния: ждёт ◌, пишет ●, готово ✓, отменён ✗, ошибка ✗. */
+function stateMark(state: QueueItem["state"]): Span {
+  switch (state.kind) {
+    case "waiting":
+      return warn("◌ ");
+    case "writing":
+      return good("● ");
+    case "done":
+      return muted("✓ ");
+    case "aborted":
+      return muted("✗ ");
+    case "failed":
+      return bad("✗ ");
+  }
+}
+
+/** Что делает идущий запрос словами: ждёт ответа модели или пишет. */
+const activeWord = (state: QueueItem["state"]): string =>
+  state.kind === "waiting" ? "ждёт" : "пишет";
+
+/** Строка с текстом слева и временем справа; длинный текст обрезается, время остаётся. */
+function rowWithTime(left: Line, time: Span, w: Columns): Line {
+  const room = columnsOr(w - ITEM_INDENT - [...time.text].length - 1, 4);
+  const cut = fit(left, room);
+  const gap = Math.max(1, w - ITEM_INDENT - width(cut) - [...time.text].length);
+  return item(...cut, plain(" ".repeat(gap)), time);
+}
+
+/** Идущий запрос: слой и время, под ним модель, состояние и токены. */
+function activeRows(request: QueueItem, now: number, w: Columns): Line[] {
+  const head = rowWithTime(
+    [stateMark(request.state), strong(request.layer)],
+    warn(duration(now - request.startedAt)),
+    w,
+  );
+  // Сколько прочитано, Ollama говорит только в конце: пока модель пишет, виден счёт написанного.
+  const usage =
+    request.state.kind === "writing" ? ` ${tokens(request.wrote)}` : "";
+  const detail = item(
+    plain("  "),
+    muted(`${placeMark(request.place)}${request.model} · `),
+    request.state.kind === "waiting"
+      ? warn(activeWord(request.state))
+      : good(activeWord(request.state)),
+    muted(usage),
+  );
+  return [head, detail];
+}
+
+/** Завершённый запрос: слой и сколько шёл, под ним модель и токены или почему не вышло. */
+function finishedRows(request: QueueItem, w: Columns): Line[] {
+  const { state } = request;
+  const ended =
+    state.kind === "done" || state.kind === "aborted" || state.kind === "failed"
+      ? state.endedAt
+      : request.startedAt;
+  const head = rowWithTime(
+    [stateMark(state), plain(request.layer)],
+    muted(duration(ended - request.startedAt)),
+    w,
+  );
+  const outcome =
+    state.kind === "aborted"
+      ? "отменён"
+      : state.kind === "failed"
+        ? state.reason
+        : usageText(request.read, request.wrote, request.costUsd);
+  const detail = item(
+    plain("  "),
+    muted(`${placeMark(request.place)}${request.model} · `),
+    state.kind === "failed" ? bad(outcome) : muted(outcome),
+  );
+  return [head, detail];
+}
+
+function totalRow(total: QueueTotal): Line {
+  return item(
+    muted(`${placeMark(total.place)}${total.model} ×${total.requests} `),
+    plain(usageText(total.read, total.wrote, total.costUsd)),
+  );
+}
+
+/** Очередь этого чата: от прошлого запуска или когда чата нет — пусто. */
+function liveQueue(
+  stored: StoredQueue,
+  snap: Snapshot,
+  presence: Presence,
+): RequestQueue | null {
+  if (stored.kind !== "ok") return null;
+  const { queue } = stored;
+  return queue.pid === snap.pid
+    ? { ...queue, active: presence === "live" ? queue.active : [] }
+    : null;
+}
+
+/** Запросы к моделям: идущие, последние `count` завершённых и итог по моделям за сессию. */
+function requestsSection(
+  stored: StoredQueue,
+  snap: Snapshot,
+  presence: Presence,
+  count: Ordinal,
+  now: number,
+  w: Columns,
+): Line[] {
+  const queue = liveQueue(stored, snap, presence);
+  const broken =
+    stored.kind === "broken" ? [item(bad("requests.json не разобрать"))] : [];
+  if (queue === null)
+    return [...sectionHead("ЗАПРОСЫ"), ...broken, item(muted("пока не было"))];
+  const active = queue.active.flatMap((r) => activeRows(r, now, w));
+  const finished = queue.finished
+    .slice(0, count)
+    .flatMap((r) => finishedRows(r, w));
+  const idle =
+    queue.active.length === 0 ? [item(muted("сейчас ничего не идёт"))] : [];
+  const totals =
+    queue.totals.length > 0
+      ? [item(muted("за сессию:")), ...queue.totals.map(totalRow)]
+      : [];
+  const note = queue.active.length > 0 ? `(${queue.active.length})` : "";
+  return [
+    ...sectionHead("ЗАПРОСЫ", note),
+    ...active,
+    ...idle,
+    ...finished,
+    ...totals,
+  ];
+}
+
 function presenceLine(presence: Presence, session: Snapshot["session"]): Line {
   if (presence === "vanished") return [bad("○ wb пропал без /quit")];
   if (presence === "closed") return [bad("○ wb закрыт")];
@@ -363,12 +520,20 @@ const when = <O extends object>(
   render: (options: O) => Line[],
 ): Line[] => (block.kind === "shown" ? render(block) : []);
 
+/** Что панель знает кроме снимка: очередь запросов, жив ли чат и который час. */
+interface PanelMoment {
+  readonly queue: StoredQueue;
+  readonly presence: Presence;
+  readonly now: number;
+}
+
 /** Один блок из настроек → строки; выключенный блок ничего не даёт. */
 function blockSection(
   block: BlockName,
   layout: PanelLayout,
   snap: Snapshot,
   note: NoteView | null,
+  moment: PanelMoment,
   w: Columns,
 ): Line[] {
   switch (block) {
@@ -386,6 +551,17 @@ function blockSection(
       return when(layout.context, () => contextSection(snap, w));
     case "model":
       return when(layout.model, () => modelSection(snap, w));
+    case "requests":
+      return when(layout.requests, (o) =>
+        requestsSection(
+          moment.queue,
+          snap,
+          moment.presence,
+          o.count,
+          moment.now,
+          w,
+        ),
+      );
   }
 }
 
@@ -396,16 +572,22 @@ function snapshotPanel(
   snap: Snapshot,
   presence: Presence,
   layout: PanelLayout,
-  folders: readonly FolderView[],
+  setup: PanelSetup,
   w: Columns,
 ): Line[] {
+  const { folders } = setup;
+  const moment: PanelMoment = {
+    queue: setup.queue ?? { kind: "missing" },
+    presence,
+    now: setup.now ?? Date.now(),
+  };
   const note = currentNote(snap.notes);
   const listing = (folder: Folder): FolderListing =>
     folders.find((view) => view.folder.path === folder.path)?.listing ??
     NOT_READ;
   const body = layout.order.flatMap((slot) =>
     slot.kind === "block"
-      ? blockSection(slot.block, layout, snap, note, w)
+      ? blockSection(slot.block, layout, snap, note, moment, w)
       : folderSection(
           { folder: slot.folder, listing: listing(slot.folder) },
           w,
@@ -435,6 +617,10 @@ export interface PanelSetup {
   readonly folders: readonly FolderView[];
   /** Заголовок, когда side-panel.ts его не задаёт: заголовок предмета. */
   readonly title?: string;
+  /** Очередь запросов к моделям из data/requests.json; нет — блок «Запросы» пуст. */
+  readonly queue?: StoredQueue;
+  /** Который час, мс: от него считается, сколько идёт запрос. Нет — сейчас. */
+  readonly now?: number;
 }
 
 /** Боковая панель для сплита Ghostty. Блоки, папки и порядок — из side-panel.ts. Ни одна строка не шире `columns`. */
@@ -447,7 +633,7 @@ export function sidePanel(
   const layout = layoutOf(setup.source);
   const title = layout.title ?? labelOr(setup.title ?? "", "Мастерская");
   const top: Line[] = [[strong(title)], [muted("─".repeat(w))]];
-  const body = panelBody(view, layout, setup.folders, w);
+  const body = panelBody(view, layout, setup, w);
   return [...top, ...body, ...layoutProblem(setup.source, w)].map((l) =>
     fit(l, w),
   );
@@ -456,7 +642,7 @@ export function sidePanel(
 function panelBody(
   view: PanelView,
   layout: PanelLayout,
-  folders: readonly FolderView[],
+  setup: PanelSetup,
   w: Columns,
 ): Line[] {
   switch (view.kind) {
@@ -477,7 +663,7 @@ function panelBody(
         [muted("перепишет файл.")],
       ];
     case "snapshot":
-      return snapshotPanel(view.snapshot, view.presence, layout, folders, w);
+      return snapshotPanel(view.snapshot, view.presence, layout, setup, w);
   }
 }
 

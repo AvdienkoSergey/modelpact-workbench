@@ -104,6 +104,8 @@ export interface PanelLayout {
   readonly context: Toggle;
   /** Модель и режим рассуждений. */
   readonly model: Toggle;
+  /** Запросы к моделям; count — сколько последних завершённых показать. */
+  readonly requests: Toggle<{ readonly count: Ordinal }>;
   readonly folders: readonly Folder[];
   /** Порядок блоков и папок сверху вниз (из `order`); выключенный блок просто не рисуется на своём месте. */
   readonly order: readonly Slot[];
@@ -118,6 +120,7 @@ const shown = <O extends object>(options: O): Toggle<O> => ({
   ...options,
 });
 const NOTES_COUNT = 8 as Ordinal;
+const REQUESTS_COUNT = 4 as Ordinal;
 const FOLDER_COUNT = 5 as Ordinal;
 const MIN_WIDTH = 20;
 const MAX_WIDTH = 80;
@@ -139,6 +142,7 @@ export const DEFAULT_LAYOUT: PanelLayout = {
   skills: shown({ descriptions: true }),
   context: SHOWN,
   model: SHOWN,
+  requests: shown({ count: REQUESTS_COUNT }),
   folders: DEFAULT_FOLDERS,
   order: [
     ...BLOCKS.map((block): Slot => ({ kind: "block", block })),
@@ -347,6 +351,13 @@ const rawLayout = exact({
   ),
   context: optional(toggle, d.context),
   model: optional(toggle, d.model),
+  requests: optional(
+    toggleWith(
+      { count: REQUESTS_COUNT },
+      exact({ count: optional(ordinal, REQUESTS_COUNT) }),
+    ),
+    d.requests,
+  ),
   folders: optional(foldersDecoder, d.folders),
   order: optional(orderDecoder, []),
   status: optional(toggle, d.status),

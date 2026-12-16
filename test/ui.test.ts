@@ -427,11 +427,11 @@ test("side-panel.ts: true, false and an object; defaults are filled in", () => {
 test("side-panel.ts: errors say where and what is allowed", () => {
   assert.match(
     problem({ contxt: true }),
-    /^лишнее поле "contxt"; можно: title, width, project, note, notes, skills, context, model, folders, order, status$/,
+    /^лишнее поле "contxt"; можно: title, width, project, note, notes, skills, context, model, requests, folders, order, status$/,
   );
   assert.match(
     problem({ order: ["skils"] }),
-    /^order\[0\]: неизвестный блок "skils"; есть: project, note, notes, skills, context, model, folders или путь папки/,
+    /^order\[0\]: неизвестный блок "skils"; есть: project, note, notes, skills, context, model, requests, folders или путь папки/,
   );
   assert.match(
     problem({ order: ["model", "notes", "model"] }),
@@ -569,6 +569,7 @@ test("side-panel.ts: order — named items on top, the rest after them, folders 
     "skills",
     "context",
     "model",
+    "requests",
     "/library",
   ]);
   assert.deepEqual(
@@ -581,6 +582,7 @@ test("side-panel.ts: order — named items on top, the rest after them, folders 
       "note",
       "notes",
       "context",
+      "requests",
       "/library",
       "/journal",
     ],
@@ -597,6 +599,7 @@ test("side-panel.ts: order — named items on top, the rest after them, folders 
       "skills",
       "context",
       "model",
+      "requests",
     ],
   );
 });

@@ -16,6 +16,7 @@ export const BLOCKS = [
   "skills",
   "context",
   "model",
+  "requests",
 ] as const;
 export type BlockName = (typeof BLOCKS)[number];
 
@@ -49,11 +50,17 @@ export interface SidePanelConfig {
   readonly context?: boolean;
   /** Модель и режим рассуждений. */
   readonly model?: boolean;
+  /**
+   * Запросы к моделям в моменте: слой (ответ, CRAG, сверка чисел, слои, фоновая проверка), модель,
+   * ждёт или пишет, сколько токенов прочитано и написано, сколько шёл; внизу итог за сессию.
+   * `count` — сколько последних завершённых показать (по умолчанию 4). `false` выключает блок.
+   */
+  readonly requests?: boolean | { readonly count?: number };
   /** Папки мастерской: что в них. По умолчанию — `/library` как «Библиотека». */
   readonly folders?: readonly FolderConfig[];
   /**
    * Порядок сверху вниз. Неназванное идёт следом: блоки в порядке project, note, notes, skills,
-   * context, model, затем папки.
+   * context, model, requests, затем папки.
    */
   readonly order?: readonly OrderEntry[];
   /** Внизу: отвечает / ждёт / закрыт и время обновления. */

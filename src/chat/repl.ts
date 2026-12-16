@@ -132,6 +132,8 @@ import {
 } from "./workbench.js";
 import type { Conversation } from "./conversation.js";
 import { BackgroundJobs } from "./jobs.js";
+import { requests, withLayer } from "../requests.js";
+import { publishQueue } from "../ui/requests.js";
 import type { Subject } from "../subject.js";
 
 /** Строка человека — команда, а не вопрос: `/имя`, но не `//` и не абсолютный путь к файлу. */
@@ -304,7 +306,7 @@ export async function chat(
   /** Ссылки ответа на книги сверяются с библиотекой по /review. */
   const citeFixer = makeCiteFixer({
     store,
-    askOnce: (prompt) => bench.askOnce(prompt),
+    askOnce: (prompt) => withLayer("ссылки", () => bench.askOnce(prompt)),
     minScore: config.rag.minScore,
     report: {
       progress: (text) => line(muted(text)),
@@ -317,7 +319,7 @@ export async function chat(
   let diagramSession = diagrams.createDiagramSession();
   const diagramDeps: diagrams.DiagramDeps = {
     render: renderer.render,
-    askModelOnce: (prompt) => bench.askOnce(prompt),
+    askModelOnce: (prompt) => withLayer("схема", () => bench.askOnce(prompt)),
     readLastAnswer: () => bench.readLastAnswer(),
     rewriteLastAnswer: (content) => bench.rewriteLastAnswer(content),
     screen: {
@@ -719,9 +721,9 @@ export async function chat(
     judge: (second: AnsweredTurn, merged: AnsweredTurn) => RecomputeVerdict,
     signal: AbortSignal,
   ): Promise<AnsweredTurn | null> => {
-    const result = await bench.ask(request, () => undefined, signal, {
-      sources: false,
-    });
+    const result = await withLayer("пересчёт", () =>
+      bench.ask(request, () => undefined, signal, { sources: false }),
+    );
     const second = result.ok ? bench.lastFacts() : null;
     if (second === null || second === facts) return null;
     const merged = mergeRecomputedTurn(facts, second);
@@ -1063,7 +1065,10 @@ export async function chat(
           screen.aside(warn(`! автопроверка: ${describeError(error)}`));
       }
     };
-    const done = jobs.start(facts, run);
+    // Фоновая задача видна в очереди панели отдельно от следующего вопроса.
+    const done = jobs.start(facts, (signal) =>
+      withLayer("фон: автопроверка", () => run(signal)),
+    );
     if (!tty) await done;
   };
 
@@ -1141,11 +1146,13 @@ export async function chat(
             `📚 ${result.sources.map((s, i) => `[${i + 1}] ${cite(s)}`).join("  ")}`,
           ),
         );
-      if (result.ok && !busy.signal.aborted)
-        await recheckFileClaim(busy.signal);
-      if (result.ok && !busy.signal.aborted)
-        await settleBookNumbers(busy.signal);
-      if (result.ok && !busy.signal.aborted) await settleUnsourced(busy.signal);
+      const { signal } = busy;
+      if (result.ok && !signal.aborted)
+        await withLayer("запись файла", () => recheckFileClaim(signal));
+      if (result.ok && !signal.aborted)
+        await withLayer("сверка чисел", () => settleBookNumbers(signal));
+      if (result.ok && !signal.aborted)
+        await withLayer("слои чисел", () => settleUnsourced(signal));
       if (result.ok && !busy.signal.aborted) await startAutoCheck();
     } finally {
       busy = null;
@@ -1200,11 +1207,14 @@ export async function chat(
       return;
     }
     try {
-      await command(rest.join(" "));
+      await withLayer(`/${name}`, () => command(rest.join(" ")));
     } catch (error) {
       line(bad(`✗ ${describeError(error)}`));
     }
   };
+
+  // Очередь запросов к моделям — в data/requests.json для боковой панели, всё время чата.
+  const stopQueue = publishQueue(requests);
 
   // Прогрев — до панели и приглашения: первый вопрос не ждёт загрузку модели и чтение инструкции.
   const warmUpOn = config.warmUp && tty;
@@ -1276,6 +1286,7 @@ export async function chat(
     await turn(found.text);
   }
   await finishAllJobs();
+  stopQueue();
   await publish({ kind: "closed" });
   bench.close();
   rl.close();

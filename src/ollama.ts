@@ -14,6 +14,10 @@ import type { Embedder } from "modelpact";
 import { makeOllamaEmbeddingProvider } from "modelpact-providers";
 
 import { config } from "./config.js";
+import { trackOllama } from "./requests.js";
+
+/** Загрузка модели и прогрев тоже видны в очереди боковой панели. */
+const send = trackOllama();
 
 const parseBody = (
   text: string,
@@ -250,7 +254,7 @@ async function postChat(
   body: unknown,
   signal: AbortSignal,
 ): Promise<unknown> {
-  const response = await fetch(`${config.host}${path}`, {
+  const response = await send(`${config.host}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
