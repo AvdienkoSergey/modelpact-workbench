@@ -22,6 +22,13 @@ export const terminal = {
   home: `${CSI}H${CSI}2J`,
   /** Очистить экран чата вместе с прокруткой назад: чтобы на экране осталось только новое. */
   clearScreen: `${CSI}H${CSI}2J${CSI}3J`,
+  /**
+   * Различать Shift+Enter и Enter (протокол клавиатуры kitty: Ghostty, kitty, WezTerm; xterm
+   * modifyOtherKeys: xterm, tmux с extended-keys) и помечать вставку из буфера (bracketed paste).
+   * Терминал, не знающий режима, его пропускает.
+   */
+  enableKeyboardModes: `${CSI}>1u${CSI}>4;1m${CSI}?2004h`,
+  disableKeyboardModes: `${CSI}<u${CSI}>4m${CSI}?2004l`,
 } as const;
 
 /** Клавиши, закрывающие полноэкранную панель: q, Ctrl+C, Ctrl+D. */

@@ -126,6 +126,7 @@ import {
   withReviewWords,
 } from "../quality/config.js";
 import { guessCommand, resultLine } from "./hints.js";
+import { continuedLine, createKeyboardInput } from "./keys.js";
 import { createChatScreen, isYesAnswer } from "./screen.js";
 import { describeStartupProblems } from "./startup.js";
 import { createRewarmer, planWarmUp, runWarmUp } from "./warmup.js";
@@ -231,11 +232,16 @@ export async function chat(
   firstQuestion?: string,
 ): Promise<void> {
   const tty = isTerminal(process.stdin);
+  // В терминале Shift+Enter и вставка из буфера переносят строку: клавиши идут через декодер.
+  const keyboard = tty
+    ? createKeyboardInput(process.stdin, process.stdout)
+    : null;
   const rl = createInterface({
-    input: process.stdin,
+    input: keyboard?.input ?? process.stdin,
     output: process.stdout,
     terminal: tty,
   });
+  rl.on("close", () => keyboard?.restore());
   const screen = createChatScreen(rl, tty);
   const { ask, line, write } = screen;
   const imageSupport = diagrams.detectImageSupport();
@@ -1263,10 +1269,16 @@ export async function chat(
       await keepUnsaved();
       break;
     }
-    while (input.endsWith("\\")) {
+    // Строка с \ в конце или перенесённая Shift+Enter продолжается следующей.
+    let start = continuedLine(input);
+    while (start !== null) {
       const more = await ask(muted("… "));
-      if (more === null) break;
-      input = `${input.slice(0, -1)}\n${more}`;
+      if (more === null) {
+        input = start;
+        break;
+      }
+      input = `${start}\n${more}`;
+      start = continuedLine(input);
     }
     const trimmed = input.trim();
     if (trimmed === "") continue;

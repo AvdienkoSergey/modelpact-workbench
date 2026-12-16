@@ -204,8 +204,10 @@ export const HELP: readonly HelpSection[] = [
   },
 ];
 
-const FOOTER =
-  "Многострочный ввод: закончите строку символом \\ и продолжайте. Ctrl+C прерывает ответ.";
+const FOOTER = [
+  "Новая строка в вопросе: Shift+Enter, Alt+Enter, Ctrl+J или \\ в конце строки.",
+  "Текст из буфера вставляется одним вопросом. Ctrl+C прерывает ответ.",
+];
 /** Ширина колонки команд; после более длинной команды описание идёт через два пробела. */
 const USAGE_COLUMN = 19;
 
@@ -240,6 +242,6 @@ export function helpView(sections: readonly HelpSection[] = HELP): Block {
         lines.push([plain(" ".repeat(2 + USAGE_COLUMN)), ...highlight(more)]);
     }
   }
-  lines.push([], [muted(FOOTER)]);
+  lines.push([], ...FOOTER.map((text) => [muted(text)]));
   return lines;
 }
