@@ -55,6 +55,7 @@ Shift+Enter needs a terminal that tells it apart from Enter. The chat asks for t
   ```
 
   Inside Ghostty, `TERM` is `xterm-ghostty`, which the `xterm*` pattern covers.
+
 - Any other terminal: map Shift+Enter to send `ESC` + `Return` (the same as Alt+Enter), for
   example in iTerm2: Settings → Profiles → Keys → Key Mappings → `+`, Shift+Return, "Send Hex
   Codes", `0x1b 0x0d`. Ctrl+J works everywhere without setup, tmux included.
