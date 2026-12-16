@@ -83,14 +83,13 @@ export async function side(title: string): Promise<void> {
     const folders = readFolders(layoutOf(source).folders);
     const queue = readQueue();
     ticking = queue.kind === "ok" && queue.queue.active.length > 0;
+    const height = Math.max(1, rowsOf(out, 40) - 1);
     const block = sidePanel(
       panelView(readSnapshot()),
       columnsOr(columnsOf(out, 30) - 2, 30),
-      { source, folders, title, queue, now: Date.now() },
+      { source, folders, title, queue, now: Date.now(), rows: height },
     );
-    const rows = block
-      .slice(0, Math.max(1, rowsOf(out, 40) - 1))
-      .map((line) => [plainSpace, ...line]);
+    const rows = block.slice(0, height).map((line) => [plainSpace, ...line]);
     out.write(`${terminal.home}${blockToAnsi(paint, rows)}`);
   };
   markPanel();
@@ -138,23 +137,51 @@ export async function side(title: string): Promise<void> {
   await new Promise(() => {});
 }
 
-/** Отметить панель в data/side.pid; без отметки панель тоже работает. */
+/** Версия пакета, в которой запущен этот процесс: панель от прошлой версии не знает новых блоков. */
+const PACKAGE_VERSION: string = (() => {
+  try {
+    const text = readFileSync(
+      new URL("../package.json", import.meta.url),
+      "utf8",
+    );
+    const { version } = JSON.parse(text) as { version?: unknown };
+    return typeof version === "string" ? version : "?";
+  } catch {
+    return "?";
+  }
+})();
+
+/** Отметить панель в data/side.pid: процесс и версию; без отметки панель тоже работает. */
 function markPanel(): void {
   try {
-    writeFileSync(PANEL_FILE, String(process.pid));
+    writeFileSync(PANEL_FILE, `${process.pid}\n${PACKAGE_VERSION}\n`);
   } catch {
     // не записалось — /side просто не узнает о панели
   }
 }
 
-/** Процесс панели из data/side.pid; null — файла нет или он ещё пишется. */
-function readPanelPid(): Pid | null {
+/** Что в data/side.pid: процесс панели и её версия (до 1.24.1 версии там не было — null). */
+export function parsePanelMark(
+  text: string,
+): { readonly pid: Pid; readonly version: string | null } | null {
+  const [first = "", second = ""] = text.trim().split("\n");
+  const pid = parsePid(Number(first.trim()));
+  if (!pid.ok) return null;
+  const version = second.trim();
+  return { pid: pid.value, version: version === "" ? null : version };
+}
+
+function readPanelMark(): ReturnType<typeof parsePanelMark> {
   try {
-    const pid = parsePid(Number(readFileSync(PANEL_FILE, "utf8").trim()));
-    return pid.ok ? pid.value : null;
+    return parsePanelMark(readFileSync(PANEL_FILE, "utf8"));
   } catch {
     return null;
   }
+}
+
+/** Процесс панели из data/side.pid; null — файла нет или он ещё пишется. */
+function readPanelPid(): Pid | null {
+  return readPanelMark()?.pid ?? null;
 }
 
 /** Когда панель отмечалась последний раз (мс); null — ещё ни разу. */
@@ -170,6 +197,23 @@ function readPanelMarkTime(): number | null {
 export function panelRunning(): boolean {
   const pid = readPanelPid();
   return pid !== null && isAlive(pid);
+}
+
+/**
+ * Панель жива, но запущена другой версией wb (например, сплит остался открытым с прошлого запуска,
+ * а пакет обновили): она рисует старым кодом и не знает новых блоков. Такую панель wb закрывает,
+ * чтобы открыть новую. true — закрыл.
+ */
+export function closeOutdatedPanel(): boolean {
+  const mark = readPanelMark();
+  if (mark === null || !isAlive(mark.pid)) return false;
+  if (mark.version === PACKAGE_VERSION) return false;
+  try {
+    process.kill(mark.pid, "SIGTERM");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Итог /side, `wb split` и старта чата. */

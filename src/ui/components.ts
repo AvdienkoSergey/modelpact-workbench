@@ -568,11 +568,65 @@ function blockSection(
 /** Если содержимое папки не прочитано (например, в тесте), папка показывается пустой. */
 const NOT_READ: FolderListing = { kind: "listed", entries: [] };
 
+/** Заголовок раздела места в панели: им строка «не влезло» называет, что не показано. */
+const SLOT_TITLES: Readonly<Record<BlockName, string>> = {
+  project: "ПРОЕКТ",
+  note: "КОНСПЕКТ",
+  notes: "КОНСПЕКТЫ",
+  skills: "НАВЫКИ",
+  context: "КОНТЕКСТ",
+  model: "МОДЕЛЬ",
+  requests: "ЗАПРОСЫ",
+};
+
+interface Section {
+  readonly title: string;
+  readonly lines: readonly Line[];
+}
+
+/**
+ * Разделы, которые влезают в `rows` строк. Не влезло — сначала навыки теряют описания, потом
+ * разделы снизу заменяются строкой о том, что не показано: молча обрезанный низ панели выглядит
+ * как пропавший блок.
+ */
+function fitSections(
+  render: (layout: PanelLayout) => readonly Section[],
+  layout: PanelLayout,
+  rows: number,
+): Line[] {
+  const all = render(layout);
+  const total = (sections: readonly Section[]): number =>
+    sections.reduce((n, section) => n + section.lines.length, 0);
+  if (total(all) <= rows) return all.flatMap((section) => section.lines);
+  const terse =
+    layout.skills.kind === "shown" && layout.skills.descriptions
+      ? render({ ...layout, skills: { kind: "shown", descriptions: false } })
+      : all;
+  if (total(terse) <= rows) return terse.flatMap((section) => section.lines);
+  const shown: Section[] = [];
+  let used = 2; // пустая строка и строка «не влезло»
+  for (const section of terse) {
+    if (used + section.lines.length > rows) break;
+    shown.push(section);
+    used += section.lines.length;
+  }
+  const hidden = terse
+    .slice(shown.length)
+    .filter((section) => section.lines.length > 0)
+    .map((section) => section.title);
+  return [
+    ...shown.flatMap((section) => section.lines),
+    [],
+    [warn(`↓ не влезло: ${hidden.join(", ")}`)],
+  ];
+}
+
 function snapshotPanel(
   snap: Snapshot,
   presence: Presence,
   layout: PanelLayout,
   setup: PanelSetup,
+  rows: number,
   w: Columns,
 ): Line[] {
   const { folders } = setup;
@@ -585,20 +639,28 @@ function snapshotPanel(
   const listing = (folder: Folder): FolderListing =>
     folders.find((view) => view.folder.path === folder.path)?.listing ??
     NOT_READ;
-  const body = layout.order.flatMap((slot) =>
-    slot.kind === "block"
-      ? blockSection(slot.block, layout, snap, note, moment, w)
-      : folderSection(
-          { folder: slot.folder, listing: listing(slot.folder) },
-          w,
-        ),
-  );
+  const render = (shape: PanelLayout): Section[] =>
+    shape.order.map((slot) =>
+      slot.kind === "block"
+        ? {
+            title: SLOT_TITLES[slot.block],
+            lines: blockSection(slot.block, shape, snap, note, moment, w),
+          }
+        : {
+            title: slot.folder.name,
+            lines: folderSection(
+              { folder: slot.folder, listing: listing(slot.folder) },
+              w,
+            ),
+          },
+    );
   const status = when(layout.status, () => [
     [],
     [muted("─".repeat(w))],
     presenceLine(presence, snap.session),
     [muted(`обновлено ${clock(snap.at)}`)],
   ]);
+  const body = fitSections(render, layout, rows - status.length);
   return [...body, ...status];
 }
 
@@ -621,6 +683,8 @@ export interface PanelSetup {
   readonly queue?: StoredQueue;
   /** Который час, мс: от него считается, сколько идёт запрос. Нет — сейчас. */
   readonly now?: number;
+  /** Высота окна панели в строках; нет — без предела. Не влезает — панель говорит, что не показано. */
+  readonly rows?: number;
 }
 
 /** Боковая панель для сплита Ghostty. Блоки, папки и порядок — из side-panel.ts. Ни одна строка не шире `columns`. */
@@ -633,16 +697,17 @@ export function sidePanel(
   const layout = layoutOf(setup.source);
   const title = layout.title ?? labelOr(setup.title ?? "", "Мастерская");
   const top: Line[] = [[strong(title)], [muted("─".repeat(w))]];
-  const body = panelBody(view, layout, setup, w);
-  return [...top, ...body, ...layoutProblem(setup.source, w)].map((l) =>
-    fit(l, w),
-  );
+  const problem = layoutProblem(setup.source, w);
+  const rows = (setup.rows ?? Infinity) - top.length - problem.length;
+  const body = panelBody(view, layout, setup, rows, w);
+  return [...top, ...body, ...problem].map((l) => fit(l, w));
 }
 
 function panelBody(
   view: PanelView,
   layout: PanelLayout,
   setup: PanelSetup,
+  rows: number,
   w: Columns,
 ): Line[] {
   switch (view.kind) {
@@ -663,7 +728,14 @@ function panelBody(
         [muted("перепишет файл.")],
       ];
     case "snapshot":
-      return snapshotPanel(view.snapshot, view.presence, layout, setup, w);
+      return snapshotPanel(
+        view.snapshot,
+        view.presence,
+        layout,
+        setup,
+        rows,
+        w,
+      );
   }
 }
 
