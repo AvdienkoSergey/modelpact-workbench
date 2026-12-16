@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.21.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.20.0...v1.21.0) (2026-12-16)
+
+
+### Features
+
+* **bench:** wb bench --found — haiku vs gemma once vs gemma ×3 ([fa794ce](https://github.com/AvdienkoSergey/modelpact-workbench/commit/fa794cefc4f41c9a9c83edfd36ad2eb1746d1d69))
+* **bench:** wb bench --found compares the cloud checker with the chat model once and with a 3-vote majority ([1299d90](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1299d90a39d524064aca92afb90289a97c8cc91d))
+
+
+### Bug Fixes
+
+* **check:** book check sees the person's question ([81afbbb](https://github.com/AvdienkoSergey/modelpact-workbench/commit/81afbbb4dd6da4d78cb916bc494a160675f4410f))
+* **check:** the book check sees the person's question, so a sentence without its subject is judged by what was asked ([3404ddf](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3404ddf7e441f3afacf5106b6db439a7bbb41a5b))
+
 ## [1.20.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.19.1...v1.20.0) (2026-12-15)
 
 
