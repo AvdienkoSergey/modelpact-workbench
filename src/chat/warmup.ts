@@ -9,6 +9,7 @@ import { config } from "../config.js";
 import { describeError } from "../errors.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { embed, loadModel, prefillChat } from "../ollama.js";
+import { withLayer } from "../requests.js";
 import { good, muted, warn, type Line } from "../ui/index.js";
 import type { ChatScreen } from "./screen.js";
 import type { Workbench } from "./workbench.js";
@@ -83,7 +84,7 @@ export async function runWarmUp(
   for (const step of steps) {
     const progress = screen.progress(runningLine(step.label));
     try {
-      const result = await step.run(signal);
+      const result = await withLayer("прогрев", () => step.run(signal));
       progress.finish((seconds) => [
         good("✓ "),
         muted(`${step.label}: ${result} · ${formatSeconds(seconds)}`),
@@ -109,7 +110,9 @@ export function createRewarmer(bench: Workbench): () => void {
     const prefix = bench.chatPrefix();
     if (prefix === null || prefix.system === warmedSystem) return;
     warmedSystem = prefix.system;
-    void prefillChat(prefix, new AbortController().signal).catch(() => {
+    void withLayer("прогрев", () =>
+      prefillChat(prefix, new AbortController().signal),
+    ).catch(() => {
       warmedSystem = null;
     });
   };

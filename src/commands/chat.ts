@@ -106,6 +106,7 @@ import {
   type Snapshot,
 } from "../ui/index.js";
 import { describeError } from "../errors.js";
+import { withLayer } from "../requests.js";
 import { libraryOf, placeholderGoal } from "../subject.js";
 import {
   graphCommand,
@@ -457,7 +458,9 @@ export function createChatCommands(
       turnsDone += 1;
       line(muted(`  ход ${part.n} — ${turnsDone} из ${turnCount}…`));
       const prompt = buildTurnPromptText(part.blocks);
-      const summary = await bench.summarize(prompt, wish);
+      const summary = await withLayer(`ход ${part.n}`, () =>
+        bench.summarize(prompt, wish),
+      );
       const known = findKnownFiles(part.blocks);
       const checked = await fixCitations(summary, known);
       if (checked === null) citationsChecked = false;

@@ -73,6 +73,7 @@ import { Conversation } from "./conversation.js";
 import type { Subject } from "../subject.js";
 import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
+import { trackOllama, withDefaultLayer, withLayer } from "../requests.js";
 import { cutOfferTail } from "./tail.js";
 import {
   buildSignalsPrompt,
@@ -535,7 +536,8 @@ export class Workbench {
     this.store = store;
     this.#io = io;
     this.#subject = subject;
-    this.#fetch = options.fetch ?? globalThis.fetch;
+    // Каждый запрос к Ollama попадает в очередь боковой панели (requests.ts).
+    this.#fetch = trackOllama(options.fetch ?? globalThis.fetch);
     const { rules, problems } = readSubjectRules(subject);
     this.#rules = rules;
     this.#rulesProblems = problems;
@@ -726,7 +728,9 @@ export class Workbench {
     if (!needed) return [];
     const previous = this.#last?.question ?? null;
     const prompt = buildSignalsPrompt(question, previous);
-    const answer = await this.askOnce(prompt, SIGNALS_SCHEMA);
+    const answer = await withLayer("признаки вопроса", () =>
+      this.askOnce(prompt, SIGNALS_SCHEMA),
+    );
     const signals = answer === null ? null : parseSignals(answer);
     if (signals === null)
       this.#io.warn("признаки вопроса не прочитаны — правила хода пропущены");
@@ -916,7 +920,9 @@ export class Workbench {
   /** Оценка одной находки узким запросом; null — модель не ответила по схеме. */
   async #gradeHit(question: string, hit: Hit): Promise<Grade | null> {
     const prompt = buildGradePrompt(question, hit);
-    const answer = await this.askOnce(prompt, GRADE_SCHEMA);
+    const answer = await withLayer("CRAG", () =>
+      this.askOnce(prompt, GRADE_SCHEMA),
+    );
     return answer === null ? null : parseGrade(answer);
   }
 
@@ -980,12 +986,16 @@ export class Workbench {
         ? turn.input
         : { content: turn.input, images: images.map(toImageInput) };
     try {
-      const streamed = await this.#session!.promptStream(prompt, {
-        signal,
-        ...turnOptions(thought),
+      // Запросы идут и при чтении потока (раунды инструментов), поэтому метка — на всё чтение.
+      const streamed = await withDefaultLayer("ответ", async () => {
+        const opened = await this.#session!.promptStream(prompt, {
+          signal,
+          ...turnOptions(thought),
+        });
+        if (opened.ok) for await (const delta of opened.value) onDelta(delta);
+        return opened;
       });
       if (!streamed.ok) return fail(describeFailure(streamed.error));
-      for await (const delta of streamed.value) onDelta(delta);
       const answer = this.history().at(-1);
       const truncated =
         answer?.role === "assistant" && answer.truncated === true;
