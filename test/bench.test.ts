@@ -370,21 +370,28 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
   assert.deepEqual(parseBenchOptions(["--runs", "3", "--no-cache"]), {
     runs: 3,
     cache: false,
-    cites: false,
+    measure: "answers",
     layers: true,
     set: "main",
   });
   assert.deepEqual(
     parseBenchOptions(["--runs", "ноль", "--cites", "--no-layers"]),
-    { runs: 1, cache: true, cites: true, layers: false, set: "main" },
+    {
+      runs: 1,
+      cache: true,
+      measure: "cites",
+      layers: false,
+      set: "main",
+    },
   );
+  assert.equal(parseBenchOptions(["--found"]).measure, "found");
   assert.equal(parseBenchOptions(["--set", "control"]).set, "control");
 
   // Неизвестный набор — отказ до первого запроса к модели.
   const missing = await benchCommand({} as never, subject, {
     runs: 1,
     cache: true,
-    cites: false,
+    measure: "answers",
     layers: false,
     set: "control",
   });
@@ -393,7 +400,7 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
   const ok = await benchCommand({} as never, subject, {
     runs: 1,
     cache: true,
-    cites: false,
+    measure: "answers",
     layers: false,
     set: "main",
   });

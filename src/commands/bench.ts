@@ -19,13 +19,19 @@ import {
 } from "../chat/layers.js";
 import {
   makeAskFound,
+  type FoundTransport,
+  type FoundVerdict,
   makeSearchPages,
   settleBookClaims,
   tallyBookClaims,
 } from "../chat/book-claims.js";
-import { findBookBackedClaims, type Fragment } from "../chat/check.js";
+import {
+  findBookBackedClaims,
+  type BookBackedClaim,
+  type Fragment,
+} from "../chat/check.js";
 import { Workbench } from "../chat/workbench.js";
-import { createCloud, describeLink } from "../cloud.js";
+import { createCloud, describeLink, type CloudLink } from "../cloud.js";
 import { cloudSettings, config } from "../config.js";
 import { loadQuality } from "../quality/config.js";
 import { out } from "../console.js";
@@ -41,6 +47,16 @@ import {
   type CiteCase,
   type CiteRun,
 } from "../bench/cites.js";
+import {
+  buildFoundCases,
+  describeFoundSummary,
+  summarizeFound,
+  tallyVotes,
+  type FoundAsker,
+  type FoundCase,
+  type FoundRun,
+} from "../bench/found.js";
+import type { PageText } from "../citation-check.js";
 import {
   appendRecord,
   describeCache,
@@ -70,12 +86,24 @@ import { bad, muted, strong, warn } from "../ui/index.js";
 
 export const BENCH_FILE = resolve(config.paths.data, "harness-bench.jsonl");
 
+export type BenchMeasure = "answers" | "cites" | "found";
+
+/** `--cites` и `--found` вместе — первый из них: замеры разные и идут по одному. */
+function readMeasure(args: readonly string[]): BenchMeasure {
+  if (args.includes("--cites")) return "cites";
+  if (args.includes("--found")) return "found";
+  return "answers";
+}
+
 export interface BenchOptions {
   /** Сколько раз прогнать весь набор: у модели есть разброс, один прогон может обмануть. */
   readonly runs: number;
   readonly cache: boolean;
-  /** Вместо заданий чата — замер проверки ссылок (bench/cites.ts). */
-  readonly cites: boolean;
+  /**
+   * Что мерить: ответы чата на задания, проверку ссылок (`--cites`, bench/cites.ts) или сверку
+   * чисел со ссылкой (`--found`, bench/found.ts).
+   */
+  readonly measure: BenchMeasure;
   /** Сверять числа без источника слоями из quality.ts, как в чате (`--no-layers` — не сверять). */
   readonly layers: boolean;
   /** Набор заданий: основной (эталоны предмета) или из `benchSets` по имени (`--set control`). */
@@ -89,14 +117,14 @@ function readFlagValue(args: readonly string[], flag: string): string | null {
   return args[at + 1] ?? null;
 }
 
-/** `--runs 3`, `--no-cache`, `--cites`, `--set control`; неверное число прогонов — один прогон. */
+/** `--runs 3`, `--no-cache`, `--cites`, `--found`, `--set control`; неверное число прогонов — один прогон. */
 export function parseBenchOptions(args: readonly string[]): BenchOptions {
   const askedRuns = Number(readFlagValue(args, "--runs") ?? 1);
   const runs = Number.isInteger(askedRuns) && askedRuns > 0 ? askedRuns : 1;
   return {
     runs,
     cache: !args.includes("--no-cache"),
-    cites: args.includes("--cites"),
+    measure: readMeasure(args),
     layers: !args.includes("--no-layers"),
     set: readFlagValue(args, "--set") ?? MAIN_BENCH_SET,
   };
@@ -267,7 +295,8 @@ export async function benchCommand(
   subject: Subject,
   options: BenchOptions,
 ): Promise<boolean> {
-  if (options.cites) return benchCitesCommand(store, subject);
+  if (options.measure === "cites") return benchCitesCommand(store, subject);
+  if (options.measure === "found") return benchFoundCommand(store, subject);
   const lookup = findBenchSet(subject, options.set);
   if (lookup.kind === "missing") {
     out(bad(describeMissingSet(options.set, lookup.known)));
@@ -410,5 +439,140 @@ async function benchCitesCommand(
   await mkdir(dirname(CITES_BENCH_FILE), { recursive: true });
   await appendFile(CITES_BENCH_FILE, `${JSON.stringify(record)}\n`);
   out(muted(`  записано: ${CITES_BENCH_FILE}`));
+  return true;
+}
+
+// ── wb bench --found ────────────────────────────────────────────────────────
+
+export const FOUND_BENCH_FILE = resolve(config.paths.data, "found-bench.jsonl");
+
+/** Пар «да»/«нет»: на задание три запроса к модели чата и один к облаку, ~5 с каждый на 12B. */
+const FOUND_PAIRS = 10;
+/** Сколько раз спрашивать модель чата для голосования: нечётно, чтобы большинство было всегда. */
+const FOUND_VOTES = 3;
+
+type AskFound = (
+  claim: BookBackedClaim,
+  page: PageText,
+) => Promise<FoundVerdict | null>;
+
+interface TimedVerdict {
+  readonly verdict: FoundVerdict | null;
+  readonly seconds: number;
+}
+
+async function timeAsk(ask: AskFound, found: FoundCase): Promise<TimedVerdict> {
+  const startedAt = Date.now();
+  const verdict = await ask(found.claim, found.page);
+  return { verdict, seconds: (Date.now() - startedAt) / 1000 };
+}
+
+/** Модель чата FOUND_VOTES раз: первый ответ — «один раз», все вместе — голосование. */
+async function askChatVotes(
+  ask: AskFound,
+  found: FoundCase,
+): Promise<FoundRun[]> {
+  const votes: TimedVerdict[] = [];
+  for (let i = 0; i < FOUND_VOTES; i++) votes.push(await timeAsk(ask, found));
+  const first = votes[0]!;
+  const seconds = votes.reduce((sum, vote) => sum + vote.seconds, 0);
+  const verdict = tallyVotes(votes.map((vote) => vote.verdict));
+  return [
+    { asker: "chat", expected: found.expected, ...first },
+    { asker: "chat-vote", expected: found.expected, verdict, seconds },
+  ];
+}
+
+/** Каждое задание — сразу всеми способами: дрейф скорости Mac за прогон ложится на всех поровну. */
+async function runFoundCases(
+  cases: readonly FoundCase[],
+  askChat: AskFound,
+  askCloud: AskFound | null,
+): Promise<FoundRun[]> {
+  const runs: FoundRun[] = [];
+  for (const [i, found] of cases.entries()) {
+    out(muted(`  задание ${i + 1} из ${cases.length}`));
+    if (askCloud !== null) {
+      const cloud = await timeAsk(askCloud, found);
+      runs.push({ asker: "cloud", expected: found.expected, ...cloud });
+    }
+    const chat = await askChatVotes(askChat, found);
+    runs.push(...chat);
+  }
+  return runs;
+}
+
+/** Облачная модель из bookCheck — первое звено, что не модель чата; null — такого нет. */
+const findCloudChecker = (
+  links: readonly CloudLink[],
+  chatModel: string,
+): CloudLink | null =>
+  links.find((link) => !(link.kind === "ollama" && link.model === chatModel)) ??
+  null;
+
+function describeAsker(asker: FoundAsker, cloud: CloudLink | null): string {
+  switch (asker) {
+    case "cloud":
+      return cloud === null ? "облако" : describeLink(cloud);
+    case "chat":
+      return `${config.models.main} один раз`;
+    case "chat-vote":
+      return `${config.models.main} ×${FOUND_VOTES}, большинство`;
+  }
+}
+
+async function benchFoundCommand(
+  store: KnowledgeStore,
+  subject: Subject,
+): Promise<boolean> {
+  const books = readBookTexts(store);
+  const cases = buildFoundCases(books, subject.quantities, FOUND_PAIRS);
+  if (cases.length === 0) {
+    out(
+      bad(
+        "в библиотеке нет одного числа в двух далёких местах — мерить сверку не на чем",
+      ),
+    );
+    return false;
+  }
+  const chatModel = config.models.main;
+  const { quality } = await loadQuality();
+  const cloudLink = findCloudChecker(quality.bookCheck, chatModel);
+  out(strong(`Замер сверки чисел со ссылкой: ${cases.length} заданий`));
+
+  const bench = openQuietBench(store, subject, globalThis.fetch);
+  const transport: FoundTransport = {
+    chatModel,
+    askChat: (prompt, schema) => bench.askOnce(prompt, schema),
+    cloud: createCloud(cloudSettings()),
+  };
+  const askChat = makeAskFound(
+    [{ kind: "ollama", model: chatModel }],
+    transport,
+  );
+  const askCloud =
+    cloudLink === null ? null : makeAskFound([cloudLink], transport);
+  const runs = await runFoundCases(cases, askChat, askCloud);
+  bench.close();
+
+  const askers: FoundAsker[] =
+    askCloud === null ? ["chat", "chat-vote"] : ["cloud", "chat", "chat-vote"];
+  const summaries = askers.map((asker) => summarizeFound(asker, runs));
+  out(strong("Итог"));
+  for (const summary of summaries)
+    out(
+      `  ${describeFoundSummary(summary, describeAsker(summary.asker, cloudLink))}`,
+    );
+
+  const record = {
+    at: new Date().toISOString(),
+    model: chatModel,
+    cloud: cloudLink === null ? null : describeLink(cloudLink),
+    summaries,
+    runs,
+  };
+  await mkdir(dirname(FOUND_BENCH_FILE), { recursive: true });
+  await appendFile(FOUND_BENCH_FILE, `${JSON.stringify(record)}\n`);
+  out(muted(`  записано: ${FOUND_BENCH_FILE}`));
   return true;
 }
