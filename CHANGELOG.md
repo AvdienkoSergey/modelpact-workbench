@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.24.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.23.0...v1.24.0) (2026-12-16)
+
+
+### Features
+
+* **rag:** three-level grading keeps 'partly' fragments ([9060b08](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9060b08de6e853e5c4dfbe1c0e6bf3dfc7df0425))
+* **rag:** three-level grading keeps 'partly' fragments, wb bench lists dropped pages ([147688d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/147688d22d20261cec289edfcebd711c61cb7f8b))
+* **side:** a "Requests" block shows the model request queue as it happens ([826d7ba](https://github.com/AvdienkoSergey/modelpact-workbench/commit/826d7ba9ab43da55c1aba298c030516c01ef0ffa))
+* **side:** a "Requests" block shows the model request queue as it happens ([95ae558](https://github.com/AvdienkoSergey/modelpact-workbench/commit/95ae5584d43c5f48522d589210edeb7b4edf70c9))
+
 ## [1.23.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.22.0...v1.23.0) (2026-12-16)
 
 
