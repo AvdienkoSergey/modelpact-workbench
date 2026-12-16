@@ -80,15 +80,23 @@ export const FOUND_SCHEMA = requireSchema(jsonSchema(FOUND_SCHEMA_OBJECT));
 const FOUND_SYSTEM =
   "Ты сверяешь утверждение с текстом книги. Отвечай только по этому тексту, не из своих знаний.";
 
-/** Узкий вопрос: сказано ли в тексте то же самое — то же число про тот же предмет. */
-export function buildFoundPrompt(claim: string, page: PageText): string {
+/**
+ * Узкий вопрос: сказано ли в тексте то же самое — то же число про тот же предмет. Предмет задаёт
+ * вопрос человека: «эти», «таких» в утверждении относятся к тому, о чём он спросил.
+ */
+export function buildFoundPrompt(
+  claim: BookBackedClaim,
+  page: PageText,
+): string {
   const text = page.text.trim().slice(0, MAX_PAGE_CHARS);
   return (
-    "Говорит ли этот текст книги то же, что утверждение: то же число или диапазон про тот же " +
-    "предмет? Если число в тексте относится к другому предмету — ответ «нет».\n" +
+    "Человек задал вопрос, в ответе есть утверждение. Говорит ли текст книги то же, что " +
+    "утверждение: то же число или диапазон про тот же предмет? Предмет утверждения — то, о чём " +
+    "спросил человек. Если число в тексте относится к другому предмету — ответ «нет».\n" +
     'Ответь JSON: {"found": "да"} или {"found": "нет"}.\n\n' +
     `Текст (${formatBookName(page.path)}, стр. ${page.page}):\n${text}\n\n` +
-    `Утверждение: ${claim}`
+    `Вопрос человека: ${claim.question}\n` +
+    `Утверждение из ответа: ${claim.sentence}`
   );
 }
 
@@ -112,7 +120,7 @@ export function parseFound(answer: string): FoundVerdict | null {
 export interface BookClaimDeps {
   /** null — модель проверки недоступна или ответила не по схеме. */
   readonly askFound: (
-    claim: string,
+    claim: BookBackedClaim,
     page: PageText,
   ) => Promise<FoundVerdict | null>;
   /** Страницы библиотеки, похожие на утверждение, без страницы его фрагмента. */
@@ -133,7 +141,7 @@ async function findPageWithClaim(
 ): Promise<PageText | null> {
   const pages = await deps.searchPages(claim);
   for (const page of pages) {
-    const verdict = await deps.askFound(claim.sentence, page);
+    const verdict = await deps.askFound(claim, page);
     if (verdict === "found") return page;
   }
   return null;
@@ -143,10 +151,7 @@ async function checkOneClaim(
   claim: BookBackedClaim,
   deps: BookClaimDeps,
 ): Promise<BookClaimOutcome | null> {
-  const verdict = await deps.askFound(
-    claim.sentence,
-    toPageText(claim.fragment),
-  );
+  const verdict = await deps.askFound(claim, toPageText(claim.fragment));
   if (verdict === null) return null;
   if (verdict === "found") return { kind: "confirmed", claim };
   const page = await findPageWithClaim(claim, deps);
@@ -311,7 +316,7 @@ export interface FoundTransport {
  */
 interface FoundProtocol {
   readonly system: string;
-  readonly buildPrompt: (claim: string, page: PageText) => string;
+  readonly buildPrompt: (claim: BookBackedClaim, page: PageText) => string;
   readonly schema: JsonSchema;
   readonly parse: (answer: string) => FoundVerdict | null;
 }
@@ -328,8 +333,13 @@ const MINICHECK_SCHEMA = requireSchema(
   jsonSchema({ type: "string", enum: ["Yes", "No"] }),
 );
 
-export const buildMiniCheckPrompt = (claim: string, page: PageText): string =>
-  `Document: ${page.text.trim().slice(0, MAX_PAGE_CHARS)}\nClaim: ${claim}`;
+/** MiniCheck знает только `Document:` и `Claim:`: вопрос идёт в утверждение, чтобы предмет был в нём. */
+export const buildMiniCheckPrompt = (
+  claim: BookBackedClaim,
+  page: PageText,
+): string =>
+  `Document: ${page.text.trim().slice(0, MAX_PAGE_CHARS)}\n` +
+  `Claim: ${claim.sentence} (ответ на вопрос: ${claim.question})`;
 
 export function parseMiniCheck(answer: string): FoundVerdict | null {
   const word = answer.replace(/"/g, "").trim().toLowerCase();
@@ -397,18 +407,17 @@ export function makeAskFound(
 
 const pageKey = (path: string, page: number): string => `${path}#${page}`;
 
-/** Поиск страниц по утверждению: книги, без страницы самого фрагмента, без повторов. */
+/**
+ * Поиск страниц по утверждению вместе с вопросом: одно предложение без предмета («номинал для таких
+ * целей») находит ту же страницу о другом. Книги, без страницы самого фрагмента, без повторов.
+ */
 export function makeSearchPages(
   store: KnowledgeStore,
   minScore: number,
 ): BookClaimDeps["searchPages"] {
   return async (claim) => {
-    const hits = await searchKnowledge(
-      store,
-      claim.sentence,
-      SEARCH_HITS,
-      minScore,
-    );
+    const query = `${claim.question}\n${claim.sentence}`;
+    const hits = await searchKnowledge(store, query, SEARCH_HITS, minScore);
     const own = pageKey(claim.fragment.path, claim.fragment.page ?? -1);
     const keys = hits.flatMap((hit) =>
       hit.page === null || isNote(hit.path)

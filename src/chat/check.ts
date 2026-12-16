@@ -468,6 +468,11 @@ function checkCitations(
 export interface BookBackedClaim {
   /** Предложение ответа без ссылок [N]: что именно утверждается. */
   readonly sentence: string;
+  /**
+   * Вопрос человека: предмет утверждения. Предложение одно его часто не несёт («номинал для таких
+   * целей — 0,22–1,0 мкФ»), и без вопроса число про стабилизатор сходится с текстом о стабилизаторе.
+   */
+  readonly question: string;
   /** Числа предложения, найденные во фрагменте, как написаны в ответе. */
   readonly raws: readonly string[];
   readonly fragment: Fragment;
@@ -483,6 +488,7 @@ const dropFragmentRefs = (text: string): string =>
 /** Утверждения одного предложения: по одному на фрагмент, где нашлись его числа. */
 function findSentenceClaims(
   sentence: Sentence,
+  question: string,
   answer: readonly Quantity[],
   sources: Sources,
 ): BookBackedClaim[] {
@@ -495,6 +501,7 @@ function findSentenceClaims(
   const fromBook = inSentence.filter((q) => !matchesAny(q, computed));
   const claims = cited.map((source) => ({
     sentence: dropFragmentRefs(sentence.text),
+    question,
     raws: fromBook
       .filter((q) => matchesAny(q, source.values))
       .map((q) => q.raw),
@@ -513,7 +520,7 @@ export function findBookBackedClaims(
     BOOKISH.test(s.text),
   );
   return bookish.flatMap((sentence) =>
-    findSentenceClaims(sentence, answer, sources),
+    findSentenceClaims(sentence, facts.question, answer, sources),
   );
 }
 
