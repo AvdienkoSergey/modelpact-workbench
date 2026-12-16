@@ -11,6 +11,7 @@ import { test } from "node:test";
 
 import {
   buildFoundFragments,
+  buildFoundPrompt,
   buildMiniCheckPrompt,
   buildRelocatePrompt,
   judgeRelocation,
@@ -59,6 +60,20 @@ const facts = (answer: string): TurnFacts => ({
   answer,
 });
 
+const CLAIM = findBookBackedClaims(
+  facts("Номинал: 0,22–1,0 мкФ [1]."),
+  RULES,
+)[0]!;
+
+test("the checker sees the person's question: a sentence without its subject is judged by what was asked", () => {
+  const prompt = buildFoundPrompt(CLAIM, PAGE_178);
+  assert.match(
+    prompt,
+    /Вопрос человека: Какой ёмкости развязывающий конденсатор\?/,
+  );
+  assert.match(prompt, /Утверждение из ответа: Номинал: 0,22–1,0 мкФ\./);
+});
+
 test("a number found in the cited fragment becomes a claim to check, without the reference", () => {
   const claims = findBookBackedClaims(
     facts("Ставят керамику у выводов. Номинал: 0,22–1,0 мкФ [1]."),
@@ -68,6 +83,7 @@ test("a number found in the cited fragment becomes a claim to check, without the
   assert.equal(claims[0]!.sentence, "Номинал: 0,22–1,0 мкФ.");
   assert.deepEqual(claims[0]!.raws, ["1,0 мкФ"]);
   assert.equal(claims[0]!.fragment.page, 210);
+  assert.equal(claims[0]!.question, "Какой ёмкости развязывающий конденсатор?");
   // Число не из фрагмента — дело проверки чисел без источника, а не этой.
   assert.deepEqual(
     findBookBackedClaims(facts("Номинал: 47 мкФ [1]."), RULES),
@@ -83,8 +99,8 @@ test("the checker's answer is read only in its own form", () => {
   assert.equal(parseMiniCheck("No"), "not-found");
   assert.equal(parseMiniCheck("maybe"), null);
   assert.match(
-    buildMiniCheckPrompt("Номинал 0,22 мкФ", PAGE_178),
-    /^Document: Развязывающие[\s\S]*\nClaim: Номинал 0,22 мкФ$/,
+    buildMiniCheckPrompt(CLAIM, PAGE_178),
+    /^Document: Развязывающие[\s\S]*\nClaim: Номинал: 0,22–1,0 мкФ\. \(ответ на вопрос: Какой ёмкости развязывающий конденсатор\?\)$/,
   );
   const minicheck = pickFoundProtocol({
     kind: "ollama",
@@ -114,7 +130,7 @@ test("the checkers are asked in order: a cloud that does not answer passes to th
       },
     },
   );
-  assert.equal(await ask("Номинал 0,22 мкФ", PAGE_178), "not-found");
+  assert.equal(await ask(CLAIM, PAGE_178), "not-found");
   assert.equal(asked.length, 1);
 });
 
