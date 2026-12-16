@@ -91,11 +91,10 @@ export const DEFAULT_LAYERS: readonly CloudLink[] = [
 ];
 
 /**
- * haiku — дешёвая и не занимает память Mac (вторая локальная модель рядом с gemma вытесняла бы её).
- * Без облака — модель чата: она уже в памяти.
+ * Модель чата: она уже в памяти, и на `wb bench --found` (2026-12-16, «нет» из поиска библиотеки)
+ * gemma4:12b один раз сверила не хуже haiku (18/20 у обеих) и быстрее (6,1 с против 9,5 с).
  */
 export const DEFAULT_BOOK_CHECK: readonly CloudLink[] = [
-  { kind: "claude", model: "haiku" },
   { kind: "ollama", model: config.models.main },
 ];
 

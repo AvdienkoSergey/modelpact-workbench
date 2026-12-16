@@ -135,17 +135,17 @@ A number that does have a book reference is checked too: the number being in the
 is not enough, the fragment must say it about the same thing (a capacitor value from a page about
 a voltage regulator is not a decoupling capacitor value). `bookCheck` models answer a narrow
 yes/no per claim; on "no" the library is searched for the page that says it, and the answer is
-fixed in place from that page. The first model that answers is used: `haiku` by default, the
-chat model when the cloud is off. `ollama:bespoke-minicheck` is asked in its own Document/Claim
+fixed in place from that page. The first model that answers is used: the chat model by default
+(on `wb bench --found` it matched `haiku` and was faster). `ollama:bespoke-minicheck` is asked in its own Document/Claim
 format. The checker also sees the person's question, since the claim's subject is often only
-there. `wb bench --found` compares the cloud model from `bookCheck` with the chat model (once, and
+there. `wb bench --found` compares the other model from `bookCheck` (`haiku` if there is none) with the chat model (once, and
 three times with a majority vote) on cases built from the library, where "no" is the top search hit
 for the claim that has the same number about something else; results go to `data/found-bench.jsonl`.
 
 ```ts
 export default defineQuality({
   layers: ["ollama:gemma4:12b", "sonnet", "opus"], // [] — only mark such numbers
-  bookCheck: ["haiku", "ollama:gemma4:12b"], // [] — do not check numbers with a reference
+  bookCheck: ["ollama:gemma4:12b"], // ["haiku", …] — cloud first; [] — do not check numbers with a reference
 });
 ```
 
