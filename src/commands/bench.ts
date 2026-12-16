@@ -48,13 +48,17 @@ import {
   type CiteRun,
 } from "../bench/cites.js";
 import {
-  buildFoundCases,
+  buildFoundPair,
   describeFoundSummary,
+  listNumberedSentences,
+  pickLookalikePage,
+  pickSpread,
   summarizeFound,
   tallyVotes,
   type FoundAsker,
   type FoundCase,
   type FoundRun,
+  type NumberedSentence,
 } from "../bench/found.js";
 import type { PageText } from "../citation-check.js";
 import {
@@ -77,7 +81,7 @@ import {
   type CaseRun,
   type SettleNumbers,
 } from "../bench/run.js";
-import { isNote } from "../kb/search.js";
+import { isNote, searchKnowledge } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { estimateTokens } from "../skills.js";
 import type { ModelCheckSet } from "../model-check/cases.js";
@@ -448,6 +452,59 @@ export const FOUND_BENCH_FILE = resolve(config.paths.data, "found-bench.jsonl");
 
 /** Пар «да»/«нет»: на задание три запроса к модели чата и один к облаку, ~5 с каждый на 12B. */
 const FOUND_PAIRS = 10;
+/** Утверждений на пару: у многих поиск не находит того же числа про другое, их пропускаем. */
+const FOUND_TRIES_PER_PAIR = 5;
+/** Страниц поиска на утверждение: столько же, сколько видит поиск в чате до отбора. */
+const FOUND_SEARCH_HITS = 10;
+
+/** Страницы книг, найденные поиском по утверждению, лучшие первыми, без повторов. */
+async function rankBookPages(
+  store: KnowledgeStore,
+  sentence: NumberedSentence,
+): Promise<PageText[]> {
+  const hits = await searchKnowledge(
+    store,
+    sentence.text,
+    FOUND_SEARCH_HITS,
+    config.rag.minScore,
+  );
+  const bookHits = hits.flatMap((hit) =>
+    hit.page === null || isNote(hit.path)
+      ? []
+      : [{ path: hit.path, page: hit.page }],
+  );
+  const unique = bookHits.filter(
+    (hit, i) =>
+      bookHits.findIndex((o) => o.path === hit.path && o.page === hit.page) ===
+      i,
+  );
+  return unique.map((hit) => ({
+    ...hit,
+    text: store.pageText(hit.path, hit.page),
+  }));
+}
+
+/**
+ * Задания «да»/«нет» из библиотеки: для «нет» — страница, которую поиск по утверждению ставит выше
+ * всех среди тех, где то же число про другое (bench/found.ts). Не больше FOUND_PAIRS пар.
+ */
+async function buildLookalikeCases(
+  store: KnowledgeStore,
+  subject: Subject,
+): Promise<FoundCase[]> {
+  const books = readBookTexts(store);
+  const sentences = listNumberedSentences(books, subject.quantities);
+  const tries = pickSpread(sentences, FOUND_PAIRS * FOUND_TRIES_PER_PAIR);
+  const cases: FoundCase[] = [];
+  for (const sentence of tries) {
+    if (cases.length >= FOUND_PAIRS * 2) break;
+    const ranked = await rankBookPages(store, sentence);
+    const lookalike = pickLookalikePage(sentence, ranked, subject.quantities);
+    if (lookalike !== null) cases.push(...buildFoundPair(sentence, lookalike));
+  }
+  return cases;
+}
+
 /** Сколько раз спрашивать модель чата для голосования: нечётно, чтобы большинство было всегда. */
 const FOUND_VOTES = 3;
 
@@ -525,12 +582,12 @@ async function benchFoundCommand(
   store: KnowledgeStore,
   subject: Subject,
 ): Promise<boolean> {
-  const books = readBookTexts(store);
-  const cases = buildFoundCases(books, subject.quantities, FOUND_PAIRS);
+  out(muted("  подбираю задания поиском по библиотеке…"));
+  const cases = await buildLookalikeCases(store, subject);
   if (cases.length === 0) {
     out(
       bad(
-        "в библиотеке нет одного числа в двух далёких местах — мерить сверку не на чем",
+        "поиск не нашёл ни одного числа на чужой странице про другое — мерить сверку не на чем",
       ),
     );
     return false;

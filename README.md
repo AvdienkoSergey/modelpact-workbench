@@ -139,8 +139,8 @@ fixed in place from that page. The first model that answers is used: `haiku` by 
 chat model when the cloud is off. `ollama:bespoke-minicheck` is asked in its own Document/Claim
 format. The checker also sees the person's question, since the claim's subject is often only
 there. `wb bench --found` compares the cloud model from `bookCheck` with the chat model (once, and
-three times with a majority vote) on cases built from the library, where "no" is a page with the
-same number about something else; results go to `data/found-bench.jsonl`.
+three times with a majority vote) on cases built from the library, where "no" is the top search hit
+for the claim that has the same number about something else; results go to `data/found-bench.jsonl`.
 
 ```ts
 export default defineQuality({
