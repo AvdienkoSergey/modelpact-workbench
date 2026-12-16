@@ -544,33 +544,34 @@ async function askChatVotes(
 async function runFoundCases(
   cases: readonly FoundCase[],
   askChat: AskFound,
-  askCloud: AskFound | null,
+  askCloud: AskFound,
 ): Promise<FoundRun[]> {
   const runs: FoundRun[] = [];
   for (const [i, found] of cases.entries()) {
     out(muted(`  задание ${i + 1} из ${cases.length}`));
-    if (askCloud !== null) {
-      const cloud = await timeAsk(askCloud, found);
-      runs.push({ asker: "cloud", expected: found.expected, ...cloud });
-    }
+    const cloud = await timeAsk(askCloud, found);
+    runs.push({ asker: "cloud", expected: found.expected, ...cloud });
     const chat = await askChatVotes(askChat, found);
     runs.push(...chat);
   }
   return runs;
 }
 
-/** Облачная модель из bookCheck — первое звено, что не модель чата; null — такого нет. */
+/** С чем сравнивать модель чата, если в bookCheck только она: дешёвая облачная модель. */
+const FOUND_FALLBACK_CLOUD: CloudLink = { kind: "claude", model: "haiku" };
+
+/** Другая модель из bookCheck — первое звено, что не модель чата; нет такого — FOUND_FALLBACK_CLOUD. */
 const findCloudChecker = (
   links: readonly CloudLink[],
   chatModel: string,
-): CloudLink | null =>
+): CloudLink =>
   links.find((link) => !(link.kind === "ollama" && link.model === chatModel)) ??
-  null;
+  FOUND_FALLBACK_CLOUD;
 
-function describeAsker(asker: FoundAsker, cloud: CloudLink | null): string {
+function describeAsker(asker: FoundAsker, cloud: CloudLink): string {
   switch (asker) {
     case "cloud":
-      return cloud === null ? "облако" : describeLink(cloud);
+      return describeLink(cloud);
     case "chat":
       return `${config.models.main} один раз`;
     case "chat-vote":
@@ -607,13 +608,11 @@ async function benchFoundCommand(
     [{ kind: "ollama", model: chatModel }],
     transport,
   );
-  const askCloud =
-    cloudLink === null ? null : makeAskFound([cloudLink], transport);
+  const askCloud = makeAskFound([cloudLink], transport);
   const runs = await runFoundCases(cases, askChat, askCloud);
   bench.close();
 
-  const askers: FoundAsker[] =
-    askCloud === null ? ["chat", "chat-vote"] : ["cloud", "chat", "chat-vote"];
+  const askers: FoundAsker[] = ["cloud", "chat", "chat-vote"];
   const summaries = askers.map((asker) => summarizeFound(asker, runs));
   out(strong("Итог"));
   for (const summary of summaries)
@@ -624,7 +623,7 @@ async function benchFoundCommand(
   const record = {
     at: new Date().toISOString(),
     model: chatModel,
-    cloud: cloudLink === null ? null : describeLink(cloudLink),
+    cloud: describeLink(cloudLink),
     summaries,
     runs,
   };
