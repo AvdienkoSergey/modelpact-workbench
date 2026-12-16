@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.24.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.24.0...v1.24.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **side:** the requests block no longer disappears below the window or in a panel left from an older wb ([13bc613](https://github.com/AvdienkoSergey/modelpact-workbench/commit/13bc6135c8c9439019dac66555ff00606f3fa273))
+* **side:** the requests block no longer disappears below the window or in a panel left from an older wb ([e7fc187](https://github.com/AvdienkoSergey/modelpact-workbench/commit/e7fc1877d480d2fd732cd570fccab1a8f79d2c82))
+
 ## [1.24.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.23.0...v1.24.0) (2026-12-16)
 
 
