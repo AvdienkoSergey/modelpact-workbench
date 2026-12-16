@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.22.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.21.0...v1.22.0) (2026-12-16)
+
+
+### Features
+
+* **bench:** --found takes the 'no' page from library search ([5ca5dd8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/5ca5dd89a78cbc35e115d149f7b91dc3359b3805))
+* **bench:** --found takes the 'no' page from library search, as the chat does ([84d82f2](https://github.com/AvdienkoSergey/modelpact-workbench/commit/84d82f2c66dc20633797e5585a51293a5cf3fe8d))
+
 ## [1.21.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.20.0...v1.21.0) (2026-12-16)
 
 
