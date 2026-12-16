@@ -200,6 +200,11 @@ export const config = {
     autoTopK: parsePositive(env.WB_RAG_TOPK, 3),
     /** Порог похожести (косинус, 0..1): ниже него фрагмент не подкладывается. */
     minScore: parsePositive(env.WB_RAG_MIN, 0.5),
+    /**
+     * Отбор находок моделью до ответа (chat/grade.ts, WB_RAG_GRADE=off — без отбора): фрагмент о
+     * другом предмете в ход не попадает. Цена — запрос на каждую находку, ~2–4 с.
+     */
+    grade: env.WB_RAG_GRADE !== "off",
     chunkChars: 1_000,
     overlapChars: 150,
   },

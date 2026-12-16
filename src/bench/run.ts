@@ -9,6 +9,7 @@
  * следующий ход; ход после отдельного служебного запроса (askOnce, без истории); ход после
  * служебного запроса в той же сессии, который потом убирается из истории.
  */
+import type { GradedSearch } from "../chat/grade.js";
 import { describeError } from "../errors.js";
 import type { QuantityRules, TurnFacts } from "../chat/check.js";
 import type { BookClaimTally } from "../chat/book-claims.js";
@@ -44,6 +45,8 @@ export type CaseRun =
       readonly layers: LayerTally | null;
       /** Сверка чисел со ссылкой по фрагментам (chat/book-claims.ts); null — не сверяли. */
       readonly book: BookCheckResult | null;
+      /** Отбор находок поиска до ответа (chat/grade.ts); null — поиска или отбора не было. */
+      readonly grading: SourceGrading | null;
     }
   | {
       readonly kind: "failed";
@@ -167,6 +170,24 @@ export interface BookCheckResult extends BookClaimTally {
   readonly fixed: boolean;
 }
 
+/** Сколько находок поиска оценено и сколько убрано как не по вопросу. */
+export interface SourceGrading {
+  readonly graded: number;
+  readonly dropped: number;
+  readonly retried: boolean;
+}
+
+const readSourceGrading = (
+  graded: GradedSearch | null,
+): SourceGrading | null =>
+  graded === null
+    ? null
+    : {
+        graded: graded.graded,
+        dropped: graded.dropped,
+        retried: graded.retried,
+      };
+
 /** Сверка чисел со ссылкой после ответа, как в чате; null — сверять нечего или модель не ответила. */
 export type SettleBook = (facts: TurnFacts) => Promise<BookCheckResult | null>;
 
@@ -189,6 +210,7 @@ export async function runCase(
     );
     const answered = bench.lastFacts();
     if (answered === null) throw new Error("ответа нет в истории");
+    const grading = readSourceGrading(bench.lastGrading());
     // Сверка может заменить ответ исправленным: судим уже его, как увидел бы человек.
     const book = settleBook === null ? null : await settleBook(answered);
     const facts = bench.lastFacts() ?? answered;
@@ -206,6 +228,7 @@ export async function runCase(
       answer: facts.answer,
       layers,
       book,
+      grading,
     };
   } catch (error) {
     return { kind: "failed", benchCase, error: describeError(error) };
