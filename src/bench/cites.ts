@@ -40,7 +40,7 @@ const MAX_CLAIM_CHARS = 220;
 /** Через сколько страниц брать страницу «нет»: на соседней часто продолжение того же абзаца. */
 const OTHER_PAGE_STEP = 2;
 
-const listSentences = (text: string): string[] =>
+export const listSentences = (text: string): string[] =>
   text
     .replace(/-\s*\n\s*/g, "")
     .replace(/\s+/g, " ")

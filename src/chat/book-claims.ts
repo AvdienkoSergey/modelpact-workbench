@@ -80,6 +80,10 @@ export const FOUND_SCHEMA = requireSchema(jsonSchema(FOUND_SCHEMA_OBJECT));
 const FOUND_SYSTEM =
   "Ты сверяешь утверждение с текстом книги. Отвечай только по этому тексту, не из своих знаний.";
 
+/** Строка с вопросом человека; у замера вопроса нет — строки тоже. */
+const describeAsked = (question: string): string =>
+  question === "" ? "" : `Вопрос человека: ${question}\n`;
+
 /**
  * Узкий вопрос: сказано ли в тексте то же самое — то же число про тот же предмет. Предмет задаёт
  * вопрос человека: «эти», «таких» в утверждении относятся к тому, о чём он спросил.
@@ -95,7 +99,7 @@ export function buildFoundPrompt(
     "спросил человек. Если число в тексте относится к другому предмету — ответ «нет».\n" +
     'Ответь JSON: {"found": "да"} или {"found": "нет"}.\n\n' +
     `Текст (${formatBookName(page.path)}, стр. ${page.page}):\n${text}\n\n` +
-    `Вопрос человека: ${claim.question}\n` +
+    describeAsked(claim.question) +
     `Утверждение из ответа: ${claim.sentence}`
   );
 }
@@ -333,13 +337,18 @@ const MINICHECK_SCHEMA = requireSchema(
   jsonSchema({ type: "string", enum: ["Yes", "No"] }),
 );
 
+const describeMiniCheckClaim = (claim: BookBackedClaim): string =>
+  claim.question === ""
+    ? claim.sentence
+    : `${claim.sentence} (ответ на вопрос: ${claim.question})`;
+
 /** MiniCheck знает только `Document:` и `Claim:`: вопрос идёт в утверждение, чтобы предмет был в нём. */
 export const buildMiniCheckPrompt = (
   claim: BookBackedClaim,
   page: PageText,
 ): string =>
   `Document: ${page.text.trim().slice(0, MAX_PAGE_CHARS)}\n` +
-  `Claim: ${claim.sentence} (ответ на вопрос: ${claim.question})`;
+  `Claim: ${describeMiniCheckClaim(claim)}`;
 
 export function parseMiniCheck(answer: string): FoundVerdict | null {
   const word = answer.replace(/"/g, "").trim().toLowerCase();
