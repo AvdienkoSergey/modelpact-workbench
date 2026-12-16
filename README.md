@@ -150,10 +150,10 @@ export default defineQuality({
 ```
 
 Before answering, the chat model grades the library search hits: one narrow question per hit,
-"does this fragment fit this question" (CRAG). A fragment about a neighbouring subject does not
-reach the turn; if none fits, the search takes the next hits, and if those do not fit either, the
+"will this fragment help answer": yes, partly or no (CRAG). Only "no", a fragment about a
+neighbouring subject, is dropped; if none fits, the search takes the next hits, and if those do not fit either, the
 model answers without the books and says so. It costs one request per hit, a few seconds per turn;
-`WB_RAG_GRADE=off` turns it off. `wb bench` reports how many fragments were dropped.
+`WB_RAG_GRADE=off` turns it off. `wb bench` reports how many fragments were dropped and which pages.
 
 The side panel's "Запросы" (requests) block shows the queue of model requests as it happens: which
 layer is asking (the answer, question signals, CRAG, the number checks, a background review, a slash

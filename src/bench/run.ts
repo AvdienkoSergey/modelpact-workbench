@@ -9,6 +9,7 @@
  * следующий ход; ход после отдельного служебного запроса (askOnce, без истории); ход после
  * служебного запроса в той же сессии, который потом убирается из истории.
  */
+import { cite } from "../kb/search.js";
 import type { GradedSearch } from "../chat/grade.js";
 import { describeError } from "../errors.js";
 import type { QuantityRules, TurnFacts } from "../chat/check.js";
@@ -175,6 +176,8 @@ export interface SourceGrading {
   readonly graded: number;
   readonly dropped: number;
   readonly retried: boolean;
+  /** Ссылки на убранные находки («Revich, стр. 210»): по ним видно, не потерял ли отбор нужное. */
+  readonly droppedCites: readonly string[];
 }
 
 const readSourceGrading = (
@@ -186,6 +189,7 @@ const readSourceGrading = (
         graded: graded.graded,
         dropped: graded.dropped,
         retried: graded.retried,
+        droppedCites: graded.droppedHits.map(cite),
       };
 
 /** Сверка чисел со ссылкой после ответа, как в чате; null — сверять нечего или модель не ответила. */

@@ -205,7 +205,12 @@ test("the summary counts shares and survives the bench file", async () => {
         outcomes: [],
       },
       book: { confirmed: 1, elsewhere: 1, unsupported: 0, fixed: true },
-      grading: { graded: 6, dropped: 3, retried: true },
+      grading: {
+        graded: 6,
+        dropped: 3,
+        retried: true,
+        droppedCites: ["Revich, стр. 210"],
+      },
     },
     {
       kind: "answered",
@@ -221,7 +226,7 @@ test("the summary counts shares and survives the bench file", async () => {
       },
       layers: null,
       book: null,
-      grading: { graded: 3, dropped: 1, retried: false },
+      grading: { graded: 3, dropped: 1, retried: false, droppedCites: [] },
     },
     { kind: "failed", benchCase, error: "Ollama не отвечает" },
   ] as const;
@@ -235,7 +240,7 @@ test("the summary counts shares and survives the bench file", async () => {
     cost: runs[1].cost,
     layers: null,
     book: null,
-    grading: { graded: 3, dropped: 1, retried: false },
+    grading: { graded: 3, dropped: 1, retried: false, droppedCites: [] },
     answer: "неверно",
   });
   assert.deepEqual(summary.sources, { graded: 9, dropped: 4, retried: 1 });

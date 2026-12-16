@@ -267,7 +267,7 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
   const sources =
     run.grading === null || run.grading.dropped === 0
       ? ""
-      : ` · фрагментов не по вопросу: ${run.grading.dropped}`;
+      : ` · фрагментов не по вопросу: ${run.grading.dropped} (${run.grading.droppedCites.join("; ")})`;
   return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${book}${sources}${tail}`;
 }
 

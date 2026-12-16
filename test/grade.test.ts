@@ -52,6 +52,7 @@ test("the checker sees the question and the fragment, and answers only in its ow
   assert.match(prompt, /стабилизатора 7805/);
   assert.equal(parseGrade('{"годится":"да"}'), "fits");
   assert.equal(parseGrade('{"годится":"нет"}'), "unfit");
+  assert.equal(parseGrade('{"годится":"отчасти"}'), "partly");
   assert.equal(parseGrade("да"), null);
 });
 
@@ -61,6 +62,7 @@ test("a fragment about something else is dropped, a fitting one stays", async ()
     grade: gradeDecoupling(),
   });
   assert.deepEqual(result.kept, [DECOUPLING]);
+  assert.deepEqual(result.droppedHits, [REGULATOR]);
   assert.deepEqual(
     { graded: result.graded, dropped: result.dropped, retried: result.retried },
     { graded: 2, dropped: 1, retried: false },
@@ -91,6 +93,15 @@ test("when every first hit is unfit, the search goes further and grades only new
   assert.deepEqual(result.kept, [DECOUPLING]);
   assert.equal(result.retried, true);
   assert.equal(result.dropped, 2);
+});
+
+test("'partly' stays: a fragment on a close topic is not dropped", async () => {
+  const result = await searchGraded(2, {
+    search: () => Promise.resolve([REGULATOR, TIMER]),
+    grade: (h) => Promise.resolve(h === TIMER ? "partly" : "unfit"),
+  });
+  assert.deepEqual(result.kept, [TIMER]);
+  assert.equal(result.retried, false);
 });
 
 test("silence is not a verdict: a hit the model did not grade stays", async () => {
