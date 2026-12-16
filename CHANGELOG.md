@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.25.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.24.1...v1.25.0) (2026-12-16)
+
+
+### Features
+
+* **chat:** Shift+Enter inserts a new line, paste stays one question ([a088c1b](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a088c1b20463b028a71df5ba7c2da34fde25144a))
+* **chat:** Shift+Enter, Alt+Enter and Ctrl+J insert a new line; paste stays one question ([32e37a7](https://github.com/AvdienkoSergey/modelpact-workbench/commit/32e37a7c4779c371020040713ef9fa11cdaebfe3))
+
+
+### Documentation
+
+* **readme:** format the multi-line input section ([f67e750](https://github.com/AvdienkoSergey/modelpact-workbench/commit/f67e750f9b907c3bf21404d56758214eddf36e96))
+
 ## [1.24.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.24.0...v1.24.1) (2026-12-16)
 
 
