@@ -3,15 +3,17 @@
  * же число про тот же предмет» — облачная модель из bookCheck, модель чата один раз или модель чата
  * трижды с голосованием (self-consistency).
  *
- * Зачем: в `--cites` «нет» — соседняя страница, где числа просто нет; с этим справится любая модель.
- * Ошибка в чате другая: на странице то же число, но про другое (0,22–1,0 мкФ у стабилизатора под
- * вопросом о развязке). Здесь «нет» — именно такая страница.
+ * Зачем: в чате ошибка такая — поиск принёс страницу, где стоит то же число, но про другое
+ * (0,22–1,0 мкФ у стабилизатора под вопросом о развязке), и проверка это подтвердила. Первая версия
+ * брала для «нет» страницу почти без общих слов — все модели ответили 20 из 20, замер ничего не
+ * различал. Теперь «нет» — та страница с тем же числом, которую поиск библиотеки ставит выше всех.
  *
- * Как: задания строятся из библиотеки без участия человека. Утверждение — предложение книги с числом.
- * «Да» — его страница; «нет» — страница другого места библиотеки, где стоит то же число, а слова
- * предложения почти не совпадают. Это выборка по совпадению чисел, а не правило под тему; изредка
- * «нет» окажется тем же фактом другими словами — такой шум одинаков для всех способов. Здесь только
- * чистые функции: страницы читает и модели спрашивает вызывающий.
+ * Как: утверждение — предложение книги с числом. «Да» — его страница. «Нет» — первая из найденных
+ * поиском по утверждению страниц, где стоит то же число и которая не рядом со своей. Страница, где то
+ * же число стоит в предложении почти из тех же слов, пропускается: это скорее тот же факт. Это
+ * выборка по поиску и совпадению чисел, а не правило под тему; изредка «нет» окажется тем же фактом
+ * другими словами — такой шум одинаков для всех способов. Здесь только чистые функции: страницы
+ * ищет и модели спрашивает вызывающий.
  */
 import type { FoundVerdict } from "../chat/book-claims.js";
 import {
@@ -35,13 +37,13 @@ const MIN_CLAIM_CHARS = 40;
 const MAX_CLAIM_CHARS = 220;
 /** Страницы ближе этого в той же книге — часто продолжение той же темы, для «нет» не годятся. */
 const NEAR_PAGES = 2;
-/** Доля общих слов, выше которой страница «нет» скорее говорит о том же. */
-const MAX_WORD_OVERLAP = 0.15;
+/** Доля общих слов, выше которой предложение с тем же числом скорее говорит тот же факт. */
+const MAX_SAME_FACT_OVERLAP = 0.5;
 /** Слова короче — служебные («для», «при»): по ним предмет не узнать. */
 const MIN_WORD_CHARS = 4;
 
 /** Предложение страницы с первым своим числом. */
-interface NumberedSentence {
+export interface NumberedSentence {
   readonly page: PageText;
   readonly text: string;
   readonly quantity: Quantity;
@@ -63,20 +65,21 @@ function findNumberedSentence(
   return null;
 }
 
+/** По одному утверждению со страницы, по порядку книг и страниц. */
+export function listNumberedSentences(
+  books: readonly BookText[],
+  rules: QuantityRules,
+): NumberedSentence[] {
+  const pages = books.flatMap((book) => book.pages);
+  return pages.flatMap((page) => {
+    const found = findNumberedSentence(page, rules);
+    return found === null ? [] : [found];
+  });
+}
+
 /** Ключ величины: то же число того же рода, с точностью до трёх знаков. */
 const formatMeasureKey = (q: Quantity): string =>
   `${q.dim}:${q.value.toPrecision(3)}`;
-
-function groupByMeasure(
-  sentences: readonly NumberedSentence[],
-): Map<string, NumberedSentence[]> {
-  const groups = new Map<string, NumberedSentence[]>();
-  for (const sentence of sentences) {
-    const key = formatMeasureKey(sentence.quantity);
-    groups.set(key, [...(groups.get(key) ?? []), sentence]);
-  }
-  return groups;
-}
 
 const listWords = (text: string): Set<string> => {
   const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
@@ -95,19 +98,42 @@ function measureWordOverlap(a: string, b: string): number {
 const isNearPage = (a: PageText, b: PageText): boolean =>
   a.path === b.path && Math.abs(a.page - b.page) <= NEAR_PAGES;
 
-/** Место библиотеки с тем же числом про другое: дальняя страница, меньше всего общих слов. */
-function findUnrelatedTwin(
+/** Предложения страницы, где стоит то же число, что в утверждении. */
+function listSameNumberSentences(
+  page: PageText,
   sentence: NumberedSentence,
-  group: readonly NumberedSentence[],
-): NumberedSentence | null {
-  const far = group.filter((other) => !isNearPage(other.page, sentence.page));
-  const scored = far.map((other) => ({
-    other,
-    overlap: measureWordOverlap(sentence.text, other.text),
-  }));
-  const unrelated = scored.filter((s) => s.overlap <= MAX_WORD_OVERLAP);
-  const leastFirst = unrelated.sort((a, b) => a.overlap - b.overlap);
-  return leastFirst[0]?.other ?? null;
+  rules: QuantityRules,
+): string[] {
+  const key = formatMeasureKey(sentence.quantity);
+  return listSentences(page.text).filter((text) =>
+    quantities(text, rules).some((q) => formatMeasureKey(q) === key),
+  );
+}
+
+/** Годится ли страница для «нет»: не рядом, то же число есть, и сказано оно не теми же словами. */
+function isLookalike(
+  page: PageText,
+  sentence: NumberedSentence,
+  rules: QuantityRules,
+): boolean {
+  if (isNearPage(page, sentence.page)) return false;
+  const same = listSameNumberSentences(page, sentence, rules);
+  if (same.length === 0) return false;
+  return same.every(
+    (text) => measureWordOverlap(text, sentence.text) <= MAX_SAME_FACT_OVERLAP,
+  );
+}
+
+/**
+ * Страница для «нет»: первая из `ranked` (страницы поиска по утверждению, лучшие первыми), где то же
+ * число стоит про другое. null — такой среди найденных нет.
+ */
+export function pickLookalikePage(
+  sentence: NumberedSentence,
+  ranked: readonly PageText[],
+  rules: QuantityRules,
+): PageText | null {
+  return ranked.find((page) => isLookalike(page, sentence, rules)) ?? null;
 }
 
 /** Утверждение так, как его видит сверка в чате: предложение, его число и его страница. */
@@ -125,35 +151,23 @@ const toClaim = (sentence: NumberedSentence): BookBackedClaim => ({
   },
 });
 
-/** Каждый `step`-й элемент: задания со всей библиотеки, а не только из первой книги. */
-function pickSpread<T>(items: readonly T[], wanted: number): T[] {
+/** Пара заданий: «да» — своя страница утверждения, «нет» — страница с тем же числом про другое. */
+export function buildFoundPair(
+  sentence: NumberedSentence,
+  lookalike: PageText,
+): FoundCase[] {
+  const claim = toClaim(sentence);
+  return [
+    { claim, page: sentence.page, expected: "found" },
+    { claim, page: lookalike, expected: "not-found" },
+  ];
+}
+
+/** Каждый `step`-й элемент: утверждения со всей библиотеки, а не только из первой книги. */
+export function pickSpread<T>(items: readonly T[], wanted: number): T[] {
   if (items.length <= wanted) return [...items];
   const step = items.length / wanted;
   return Array.from({ length: wanted }, (_, i) => items[Math.floor(i * step)]!);
-}
-
-/** Не больше `pairs` пар «да»/«нет»: «да» — своя страница, «нет» — то же число про другое. */
-export function buildFoundCases(
-  books: readonly BookText[],
-  rules: QuantityRules,
-  pairs: number,
-): FoundCase[] {
-  const pages = books.flatMap((book) => book.pages);
-  const sentences = pages.flatMap((page) => {
-    const found = findNumberedSentence(page, rules);
-    return found === null ? [] : [found];
-  });
-  const groups = groupByMeasure(sentences);
-  const matched = sentences.flatMap((sentence) => {
-    const group = groups.get(formatMeasureKey(sentence.quantity)) ?? [];
-    const twin = findUnrelatedTwin(sentence, group);
-    return twin === null ? [] : [{ sentence, twin }];
-  });
-  const picked = pickSpread(matched, pairs);
-  return picked.flatMap(({ sentence, twin }): FoundCase[] => [
-    { claim: toClaim(sentence), page: sentence.page, expected: "found" },
-    { claim: toClaim(sentence), page: twin.page, expected: "not-found" },
-  ]);
 }
 
 // ── Голосование ─────────────────────────────────────────────────────────────

@@ -132,7 +132,7 @@ import { defineQuality } from "modelpact-workbench/quality";
 `ollama:bespoke-minicheck` спрашивается в её формате Document/Claim. Модель проверки видит и
 вопрос человека: предмет утверждения часто только в нём. `wb bench --found` сравнивает облачную
 модель из `bookCheck` с моделью чата (один раз и трижды с голосованием) на заданиях из библиотеки:
-«нет» там — страница с тем же числом про другое; итог — в `data/found-bench.jsonl`.
+«нет» там — страница с тем же числом про другое, которую поиск по утверждению ставит выше всех; итог — в `data/found-bench.jsonl`.
 
 ```ts
 export default defineQuality({
