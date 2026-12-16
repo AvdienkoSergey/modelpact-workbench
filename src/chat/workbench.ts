@@ -28,6 +28,14 @@ import { makeOllamaProvider } from "modelpact-providers";
 
 import { config, type ThinkMode } from "../config.js";
 import { cite, expandToPages, searchKnowledge } from "../kb/search.js";
+import {
+  buildGradePrompt,
+  GRADE_SCHEMA,
+  type Grade,
+  type GradedSearch,
+  parseGrade,
+  searchGraded,
+} from "./grade.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import { makeToolGroups, makeTools, type ToolContext } from "../tools/index.js";
 import {
@@ -504,6 +512,8 @@ export class Workbench {
   /** Факты хода по номеру ответа в истории — для конспекта («Расчёты и источники»). */
   #facts = new Map<number, TurnFacts>();
   #last: AnsweredTurn | null = null;
+  /** Отбор находок последнего поиска; null — поиска или отбора не было. */
+  #lastGrading: GradedSearch | null = null;
   /** Текущий разговор; заменяется в start(). */
   #conversation = new Conversation();
   /** Чем ходить в Ollama: обычный fetch или счётчик `wb bench` (bench/meter.ts). */
@@ -874,12 +884,7 @@ export class Workbench {
     signals: readonly QuestionSignal[],
   ): Promise<LibrarySearch> {
     try {
-      const hits = await searchKnowledge(
-        this.store,
-        question,
-        config.rag.autoTopK,
-        config.rag.minScore,
-      );
+      const hits = await this.#searchFitting(question);
       if (!needsWholePages(signals)) return { kind: "searched", hits };
       const pages = expandToPages(hits, (path, page) =>
         this.store.pageText(path, page),
@@ -889,6 +894,30 @@ export class Workbench {
       this.#io.warn(`поиск по библиотеке не сработал: ${describeError(error)}`);
       return { kind: "off" };
     }
+  }
+
+  /** Находки поиска по вопросу; при config.rag.grade — только те, что модель сочла годными. */
+  async #searchFitting(question: string): Promise<readonly Hit[]> {
+    const search = (topK: number): Promise<Hit[]> =>
+      searchKnowledge(this.store, question, topK, config.rag.minScore);
+    if (!config.rag.grade) {
+      this.#lastGrading = null;
+      return search(config.rag.autoTopK);
+    }
+    const deps = {
+      search,
+      grade: (hit: Hit) => this.#gradeHit(question, hit),
+    };
+    const graded = await searchGraded(config.rag.autoTopK, deps);
+    this.#lastGrading = graded;
+    return graded.kept;
+  }
+
+  /** Оценка одной находки узким запросом; null — модель не ответила по схеме. */
+  async #gradeHit(question: string, hit: Hit): Promise<Grade | null> {
+    const prompt = buildGradePrompt(question, hit);
+    const answer = await this.askOnce(prompt, GRADE_SCHEMA);
+    return answer === null ? null : parseGrade(answer);
   }
 
   /** Запомнить ход, на который модель только что ответила: время, обрезку и факты для проверки. */
@@ -1024,6 +1053,7 @@ export class Workbench {
     // Служебный ход (пересчёт, запись файла по просьбе проверки) правил хода не получает.
     const serviceTurn = options.sources === false;
     this.#signals = serviceTurn ? [] : await this.#readSignals(question);
+    this.#lastGrading = null;
     const search: LibrarySearch = searchOn
       ? await this.#searchSources(question, this.#signals)
       : { kind: "off" };
@@ -1181,6 +1211,11 @@ export class Workbench {
   }
 
   /** Факты последнего ответа для проверки или null, если ответа ещё не было. */
+  /** Что отбор сделал с находками последнего хода; null — поиска или отбора не было. */
+  lastGrading(): GradedSearch | null {
+    return this.#lastGrading;
+  }
+
   lastFacts(): AnsweredTurn | null {
     return this.#last;
   }

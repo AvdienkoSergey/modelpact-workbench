@@ -13,6 +13,7 @@ import type { LayerTally } from "../chat/layers.js";
 import type { CaseVerdict } from "./cases.js";
 import type {
   BookCheckResult,
+  SourceGrading,
   CacheProbe,
   CaseRun,
   SideRequest,
@@ -48,6 +49,8 @@ export interface BenchSummary {
   readonly layers: LayerCounts | null;
   /** Числа со ссылкой, сверенные по фрагментам; null — сверка не запускалась или замер старый. */
   readonly book: BookCounts | null;
+  /** Отбор находок поиска до ответа во всех ходах вместе; null — отбора не было или замер старый. */
+  readonly sources: SourceCounts | null;
   readonly failed: number;
   /**
    * Медианы, а не средние: один ход, на котором Mac ушёл в своп (замер 2026-12-15: 720 с вместо
@@ -71,6 +74,14 @@ export interface BookCounts {
   readonly fixed: number;
 }
 
+/** Отбор находок поиска до ответа во всех ходах вместе. */
+export interface SourceCounts {
+  readonly graded: number;
+  readonly dropped: number;
+  /** Ходов, где все первые находки были не по вопросу и поиск брал следующие. */
+  readonly retried: number;
+}
+
 /** Задание в файле замеров: без регулярных выражений эталона, только итог. */
 export type SavedCase =
   | {
@@ -80,6 +91,7 @@ export type SavedCase =
       readonly cost: TurnCost;
       readonly layers: LayerTally | null;
       readonly book: BookCheckResult | null;
+      readonly grading: SourceGrading | null;
       /** Только у неверного ответа: верные файл не раздувают. */
       readonly answer?: string;
     }
@@ -96,6 +108,7 @@ export function toSavedCase(run: CaseRun): SavedCase {
     cost: run.cost,
     layers: run.layers,
     book: run.book,
+    grading: run.grading,
     ...answer,
   };
 }
@@ -154,6 +167,15 @@ function countBook(results: readonly BookCheckResult[]): BookCounts | null {
   };
 }
 
+function countSources(gradings: readonly SourceGrading[]): SourceCounts | null {
+  if (gradings.length === 0) return null;
+  return {
+    graded: gradings.reduce((sum, g) => sum + g.graded, 0),
+    dropped: gradings.reduce((sum, g) => sum + g.dropped, 0),
+    retried: gradings.filter((g) => g.retried).length,
+  };
+}
+
 export function summarize(runs: readonly CaseRun[]): BenchSummary {
   const answered = runs.flatMap((run) =>
     run.kind === "answered" ? [run] : [],
@@ -176,6 +198,9 @@ export function summarize(runs: readonly CaseRun[]): BenchSummary {
     ),
     book: countBook(
       answered.flatMap((run) => (run.book === null ? [] : [run.book])),
+    ),
+    sources: countSources(
+      answered.flatMap((run) => (run.grading === null ? [] : [run.grading])),
     ),
     failed: runs.length - answered.length,
     medianSeconds: median(answered.map((run) => run.cost.seconds)),
@@ -205,12 +230,17 @@ export function describeSummary(summary: BenchSummary): string {
     summary.book === null
       ? ""
       : `числа со ссылкой: подтверждено ${summary.book.confirmed}, о другом ${summary.book.elsewhere + summary.book.unsupported} (найдено на другой странице ${summary.book.elsewhere}), исправлено ответов ${summary.book.fixed}; `;
+  const sources =
+    summary.sources === null
+      ? ""
+      : `фрагментов не по вопросу ${summary.sources.dropped} из ${summary.sources.graded} (искал дальше ${summary.sources.retried}); `;
   return (
     `калькулятор вызван ${formatShare(summary.calculatorCalled)}, ` +
     `расчёт верен ${formatShare(summary.calcRight)}, ` +
     `вопросы верны ${formatShare(summary.questionsRight)}, ` +
     `чисел без источника ${summary.unsourced}${layers}, ` +
     book +
+    sources +
     tails +
     `ход (медиана) ${formatSeconds(summary.medianSeconds)}: ` +
     `чтение ${formatSeconds(summary.medianReadSeconds)}, ` +
@@ -234,7 +264,11 @@ function describeVerdict(run: Extract<CaseRun, { kind: "answered" }>): string {
   const tail = verdict.tail ? " · хвост «Хочешь…?»" : "";
   const layers = run.layers === null ? "" : ` · ${describeTally(run.layers)}`;
   const book = run.book === null ? "" : describeBookResult(run.book);
-  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${book}${tail}`;
+  const sources =
+    run.grading === null || run.grading.dropped === 0
+      ? ""
+      : ` · фрагментов не по вопросу: ${run.grading.dropped}`;
+  return `${mark} ${run.benchCase.id}${calculator}${unsourced}${layers}${book}${sources}${tail}`;
 }
 
 /** « · число со ссылкой о другом: 1, исправлено» — только если что-то не подтвердилось. */
@@ -371,6 +405,17 @@ function parseBookCounts(value: unknown): BookCounts | null {
   return { confirmed, elsewhere, unsupported, fixed };
 }
 
+/** Итог отбора из файла; у замера до отбора поля нет — null. */
+function parseSourceCounts(value: unknown): SourceCounts | null {
+  const r = asRecord(value);
+  if (r === null) return null;
+  const graded = readNumber(r, "graded");
+  const dropped = readNumber(r, "dropped");
+  const retried = readNumber(r, "retried");
+  if (graded === null || dropped === null || retried === null) return null;
+  return { graded, dropped, retried };
+}
+
 /** Итог из строки файла; строка старого или чужого вида — null. */
 export function parseSummary(value: unknown): BenchSummary | null {
   const r = asRecord(value);
@@ -382,6 +427,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
   const tails = readNumber(r, "tails");
   const layers = parseLayerCounts(r.layers);
   const book = parseBookCounts(r.book);
+  const sources = parseSourceCounts(r.sources);
   const failed = readNumber(r, "failed");
   const medianSeconds = readNumber(r, "medianSeconds");
   const medianReadSeconds = readNumber(r, "medianReadSeconds");
@@ -405,6 +451,7 @@ export function parseSummary(value: unknown): BenchSummary | null {
     tails,
     layers,
     book,
+    sources,
     failed,
     medianSeconds,
     medianReadSeconds,

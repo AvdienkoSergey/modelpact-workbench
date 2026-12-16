@@ -149,6 +149,12 @@ export default defineQuality({
 });
 ```
 
+Before answering, the chat model grades the library search hits: one narrow question per hit,
+"does this fragment fit this question" (CRAG). A fragment about a neighbouring subject does not
+reach the turn; if none fits, the search takes the next hits, and if those do not fit either, the
+model answers without the books and says so. It costs one request per hit, a few seconds per turn;
+`WB_RAG_GRADE=off` turns it off. `wb bench` reports how many fragments were dropped.
+
 Environment variables (`WB_HOME`, `WB_MAIN_MODEL`, `WB_CONTEXT`, `WB_CLOUD` and others)
 are listed in `src/config.ts`.
 
