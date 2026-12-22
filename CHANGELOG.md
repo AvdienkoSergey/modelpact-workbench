@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.27.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.26.0...v1.27.0) (2026-12-22)
+
+
+### Features
+
+* **notes:** /del prints the note after deleting and asks whether to roll back ([53a5b70](https://github.com/AvdienkoSergey/modelpact-workbench/commit/53a5b70204aaf932fe65333998fd95cedacd5699))
+* **notes:** /del prints the note after deleting and asks whether to roll back ([b4c52e8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b4c52e8c3a48227fea6cb75bb4e2076c612e948d))
+
 ## [1.26.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.25.0...v1.26.0) (2026-12-22)
 
 
