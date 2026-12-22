@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.28.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.27.0...v1.28.0) (2026-12-22)
+
+
+### Features
+
+* **chat:** powers in formulas are printed as 10^18 ([b270caa](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b270caac8750af112e8d754c281fba0c5e27b7e9))
+* **chat:** whole corrections, readable formulas, no copied instruction ([9c363c3](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9c363c3f3fdc75d1ef75a155e60569a8e968d8f9))
+
+
+### Bug Fixes
+
+* **chat:** Ctrl and Alt shortcuts work in the Russian keyboard layout ([25e98d2](https://github.com/AvdienkoSergey/modelpact-workbench/commit/25e98d2a4d244c7c43e4b2b1d0966041818d0ff7))
+* **chat:** fractions and roots with powers inside are readable ([208d3c4](https://github.com/AvdienkoSergey/modelpact-workbench/commit/208d3c480906701a0b076d32fc593c9cbd750003))
+* **chat:** multi-line pasted text can be erased to the very beginning ([effed17](https://github.com/AvdienkoSergey/modelpact-workbench/commit/effed17555647a057a6683d5c08726058327336c))
+* **chat:** multi-line pasted text can be erased to the very beginning ([deb11f3](https://github.com/AvdienkoSergey/modelpact-workbench/commit/deb11f31546939846d7ece5f1c4966aadd8ab4a0))
+* **chat:** the end of a background correction no longer disappears ([3cc2bd3](https://github.com/AvdienkoSergey/modelpact-workbench/commit/3cc2bd3ee4d2fa132252d2281119a01ca7914873))
+* **rules:** the model asks to save a note instead of copying its instruction ([43d2a31](https://github.com/AvdienkoSergey/modelpact-workbench/commit/43d2a31d3ecd214dd652478d5516900dd7e2317f))
+
+
+### Refactoring
+
+* review the code of PRs 75, 77, 79 and 81 against good-code ([0f4e1ba](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0f4e1ba1ef8a200d400380e0e5cab5f867224500))
+* review the code of PRs 75, 77, 79 and 81 against good-code ([b78e925](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b78e9257bba71cc2efebdedb1f2a61d6840f1e59))
+
 ## [1.27.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.26.0...v1.27.0) (2026-12-22)
 
 
