@@ -33,6 +33,7 @@ import {
   blockLabel,
   dropBackup,
   nextSummaryId,
+  noteTitle,
   type Block as NoteBlock,
   createNote,
   formatSpan,
@@ -249,7 +250,15 @@ interface SqueezedNote {
   readonly problem: string | null;
 }
 
-/** Ответ на «Откатить результат сжатия?»: Enter и всё, кроме «да», — оставить; конец ввода — ничего не трогать. */
+/** Итог /del: конспект до и после, копия оригинала и чат, открытый заново. */
+interface DeletedFromNote {
+  readonly original: Note;
+  readonly updated: Note;
+  readonly backup: string;
+  readonly opened: OpenedNote;
+}
+
+/** Ответ на вопрос об откате /squeeze и /del: Enter и всё, кроме «да», — оставить; конец ввода — ничего не трогать. */
 type RollbackChoice = "roll-back" | "keep" | "no-answer";
 
 const parseRollbackChoice = (reply: string | null): RollbackChoice => {
@@ -670,7 +679,7 @@ export function createChatCommands(
    * Обновить конспект в поиске. Без эмбеддингов его не переиндексировать; тогда он уходит из индекса
    * целиком: лучше не найти конспект, чем найти удалённое.
    */
-  const reindexAfterDeletion = async (path: string): Promise<void> => {
+  const reindexEditedNote = async (path: string): Promise<void> => {
     try {
       await indexFile(store, path);
     } catch (error) {
@@ -686,21 +695,56 @@ export function createChatCommands(
   const deleteFromNote = async (
     path: string,
     selection: Selection,
-  ): Promise<void> => {
+  ): Promise<DeletedFromNote> => {
     // Файл читается заново: пока человек отвечал, фоновая проверка могла дописать в него замечания.
-    const note = await readNote(path);
-    const plan = planDeletion(note, selection);
-    const updated = applyDeletion(note, plan);
+    const original = await readNote(path);
+    const plan = planDeletion(original, selection);
+    const updated = applyDeletion(original, plan);
 
     const backup = await backupNote(path);
     await writeNote(path, updated);
-    await reindexAfterDeletion(path);
+    await reindexEditedNote(path);
     // Среди найденного раньше могут быть удалённые ходы: /use отдал бы их модели.
     lastHits = [];
 
-    const { problem } = await openNote(path, updated);
+    const opened = await openNote(path, updated);
+    return { original, updated, backup, opened };
+  };
+
+  /** Экран после удаления: конспект без удалённого, итог — внизу, у вопроса об откате. */
+  const showDeleted = async (
+    arg: string,
+    path: string,
+    deleted: DeletedFromNote,
+  ): Promise<void> => {
+    const { updated, backup, opened } = deleted;
+    screen.clear();
+    line(muted(`› /del ${arg.trim()}`));
+    line(strong(noteTitle(updated, path)));
+    printBlocks(updated.blocks);
+    line("");
     line(good("✓ удалено; номера остальных ходов прежние"));
     line(muted(`  копия до удаления: ${backup.slice(HOME.length + 1)}`));
+    if (opened.problem !== null) line(bad(`✗ ${opened.problem}`));
+    if (opened.fitted.kind === "cut") line(...describeCut(opened.fitted));
+    await ctx.status();
+  };
+
+  /** Вернуть всё как до /del: конспект из копии, поиск и память чата — из него же. */
+  const rollBackDeletion = async (
+    path: string,
+    { original, updated, backup }: DeletedFromNote,
+  ): Promise<void> => {
+    await restoreBackup(path, backup);
+    await reindexEditedNote(path);
+    const { problem } = await openNote(path, original);
+
+    const untouched = new Set(updated.blocks);
+    const restored = original.blocks.filter((block) => !untouched.has(block));
+    screen.clear();
+    line(good("↩ удаление отменено: конспект и чат как были"));
+    printBlocks(restored);
+    line("");
     if (problem !== null) line(bad(`✗ ${problem}`));
     await ctx.status();
   };
@@ -984,7 +1028,30 @@ export function createChatCommands(
         line(muted("ничего не удалено"));
         return;
       }
-      await deleteFromNote(path, selection);
+
+      const deleted = await deleteFromNote(path, selection);
+      await showDeleted(arg, path, deleted);
+      const rollbackReply = await ask(
+        accent("Откатить удаление? Y/N (Enter — нет): "),
+        true,
+      );
+      const choice = parseRollbackChoice(rollbackReply);
+      switch (choice) {
+        case "roll-back":
+          await rollBackDeletion(path, deleted);
+          return;
+        case "keep":
+          await dropBackup(deleted.backup);
+          line(muted("удаление оставлено, копия убрана"));
+          return;
+        case "no-answer":
+          // Ввод закончился (файл, труба): удаление остаётся, копия оригинала тоже.
+          return;
+        default: {
+          const unhandled: never = choice;
+          return unhandled;
+        }
+      }
     },
     attach: async (arg) => {
       const paths = splitWords(arg).map((p) => resolve(expandPath(p)));
