@@ -128,13 +128,20 @@ export function createChatScreen(rl: Interface, tty: boolean): ChatScreen {
     atLineStart = true;
   };
   const aside = (...parts: Part[]): void => {
-    const promptShown = tty && reader.isWaiting();
-    if (promptShown) {
-      process.stdout.write(terminal.clearCurrentLine);
-      atLineStart = true;
+    if (!tty || !reader.isWaiting()) {
+      line(...parts);
+      return;
     }
+    // Приглашение бывает выше одной строки: пустая строка перед `›` и длинный набранный текст.
+    const rowsAboveCursor = rl.getCursorPos().rows;
+    process.stdout.write(terminal.clearFromRowAbove(rowsAboveCursor));
+    atLineStart = true;
+    if (rl.getPrompt().startsWith("\n")) write("\n");
     line(...parts);
-    if (promptShown) rl.prompt(true);
+    // Перерисовка readline поднимается от курсора на высоту прежнего приглашения и стирает всё ниже.
+    // Без этих пустых строк она стирала конец только что напечатанного текста.
+    write("\n".repeat(rowsAboveCursor));
+    rl.prompt(true);
   };
   const ask = (
     prompt: Span | Line,
