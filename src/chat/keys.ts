@@ -43,6 +43,20 @@ const TAB = 9;
 const isPrivateUse = (code: number): boolean =>
   code >= 0xe000 && code <= 0xf8ff;
 
+/** Буквы русской раскладки и латинские на тех же клавишах. */
+const CYRILLIC_KEYS = "йцукенгшщзфывапролдячсмить";
+const LATIN_KEYS = "qwertyuiopasdfghjklzxcvbnm";
+
+/**
+ * Код латинской буквы на той же клавише: при русской раскладке терминал шлёт на Ctrl+C код буквы «с».
+ * Остальные коды — без изменений.
+ */
+const latinKeyCode = (code: number): number => {
+  const letter = String.fromCodePoint(code).toLowerCase();
+  const index = CYRILLIC_KEYS.indexOf(letter);
+  return index === -1 ? code : LATIN_KEYS.charCodeAt(index);
+};
+
 /** Ctrl+буква и Ctrl+[\]^_@ дают управляющий байт; остальные символы Ctrl не меняет. */
 const withCtrl = (char: string): string => {
   if (char === " ") return "\0";
@@ -62,9 +76,12 @@ const legacyChar = (code: number, mods: number): string => {
 /**
  * Клавиша из последовательности kitty (`CSI код;мод u`) или xterm (`CSI 27;мод;код ~`) — в байты,
  * которые терминал прислал бы без протокола. Enter с любым модификатором и Ctrl+J — перенос строки.
+ * Сочетания с Ctrl и Alt не зависят от раскладки: Ctrl+С (кириллица) — то же, что Ctrl+C.
  */
-export const legacyKey = (code: number, modifier: number): string => {
+export const legacyKey = (layoutCode: number, modifier: number): string => {
   const mods = Math.max(modifier - 1, 0);
+  const isShortcut = (mods & (CTRL | ALT)) !== 0;
+  const code = isShortcut ? latinKeyCode(layoutCode) : layoutCode;
   if (code === ENTER && mods !== 0) return SOFT_BREAK_KEYS;
   if (code === "j".charCodeAt(0) && mods === CTRL) return SOFT_BREAK_KEYS;
   if (isPrivateUse(code)) return "";

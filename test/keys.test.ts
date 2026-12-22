@@ -48,6 +48,15 @@ test("клавиши kitty становятся привычными байта�
   assert.equal(decode("\x1b[99;5u"), "\x03");
 });
 
+test("Ctrl и Alt при русской раскладке работают как при латинской", () => {
+  assert.equal(decode("\x1b[1089;5u"), "\x03", "Ctrl+С в Ghostty");
+  assert.equal(decode("\x1b[27;5;1089~"), "\x03", "Ctrl+С в xterm и tmux");
+  assert.equal(decode("\x1b[1074;5u"), "\x04", "Ctrl+В — Ctrl+D");
+  assert.equal(decode("\x1b[1086;5u"), BREAK, "Ctrl+О — Ctrl+J");
+  assert.equal(decode("\x1b[1080;3u"), "\x1bb", "Alt+И — Alt+B");
+  assert.equal(decode("\x1b[1089;1u"), "с", "без модификатора — сама буква");
+});
+
 test("стрелки и прочие последовательности проходят как есть", () => {
   assert.equal(decode("\x1b[A\x1b[1;5D\x1bOH"), "\x1b[A\x1b[1;5D\x1bOH");
 });
