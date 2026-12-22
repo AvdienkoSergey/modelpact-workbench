@@ -34,9 +34,37 @@ const render = (
 test("LaTeX turns into plain symbols", () => {
   assert.equal(latexToText("\\rightarrow"), "→");
   assert.equal(latexToText("U = I \\cdot R"), "U = I · R");
-  assert.equal(latexToText("10^{3}\\,\\Omega"), "10³ Ω");
+  assert.equal(latexToText("10^{3}\\,\\Omega"), "10^3 Ω");
   assert.equal(latexToText("\\frac{U}{R}"), "U/R");
   assert.equal(latexToText("V_{CC} \\approx 5\\text{ В}"), "V_CC ≈ 5 В");
+});
+
+test("powers are printed with ^, a compound exponent in brackets", () => {
+  assert.equal(latexToText("10^{18}"), "10^18");
+  assert.equal(latexToText("10^{-6} \\text{ м}^2"), "10^-6 м^2");
+  assert.equal(latexToText("e^{-t/RC}"), "e^(-t/RC)");
+  assert.equal(latexToText("90^{\\circ}"), "90°");
+});
+
+test("fractions and roots with powers inside keep their numerator and denominator", () => {
+  assert.equal(
+    latexToText("F_{new} = \\frac{9 \\cdot 10^{18}}{10^2} = 9 \\cdot 10^{16}"),
+    "F_new = (9 · 10^18)/(10^2) = 9 · 10^16",
+  );
+  assert.equal(
+    latexToText("\\sqrt{\\frac{G \\cdot 10^{-11}}{k}}"),
+    "√((G · 10^-11)/k)",
+  );
+  assert.equal(latexToText("\\frac{\\frac{a^{2}}{b}}{c}"), "((a^2)/b)/c");
+});
+
+test("a long calculation in dollars is a formula too, even when it comes in pieces", () => {
+  const formula =
+    "$V = \\frac{4}{3}\\pi R^3 = \\frac{4}{3} \\cdot 3,14 \\cdot (25 \\cdot 10^{-6})^3 \\approx 6,54 \\cdot 10^{-14} \\text{ м}^3$";
+  assert.equal(
+    render(formula).trim(),
+    "V = 4/3π R^3 = 4/3 · 3,14 · (25 · 10^-6)^3 ≈ 6,54 · 10^-14 м^3",
+  );
 });
 
 test("headings, bold, lists and formulas without markup — for any split into pieces", () => {

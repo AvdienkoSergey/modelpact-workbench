@@ -70,6 +70,13 @@ const RULES_MD = `# Правила электроники
 Что-то.
 `;
 
+test("the study rule gives the model a ready question, not a phrase about itself to copy", async () => {
+  const { DEFAULT_RULES } = await import("../src/rules.js");
+  const study = DEFAULT_RULES.find((rule) => rule.name === "учёба")!;
+  assert.match(study.text, /«Сохранить это в конспект\?»/);
+  assert.doesNotMatch(study.text, /предложи сохранить/iu);
+});
+
 test("the rules file: turn rules need signals, words and unknown signals are reported", async () => {
   const { parseRules } = await import("../src/rules.js");
   const { rules, problems } = parseRules(RULES_MD);

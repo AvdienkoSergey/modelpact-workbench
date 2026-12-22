@@ -100,21 +100,6 @@ const LATEX: Record<string, string> = {
   quad: " ",
   qquad: "  ",
 };
-const SUPERSCRIPT: Record<string, string> = {
-  "0": "⁰",
-  "1": "¹",
-  "2": "²",
-  "3": "³",
-  "4": "⁴",
-  "5": "⁵",
-  "6": "⁶",
-  "7": "⁷",
-  "8": "⁸",
-  "9": "⁹",
-  "-": "⁻",
-  "+": "⁺",
-  n: "ⁿ",
-};
 const SUBSCRIPT: Record<string, string> = {
   "0": "₀",
   "1": "₁",
@@ -128,54 +113,66 @@ const SUBSCRIPT: Record<string, string> = {
   "9": "₉",
 };
 
-/** Вложенные `\frac` раскрываются изнутри наружу; трёх проходов хватает. */
+/** Содержимое скобок команды; внутри бывают свои скобки, до двух уровней: `10^{18}`, `\frac{1}{x^{2}}`. */
+const BRACED = String.raw`\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}`;
+const FRACTION_RE = new RegExp(
+  String.raw`\\[dt]?frac\s*${BRACED}\s*${BRACED}`,
+  "g",
+);
+const ROOT_RE = new RegExp(String.raw`\\sqrt\s*${BRACED}`, "g");
+
+/** Вложенные `\frac` раскрываются снаружи внутрь; трёх проходов хватает. */
 function replaceFractions(math: string): string {
   const operand = (text: string): string =>
     text.length > 1 ? `(${text})` : text;
   let text = math;
   for (let pass = 0; pass < 3; pass++)
     text = text.replace(
-      /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
+      FRACTION_RE,
       (_, a: string, b: string) => `${operand(a)}/${operand(b)}`,
     );
   return text;
 }
 
-/** `^{23}` → `²³`, если у каждого знака есть надстрочная форма; иначе уходят только скобки (`^{ab}` → `^ab`). */
-function toScript(
-  content: string,
-  table: Record<string, string>,
-  marker: "^" | "_",
-): string {
-  const chars = [...content];
-  const convertible = chars.every((c) => table[c] !== undefined);
-  return convertible
-    ? chars.map((c) => table[c]).join("")
-    : `${marker}${content}`;
+/**
+ * `^{18}` → `^18`: обычными цифрами, а не мелкими `¹⁸`. Показатель из нескольких частей берётся
+ * в скобки, иначе не видно, где он кончается: `e^{-t/RC}` → `e^(-t/RC)`.
+ */
+const toPower = (exponent: string): string =>
+  /^(?:.|[-+−]?[\p{L}\d.,]+)$/u.test(exponent)
+    ? `^${exponent}`
+    : `^(${exponent})`;
+
+/** `_{12}` → `₁₂`, если индекс из цифр; иначе уходят только скобки (`_{CC}` → `_CC`). */
+function toSubscript(index: string): string {
+  const chars = [...index];
+  return chars.every((c) => SUBSCRIPT[c] !== undefined)
+    ? chars.map((c) => SUBSCRIPT[c]).join("")
+    : `_${index}`;
 }
 
-/** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10³ Ω`. */
+/** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10^3 Ω`. */
 export function latexToText(math: string): string {
   const text = replaceFractions(math)
     .replace(
       /\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|mbox)\s*\{([^{}]*)\}/g,
       "$1",
     )
-    .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
+    .replace(ROOT_RE, "√($1)")
     .replace(/\\(left|right|big|Big)\b\s*/g, "")
     .replace(/\\[,;:!]/g, " ")
     .replace(/\\%/g, "%")
-    .replace(/\^\s*\\circ/g, "°")
+    .replace(/\^\s*(?:\\circ|\{\s*\\circ\s*\})/g, "°")
     .replace(/\\([A-Za-z]+)/g, (whole, name: string) => LATEX[name] ?? whole)
     .replace(
       /\^\{([^{}]*)\}|\^(\S)/g,
       (_, group: string | undefined, one: string | undefined) =>
-        toScript(group ?? one ?? "", SUPERSCRIPT, "^"),
+        toPower(group ?? one ?? ""),
     )
     .replace(
       /_\{([^{}]*)\}|_([0-9])/g,
       (_, group: string | undefined, one: string | undefined) =>
-        toScript(group ?? one ?? "", SUBSCRIPT, "_"),
+        toSubscript(group ?? one ?? ""),
     )
     .replace(/[{}]/g, "")
     .replace(/ {2,}/g, " ");
@@ -299,6 +296,12 @@ function readEmphasis(b: string, i: number, state: InlineState): Token {
     : char(ch);
 }
 
+/**
+ * Сколько знаков после `$` ждать закрывающего: дальше это цена, а не формула. В ответах gemma расчёт
+ * с подстановкой чисел занимал до 114 знаков; при пределе 80 он печатался сырым LaTeX.
+ */
+const MAX_MATH_LENGTH = 200;
+
 /** `$…$` или `$$…$$` внутри одной строки → символы; «$5 и $10» остаётся как есть. */
 function readMath(b: string, i: number, state: InlineState): Token {
   const doubled = b[i + 1] === "$";
@@ -313,7 +316,7 @@ function readMath(b: string, i: number, state: InlineState): Token {
       ? { kind: "text", text: latexToText(inner), size: open + close + open }
       : char("$");
   }
-  const mayClose = !state.final && nl < 0 && rest.length < 80;
+  const mayClose = !state.final && nl < 0 && rest.length < MAX_MATH_LENGTH;
   return mayClose ? WAIT : char("$");
 }
 
