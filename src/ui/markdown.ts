@@ -134,21 +134,21 @@ function replaceFractions(math: string): string {
   return text;
 }
 
+/** Показатель, у которого виден конец и без скобок: один знак, число или имя, можно со знаком. */
+const SIMPLE_EXPONENT = /^(?:.|[-+−]?[\p{L}\d.,]+)$/u;
+
 /**
  * `^{18}` → `^18`: обычными цифрами, а не мелкими `¹⁸`. Показатель из нескольких частей берётся
  * в скобки, иначе не видно, где он кончается: `e^{-t/RC}` → `e^(-t/RC)`.
  */
 const toPower = (exponent: string): string =>
-  /^(?:.|[-+−]?[\p{L}\d.,]+)$/u.test(exponent)
-    ? `^${exponent}`
-    : `^(${exponent})`;
+  SIMPLE_EXPONENT.test(exponent) ? `^${exponent}` : `^(${exponent})`;
 
 /** `_{12}` → `₁₂`, если индекс из цифр; иначе уходят только скобки (`_{CC}` → `_CC`). */
 function toSubscript(index: string): string {
   const chars = [...index];
-  return chars.every((c) => SUBSCRIPT[c] !== undefined)
-    ? chars.map((c) => SUBSCRIPT[c]).join("")
-    : `_${index}`;
+  const isNumeric = chars.every((c) => SUBSCRIPT[c] !== undefined);
+  return isNumeric ? chars.map((c) => SUBSCRIPT[c]).join("") : `_${index}`;
 }
 
 /** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10^3 Ω`. */

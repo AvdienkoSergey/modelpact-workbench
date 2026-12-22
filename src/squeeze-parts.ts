@@ -16,8 +16,9 @@ import {
   buildPreviousSummaryText,
   buildSummaryPromptText,
   collapseBlankLines,
+  dropOrphanedSources,
   dropSection,
-  dropTurnFacts,
+  dropTurnQuestion,
   findSection,
   isHeading,
   replaceSection,
@@ -256,11 +257,13 @@ export function findTurnSection(text: string, n: number): TurnSection | null {
   };
 }
 
-/** Записи раздела «Схемы» без схем хода `n`: каждая начинается строкой «Из хода [7]:». */
-function dropTurnDiagrams(diagrams: string, n: number): string {
+/** Выжимка без схем хода `n`: каждая запись раздела «Схемы» начинается строкой «Из хода [7]:». */
+function dropTurnDiagrams(text: string, n: number): string {
+  const diagrams = findSection(text, DIAGRAMS_HEADING);
   const entries = diagrams.split(/^(?=Из (?:хода|выжимки) \[s?\d+\]:)/m);
   const kept = entries.filter((entry) => !entry.startsWith(`Из хода [${n}]:`));
-  return kept.join("").trim();
+  const keptText = kept.join("").trim();
+  return replaceSection(text, DIAGRAMS_HEADING, keptText);
 }
 
 /** Выжимка без хода `n`: без его раздела, вопроса, схем и страниц, на которые ссылался только он. */
@@ -268,11 +271,8 @@ export function cutTurnSection(text: string, n: number): string {
   const section = findTurnSection(text, n);
   if (section === null) return text;
   const withoutSection = text.replace(section.text, () => "");
-  const diagrams = findSection(withoutSection, DIAGRAMS_HEADING);
-  const withoutDiagrams = replaceSection(
-    withoutSection,
-    DIAGRAMS_HEADING,
-    dropTurnDiagrams(diagrams, n),
-  );
-  return dropTurnFacts(withoutDiagrams, n, section.text);
+  const withoutDiagrams = dropTurnDiagrams(withoutSection, n);
+  const withoutSources = dropOrphanedSources(withoutDiagrams, section.text);
+  const withoutQuestion = dropTurnQuestion(withoutSources, n);
+  return collapseBlankLines(withoutQuestion);
 }
