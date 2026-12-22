@@ -201,7 +201,7 @@ test("a number the note does not have gives an empty plan", () => {
 async function runDel(
   arg: string,
   replies: readonly string[],
-  indexWorks = true,
+  indexing: "works" | "fails" = "works",
 ) {
   const dir = await mkdtemp(join(tmpdir(), "wb-del-"));
   const path = join(dir, "note.md");
@@ -224,7 +224,7 @@ async function runDel(
     },
     store: {
       isFresh: () => {
-        if (!indexWorks) throw new Error("нет Ollama");
+        if (indexing === "fails") throw new Error("нет Ollama");
         return true;
       },
       remove: (key: string) => removedFromIndex.push(key),
@@ -272,7 +272,7 @@ test("/del after «y»: the turn is gone from the file and from the model's hist
 });
 
 test("/del without embeddings takes the note out of search instead of leaving the deleted turn there", async () => {
-  const result = await runDel("5", ["y"], false);
+  const result = await runDel("5", ["y"], "fails");
   assert.equal(result.removedFromIndex.length, 1);
   assert.match(result.screen, /убран из поиска/);
 });

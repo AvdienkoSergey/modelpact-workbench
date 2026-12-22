@@ -13,8 +13,10 @@ export const terminal = {
   /** Курсор в начало текущей строки и очистить её: чтобы перерисовать строку прогресса. */
   clearCurrentLine: `\r${CSI}2K`,
   /** Курсор в начало строки на `rows` выше и очистить всё от неё до конца экрана. */
-  clearFromRowAbove: (rows: number): string =>
-    `${rows > 0 ? `${CSI}${rows}A` : ""}\r${CSI}0J`,
+  clearFromRowAbove: (rows: number): string => {
+    const moveUp = rows > 0 ? `${CSI}${rows}A` : "";
+    return `${moveUp}\r${CSI}0J`;
+  },
   /** Спрятать и показать курсор: пока крутится строка прогресса. */
   hideCursor: `${CSI}?25l`,
   showCursor: `${CSI}?25h`,

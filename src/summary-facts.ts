@@ -239,37 +239,27 @@ function subtractPages(
     .filter((file) => file.pages.length > 0);
 }
 
-/**
- * Разделы кода после удаления хода `n`, чей раздел `removed` уже вырезан из `text`: без его вопроса
- * и без страниц, на которые ссылался только он. Страницы, которых нет ни в одной ссылке, остаются:
- * чьи они, не узнать.
- */
-export function dropTurnFacts(
-  text: string,
-  n: number,
-  removed: string,
-): string {
-  const questions = parseQuestionLines(findSection(text, QUESTIONS_HEADING));
-  const keptQuestions = questions.filter((question) => question.n !== n);
+/** Выжимка без вопроса хода `n` в разделе «Мои вопросы». */
+export function dropTurnQuestion(text: string, n: number): string {
+  const section = findSection(text, QUESTIONS_HEADING);
+  const questions = parseQuestionLines(section);
+  const kept = questions.filter((question) => question.n !== n);
+  return replaceSection(text, QUESTIONS_HEADING, describeQuestions(kept));
+}
 
-  const sources = parseSourceLines(findSection(text, SOURCES_HEADING));
+/**
+ * Выжимка без «Источников», на которые ссылался только раздел `removed`, уже вырезанный из `text`.
+ * Страницы, которых нет ни в одной ссылке, остаются: чьи они, не узнать.
+ */
+export function dropOrphanedSources(text: string, removed: string): string {
+  const section = findSection(text, SOURCES_HEADING);
+  const sources = parseSourceLines(section);
   const paths = sources.map((file) => file.path);
   const citedByRemoved = findCitedFiles(removed, paths, sources);
   const citedByRest = findCitedFiles(text, paths, sources);
   const orphaned = subtractPages(citedByRemoved, citedByRest);
-  const keptSources = subtractPages(sources, orphaned);
-
-  const withQuestions = replaceSection(
-    text,
-    QUESTIONS_HEADING,
-    describeQuestions(keptQuestions),
-  );
-  const withSources = replaceSection(
-    withQuestions,
-    SOURCES_HEADING,
-    describeSources(keptSources),
-  );
-  return collapseBlankLines(withSources);
+  const kept = subtractPages(sources, orphaned);
+  return replaceSection(text, SOURCES_HEADING, describeSources(kept));
 }
 
 // ── Текст для модели и её ответ ─────────────────────────────────────────────

@@ -10,8 +10,9 @@
  * по ходам не подписаны, поэтому остаются. Всё здесь — чистые функции.
  */
 import {
+  buildHeaderWithUsedNumbers,
   isSelected,
-  keepNumbers,
+  isWholeNoteWord,
   parseSelection,
   type Block,
   type Note,
@@ -48,7 +49,7 @@ const stripBrackets = (arg: string): string =>
 
 /** Слово называет ход или выжимку, а не «всё» и не «кроме этого». */
 const isNamingWord = (word: string): boolean =>
-  !word.startsWith("-") && !/^(all|все|всё)$/i.test(word);
+  !word.startsWith("-") && !isWholeNoteWord(word);
 
 /**
  * `7`, `[7]`, `3-5 9`, `s1` → выбор; null — ни один ход не назван. Для /squeeze пусто, `all` и
@@ -57,7 +58,8 @@ const isNamingWord = (word: string): boolean =>
 export function parseDeletion(arg: string, note: Note): Selection | null {
   const selectionArg = stripBrackets(arg);
   const words = selectionArg.split(/[\s,]+/).filter(Boolean);
-  if (!words.some(isNamingWord)) return null;
+  const hasNamedBlock = words.some(isNamingWord);
+  if (!hasNamedBlock) return null;
   return parseSelection(selectionArg, note);
 }
 
@@ -65,12 +67,12 @@ export function parseDeletion(arg: string, note: Note): Selection | null {
 
 /** Выбранные ходы, которые лежат в конспекте своими блоками: по одному на вопрос с ответом. */
 function planTurns(note: Note, selection: Selection): DeletionTarget[] {
-  const textByTurn = new Map<number, string>();
-  for (const block of note.blocks) {
-    if (block.kind !== "turn" || !isSelected(block, selection)) continue;
-    if (!textByTurn.has(block.n)) textByTurn.set(block.n, block.text);
-  }
-  return [...textByTurn].map(([n, text]) => ({ kind: "turn", n, text }));
+  const turns = note.blocks.filter((block) => block.kind === "turn");
+  const chosen = turns.filter((block) => isSelected(block, selection));
+  const firstBlocks = chosen.filter(
+    (block, i) => chosen.findIndex((other) => other.n === block.n) === i,
+  );
+  return firstBlocks.map(({ n, text }) => ({ kind: "turn", n, text }));
 }
 
 /** Выбранные ходы внутри одной выжимки: со своим разделом — удалить, без него — нельзя. */
@@ -78,20 +80,18 @@ function planSummaryTurns(
   block: SummaryBlock,
   selection: Selection,
 ): DeletionPlan {
-  const targets: DeletionTarget[] = [];
-  const merged: MergedTurn[] = [];
-  const chosen = block.turns.filter((n) => selection.turns.has(n));
-  for (const n of chosen) {
-    const section = findTurnSection(block.text, n);
-    if (section === null) merged.push({ n, summaryId: block.id });
-    else
-      targets.push({
-        kind: "section",
-        n,
-        summaryId: block.id,
-        title: section.title,
-      });
-  }
+  const summaryId = block.id;
+  const chosen = block.turns
+    .filter((n) => selection.turns.has(n))
+    .map((n) => ({ n, section: findTurnSection(block.text, n) }));
+  const targets = chosen.flatMap(({ n, section }): DeletionTarget[] =>
+    section === null
+      ? []
+      : [{ kind: "section", n, summaryId, title: section.title }],
+  );
+  const merged = chosen.flatMap(({ n, section }): MergedTurn[] =>
+    section === null ? [{ n, summaryId }] : [],
+  );
   return { targets, merged };
 }
 
@@ -155,5 +155,5 @@ export function applyDeletion(note: Note, plan: DeletionPlan): Note {
     const left = applyToBlock(block, plan.targets);
     return left === null ? [] : [left];
   });
-  return { header: keepNumbers(note), blocks };
+  return { header: buildHeaderWithUsedNumbers(note), blocks };
 }

@@ -8,7 +8,7 @@
  * Как: wb просит терминал различать клавиши (протокол клавиатуры kitty, xterm modifyOtherKeys) и
  * помечать вставку (bracketed paste). `createKeyDecoder` переводит полученные последовательности
  * обратно в то, что понимает readline, а перенос строки — в `SOFT_BREAK` и \r: строка уходит в чат с
- * меткой «продолжение следует», и экран (screen.ts) склеивает её со следующей, как строку с \ в конце.
+ * меткой «продолжение следует», и ввод чата (input-reader.ts) склеивает её со следующей, как строку с \ в конце.
  */
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -259,7 +259,9 @@ export function createKeyboardInput(
   };
   stdin.on("data", (chunk: Buffer | string) => {
     clearTimeout(timer);
-    send(decoder.feed(typeof chunk === "string" ? chunk : text.write(chunk)));
+    const received = typeof chunk === "string" ? chunk : text.write(chunk);
+    const decoded = decoder.feed(received);
+    send(decoded);
     if (decoder.hasPending())
       timer = setTimeout(() => send(decoder.flush()), PENDING_MS);
   });

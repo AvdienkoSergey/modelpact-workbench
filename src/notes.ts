@@ -21,8 +21,8 @@
  *
  * Номер хода — постоянный адрес: после сжатия ходы не перенумеровываются, `[7]` — всегда один и
  * тот же ход. У выжимок свои адреса: s1, s2… После /del в шапке остаётся метка
- * `<!-- wb:last 8 s1 -->`: удалённые номера новым ходам не достаются. Скрытые комментарии `wb:` — разметка для программы,
- * остальное — обычный Markdown.
+ * `<!-- wb:last 8 s1 -->`: удалённые номера новым ходам не достаются. Скрытые комментарии `wb:` —
+ * разметка для программы, остальное — обычный Markdown.
  */
 import {
   copyFile,
@@ -274,8 +274,10 @@ function parseUsedNumbers(header: string): UsedNumbers {
  * Шапка с меткой занятых номеров: после удаления последнего хода его номер не достаётся новому.
  * Иначе `[7]` значил бы два разных хода, а запоздавшая проверка старого легла бы под новый.
  */
-export function keepNumbers(note: Note): string {
-  const mark = `<!-- wb:last ${lastTurn(note)} s${nextSummaryId(note) - 1} -->`;
+export function buildHeaderWithUsedNumbers(note: Note): string {
+  const usedTurn = lastTurn(note);
+  const usedSummary = nextSummaryId(note) - 1;
+  const mark = `<!-- wb:last ${usedTurn} s${usedSummary} -->`;
   const header = note.header.replace(USED_NUMBERS_MARK, "").trim();
   return `${header}\n\n${mark}`;
 }
@@ -433,6 +435,10 @@ const SUMMARY_WORD = /^s(\d+)$/i;
 const TURNS_WORD = /^(-)?(\d+)(?:[-–](\d+))?$/;
 const WHOLE_NOTE_WORD = /^(all|все|всё)$/i;
 
+/** `all`, `все`, `всё`: выбран весь конспект. */
+export const isWholeNoteWord = (word: string): boolean =>
+  WHOLE_NOTE_WORD.test(word);
+
 /** `s1` · `3` · `3-10` · `-7` → слово выбора; иначе ошибка с подсказкой. */
 function parseSelectionWord(word: string): SelectionWord {
   const summary = SUMMARY_WORD.exec(word);
@@ -460,7 +466,7 @@ const turnsIn = (
   );
 
 const isWholeNoteRequest = (words: readonly string[]): boolean =>
-  words.length === 0 || (words.length === 1 && WHOLE_NOTE_WORD.test(words[0]!));
+  words.length === 0 || (words.length === 1 && isWholeNoteWord(words[0]!));
 
 const turnNumbersOf = (note: Note): number[] =>
   note.blocks.flatMap((block) => (block.kind === "turn" ? [block.n] : []));
@@ -477,9 +483,7 @@ export interface SqueezeRequest {
 }
 
 const isSelectionWord = (word: string): boolean =>
-  SUMMARY_WORD.test(word) ||
-  TURNS_WORD.test(word) ||
-  WHOLE_NOTE_WORD.test(word);
+  SUMMARY_WORD.test(word) || TURNS_WORD.test(word) || isWholeNoteWord(word);
 
 /** `3`, `3-10`, `-7`, `s1`, `all` и они же через запятую: слово выбора, а не начало пожелания. */
 const isSelectionToken = (token: string): boolean =>

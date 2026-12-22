@@ -18,6 +18,7 @@ import { config, HOME } from "../config.js";
 import { paint, preview } from "../console.js";
 import {
   applyDeletion,
+  type DeletionPlan,
   type DeletionTarget,
   type MergedTurn,
   parseDeletion,
@@ -691,6 +692,28 @@ export function createChatCommands(
     }
   };
 
+  const reportNoSuchTurns = (): void =>
+    line(
+      bad("✗ таких ходов в конспекте нет"),
+      muted(" — /note покажет номера"),
+    );
+
+  /** План /del: ходы, которые отдельно не удалить, и то, что будет удалено. */
+  const showDeletionPlan = ({ targets, merged }: DeletionPlan): void => {
+    for (const turn of merged) line(...describeMerged(turn));
+    if (targets.length === 0) {
+      if (merged.length === 0) reportNoSuchTurns();
+      return;
+    }
+    line(strong("будет удалено из конспекта:"));
+    for (const target of targets) line("  ", describeTarget(target));
+  };
+
+  const askRollback = async (question: string): Promise<RollbackChoice> => {
+    const reply = await ask(accent(`${question} Y/N (Enter — нет): `), true);
+    return parseRollbackChoice(reply);
+  };
+
   /** Удалить выбранное из файла, поиска и памяти чата; копия до удаления — в notes/.history/. */
   const deleteFromNote = async (
     path: string,
@@ -747,6 +770,30 @@ export function createChatCommands(
     line("");
     if (problem !== null) line(bad(`✗ ${problem}`));
     await ctx.status();
+  };
+
+  /** Спросить, откатить ли удаление, и сделать, как ответил человек. */
+  const settleDeletion = async (
+    path: string,
+    deleted: DeletedFromNote,
+  ): Promise<void> => {
+    const choice = await askRollback("Откатить удаление?");
+    switch (choice) {
+      case "roll-back":
+        await rollBackDeletion(path, deleted);
+        return;
+      case "keep":
+        await dropBackup(deleted.backup);
+        line(muted("удаление оставлено, копия убрана"));
+        return;
+      case "no-answer":
+        // Ввод закончился (файл, труба): удаление остаётся, копия оригинала тоже.
+        return;
+      default: {
+        const unhandled: never = choice;
+        return unhandled;
+      }
+    }
   };
 
   /** Экран после отката: сжатые ходы как были и как сжать заново с пожеланием. */
@@ -958,10 +1005,7 @@ export function createChatCommands(
       const selection = parseSelection(request.selection, note);
       const selected = note.blocks.filter((b) => isSelected(b, selection));
       if (selected.length === 0) {
-        line(
-          bad("✗ таких ходов в конспекте нет"),
-          muted(" — /note покажет номера"),
-        );
+        reportNoSuchTurns();
         return;
       }
       line(muted(describeSqueezeStart(selected.length, request.wish)));
@@ -969,11 +1013,7 @@ export function createChatCommands(
       const squeezed = await squeezeNote(path, note, selected, request.wish);
       await showSqueezed(arg, squeezed, "with-backup");
 
-      const reply = await ask(
-        accent("Откатить результат сжатия? Y/N (Enter — нет): "),
-        true,
-      );
-      const choice = parseRollbackChoice(reply);
+      const choice = await askRollback("Откатить результат сжатия?");
       switch (choice) {
         case "roll-back":
           await rollBackSqueeze(path, note, squeezed);
@@ -1010,19 +1050,10 @@ export function createChatCommands(
         return;
       }
 
-      const { targets, merged } = planDeletion(note, selection);
-      for (const turn of merged) line(...describeMerged(turn));
-      if (targets.length === 0) {
-        if (merged.length === 0)
-          line(
-            bad("✗ таких ходов в конспекте нет"),
-            muted(" — /note покажет номера"),
-          );
-        return;
-      }
+      const plan = planDeletion(note, selection);
+      showDeletionPlan(plan);
+      if (plan.targets.length === 0) return;
 
-      line(strong("будет удалено из конспекта:"));
-      for (const target of targets) line("  ", describeTarget(target));
       const reply = await ask(warn("Удалить? [y/N] "));
       if (!isYesAnswer(reply)) {
         line(muted("ничего не удалено"));
@@ -1031,27 +1062,7 @@ export function createChatCommands(
 
       const deleted = await deleteFromNote(path, selection);
       await showDeleted(arg, path, deleted);
-      const rollbackReply = await ask(
-        accent("Откатить удаление? Y/N (Enter — нет): "),
-        true,
-      );
-      const choice = parseRollbackChoice(rollbackReply);
-      switch (choice) {
-        case "roll-back":
-          await rollBackDeletion(path, deleted);
-          return;
-        case "keep":
-          await dropBackup(deleted.backup);
-          line(muted("удаление оставлено, копия убрана"));
-          return;
-        case "no-answer":
-          // Ввод закончился (файл, труба): удаление остаётся, копия оригинала тоже.
-          return;
-        default: {
-          const unhandled: never = choice;
-          return unhandled;
-        }
-      }
+      await settleDeletion(path, deleted);
     },
     attach: async (arg) => {
       const paths = splitWords(arg).map((p) => resolve(expandPath(p)));

@@ -5,7 +5,7 @@
  * (workbench.ts), проверки ответа (check.ts, review.ts, auto-review.ts), экран и боковую панель.
  *
  * Как: полная проверка ответа — по /review или автоматически по правилам quality.ts. Слэш-команды —
- * в commands/chat.ts, ввод и вывод — в screen.ts.
+ * в commands/chat.ts, вывод — в screen.ts, ввод — в input-reader.ts.
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
