@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.26.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.25.0...v1.26.0) (2026-12-22)
+
+
+### Features
+
+* **notes:** /del deletes turns and summaries from a note by their numbers ([e03ba94](https://github.com/AvdienkoSergey/modelpact-workbench/commit/e03ba94d0c6c6b4341140698e8858ca0487463bd))
+* **notes:** /del deletes turns and summaries from a note by their numbers ([2c3fad8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/2c3fad8c841a4ac5371108775c553dfa404fd430))
+
+
+### Build System
+
+* **deps:** bump the dependencies group with 6 updates ([aabca68](https://github.com/AvdienkoSergey/modelpact-workbench/commit/aabca68966c2dfe02118ac525a9679e06347de08))
+* **deps:** bump the dependencies group with 6 updates ([979705c](https://github.com/AvdienkoSergey/modelpact-workbench/commit/979705c091c18f08bd51160e32998335acdc7c42))
+
 ## [1.25.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.24.1...v1.25.0) (2026-12-16)
 
 
