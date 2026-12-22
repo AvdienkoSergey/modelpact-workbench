@@ -42,6 +42,8 @@ Works on macOS, Linux and Windows. Needs Node.js 22.13 or newer and Ollama.
 
 Enter sends the question. Shift+Enter, Alt+Enter, Ctrl+J or a `\` at the end of the line
 start a new line instead, and text pasted from the clipboard stays one question.
+Backspace at the start of a line goes back to the end of the previous one, and Ctrl+C clears
+the whole unsent question.
 
 Shift+Enter needs a terminal that tells it apart from Enter. The chat asks for that itself
 (the kitty keyboard protocol and xterm `modifyOtherKeys`):

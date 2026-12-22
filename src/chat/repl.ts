@@ -126,7 +126,7 @@ import {
   withReviewWords,
 } from "../quality/config.js";
 import { guessCommand, resultLine } from "./hints.js";
-import { continuedLine, createKeyboardInput } from "./keys.js";
+import { createKeyboardInput } from "./keys.js";
 import { createChatScreen, isYesAnswer } from "./screen.js";
 import { describeStartupProblems } from "./startup.js";
 import { createRewarmer, planWarmUp, runWarmUp } from "./warmup.js";
@@ -236,13 +236,14 @@ export async function chat(
   const keyboard = tty
     ? createKeyboardInput(process.stdin, process.stdout)
     : null;
+  const input = keyboard?.input ?? process.stdin;
   const rl = createInterface({
-    input: keyboard?.input ?? process.stdin,
+    input,
     output: process.stdout,
     terminal: tty,
   });
   rl.on("close", () => keyboard?.restore());
-  const screen = createChatScreen(rl, tty);
+  const screen = createChatScreen(rl, input, tty);
   const { ask, line, write } = screen;
   const imageSupport = diagrams.detectImageSupport();
   const os = detectOs();
@@ -350,8 +351,8 @@ export async function chat(
       busy.abort();
       line("\n", warn("(прервано)"));
     } else {
-      line("\n", muted("(выход — /quit или Ctrl+D)"));
-      rl.write("", { ctrl: true, name: "u" });
+      screen.discardInput();
+      screen.aside(muted("(выход — /quit или Ctrl+D)"));
     }
   });
 
@@ -1264,21 +1265,10 @@ export async function chat(
   for (;;) {
     rewarm();
     await publish();
-    let input = await ask(accent("› "), true);
+    const input = await screen.askQuestion(accent("› "), muted("… "));
     if (input === null) {
       await keepUnsaved();
       break;
-    }
-    // Строка с \ в конце или перенесённая Shift+Enter продолжается следующей.
-    let start = continuedLine(input);
-    while (start !== null) {
-      const more = await ask(muted("… "));
-      if (more === null) {
-        input = start;
-        break;
-      }
-      input = `${start}\n${more}`;
-      start = continuedLine(input);
     }
     const trimmed = input.trim();
     if (trimmed === "") continue;

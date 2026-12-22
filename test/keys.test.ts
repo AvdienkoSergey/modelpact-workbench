@@ -6,10 +6,13 @@
  * прерывать ответ.
  */
 import { strict as assert } from "node:assert";
+import { once } from "node:events";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 import {
   continuedLine,
+  createKeyboardInput,
   createKeyDecoder,
   legacyKey,
   SOFT_BREAK,
@@ -45,6 +48,15 @@ test("клавиши kitty становятся привычными байта�
   assert.equal(decode("\x1b[99;5u"), "\x03");
 });
 
+test("Ctrl и Alt при русской раскладке работают как при латинской", () => {
+  assert.equal(decode("\x1b[1089;5u"), "\x03", "Ctrl+С в Ghostty");
+  assert.equal(decode("\x1b[27;5;1089~"), "\x03", "Ctrl+С в xterm и tmux");
+  assert.equal(decode("\x1b[1074;5u"), "\x04", "Ctrl+В — Ctrl+D");
+  assert.equal(decode("\x1b[1086;5u"), BREAK, "Ctrl+О — Ctrl+J");
+  assert.equal(decode("\x1b[1080;3u"), "\x1bb", "Alt+И — Alt+B");
+  assert.equal(decode("\x1b[1089;1u"), "с", "без модификатора — сама буква");
+});
+
 test("стрелки и прочие последовательности проходят как есть", () => {
   assert.equal(decode("\x1b[A\x1b[1;5D\x1bOH"), "\x1b[A\x1b[1;5D\x1bOH");
 });
@@ -72,4 +84,19 @@ test("строка с \\ или меткой переноса продолжае
   assert.equal(continuedLine("первая\\"), "первая");
   assert.equal(continuedLine(`первая${SOFT_BREAK}`), "первая");
   assert.equal(continuedLine("последняя"), null);
+});
+
+test("readline получает вставку по одному символу: иначе он не считает ряды экрана", async () => {
+  const stdin = Object.assign(new PassThrough(), { setRawMode: () => true });
+  const stdout = new PassThrough();
+  const { input, restore } = createKeyboardInput(
+    stdin as unknown as Parameters<typeof createKeyboardInput>[0],
+    stdout as unknown as NodeJS.WriteStream,
+  );
+  const received: string[] = [];
+  input.on("data", (chunk: string) => received.push(chunk));
+  stdin.end("\x1b[200~шар\rик\x1b[201~");
+  await once(input, "end");
+  restore();
+  assert.deepEqual(received, ["ш", "а", "р", SOFT_BREAK, "\r", "и", "к"]);
 });
