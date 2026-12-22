@@ -100,21 +100,6 @@ const LATEX: Record<string, string> = {
   quad: " ",
   qquad: "  ",
 };
-const SUPERSCRIPT: Record<string, string> = {
-  "0": "⁰",
-  "1": "¹",
-  "2": "²",
-  "3": "³",
-  "4": "⁴",
-  "5": "⁵",
-  "6": "⁶",
-  "7": "⁷",
-  "8": "⁸",
-  "9": "⁹",
-  "-": "⁻",
-  "+": "⁺",
-  n: "ⁿ",
-};
 const SUBSCRIPT: Record<string, string> = {
   "0": "₀",
   "1": "₁",
@@ -149,20 +134,24 @@ function replaceFractions(math: string): string {
   return text;
 }
 
-/** `^{23}` → `²³`, если у каждого знака есть надстрочная форма; иначе уходят только скобки (`^{ab}` → `^ab`). */
-function toScript(
-  content: string,
-  table: Record<string, string>,
-  marker: "^" | "_",
-): string {
-  const chars = [...content];
-  const convertible = chars.every((c) => table[c] !== undefined);
-  return convertible
-    ? chars.map((c) => table[c]).join("")
-    : `${marker}${content}`;
+/**
+ * `^{18}` → `^18`: обычными цифрами, а не мелкими `¹⁸`. Показатель из нескольких частей берётся
+ * в скобки, иначе не видно, где он кончается: `e^{-t/RC}` → `e^(-t/RC)`.
+ */
+const toPower = (exponent: string): string =>
+  /^(?:.|[-+−]?[\p{L}\d.,]+)$/u.test(exponent)
+    ? `^${exponent}`
+    : `^(${exponent})`;
+
+/** `_{12}` → `₁₂`, если индекс из цифр; иначе уходят только скобки (`_{CC}` → `_CC`). */
+function toSubscript(index: string): string {
+  const chars = [...index];
+  return chars.every((c) => SUBSCRIPT[c] !== undefined)
+    ? chars.map((c) => SUBSCRIPT[c]).join("")
+    : `_${index}`;
 }
 
-/** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10³ Ω`. */
+/** `\frac{U}{R} \cdot 10^{3}\,\Omega` → `U/R · 10^3 Ω`. */
 export function latexToText(math: string): string {
   const text = replaceFractions(math)
     .replace(
@@ -173,17 +162,17 @@ export function latexToText(math: string): string {
     .replace(/\\(left|right|big|Big)\b\s*/g, "")
     .replace(/\\[,;:!]/g, " ")
     .replace(/\\%/g, "%")
-    .replace(/\^\s*\\circ/g, "°")
+    .replace(/\^\s*(?:\\circ|\{\s*\\circ\s*\})/g, "°")
     .replace(/\\([A-Za-z]+)/g, (whole, name: string) => LATEX[name] ?? whole)
     .replace(
       /\^\{([^{}]*)\}|\^(\S)/g,
       (_, group: string | undefined, one: string | undefined) =>
-        toScript(group ?? one ?? "", SUPERSCRIPT, "^"),
+        toPower(group ?? one ?? ""),
     )
     .replace(
       /_\{([^{}]*)\}|_([0-9])/g,
       (_, group: string | undefined, one: string | undefined) =>
-        toScript(group ?? one ?? "", SUBSCRIPT, "_"),
+        toSubscript(group ?? one ?? ""),
     )
     .replace(/[{}]/g, "")
     .replace(/ {2,}/g, " ");
