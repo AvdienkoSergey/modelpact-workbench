@@ -128,14 +128,22 @@ const SUBSCRIPT: Record<string, string> = {
   "9": "₉",
 };
 
-/** Вложенные `\frac` раскрываются изнутри наружу; трёх проходов хватает. */
+/** Содержимое скобок команды; внутри бывают свои скобки, до двух уровней: `10^{18}`, `\frac{1}{x^{2}}`. */
+const BRACED = String.raw`\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}`;
+const FRACTION_RE = new RegExp(
+  String.raw`\\[dt]?frac\s*${BRACED}\s*${BRACED}`,
+  "g",
+);
+const ROOT_RE = new RegExp(String.raw`\\sqrt\s*${BRACED}`, "g");
+
+/** Вложенные `\frac` раскрываются снаружи внутрь; трёх проходов хватает. */
 function replaceFractions(math: string): string {
   const operand = (text: string): string =>
     text.length > 1 ? `(${text})` : text;
   let text = math;
   for (let pass = 0; pass < 3; pass++)
     text = text.replace(
-      /\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
+      FRACTION_RE,
       (_, a: string, b: string) => `${operand(a)}/${operand(b)}`,
     );
   return text;
@@ -161,7 +169,7 @@ export function latexToText(math: string): string {
       /\\(?:text|mathrm|mathbf|mathit|operatorname|textbf|mbox)\s*\{([^{}]*)\}/g,
       "$1",
     )
-    .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
+    .replace(ROOT_RE, "√($1)")
     .replace(/\\(left|right|big|Big)\b\s*/g, "")
     .replace(/\\[,;:!]/g, " ")
     .replace(/\\%/g, "%")
@@ -299,6 +307,12 @@ function readEmphasis(b: string, i: number, state: InlineState): Token {
     : char(ch);
 }
 
+/**
+ * Сколько знаков после `$` ждать закрывающего: дальше это цена, а не формула. В ответах gemma расчёт
+ * с подстановкой чисел занимал до 114 знаков; при пределе 80 он печатался сырым LaTeX.
+ */
+const MAX_MATH_LENGTH = 200;
+
 /** `$…$` или `$$…$$` внутри одной строки → символы; «$5 и $10» остаётся как есть. */
 function readMath(b: string, i: number, state: InlineState): Token {
   const doubled = b[i + 1] === "$";
@@ -313,7 +327,7 @@ function readMath(b: string, i: number, state: InlineState): Token {
       ? { kind: "text", text: latexToText(inner), size: open + close + open }
       : char("$");
   }
-  const mayClose = !state.final && nl < 0 && rest.length < 80;
+  const mayClose = !state.final && nl < 0 && rest.length < MAX_MATH_LENGTH;
   return mayClose ? WAIT : char("$");
 }
 

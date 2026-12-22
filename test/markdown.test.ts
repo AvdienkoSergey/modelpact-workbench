@@ -39,6 +39,27 @@ test("LaTeX turns into plain symbols", () => {
   assert.equal(latexToText("V_{CC} \\approx 5\\text{ В}"), "V_CC ≈ 5 В");
 });
 
+test("fractions and roots with powers inside keep their numerator and denominator", () => {
+  assert.equal(
+    latexToText("F_{new} = \\frac{9 \\cdot 10^{18}}{10^2} = 9 \\cdot 10^{16}"),
+    "F_new = (9 · 10¹⁸)/(10²) = 9 · 10¹⁶",
+  );
+  assert.equal(
+    latexToText("\\sqrt{\\frac{G \\cdot 10^{-11}}{k}}"),
+    "√((G · 10⁻¹¹)/k)",
+  );
+  assert.equal(latexToText("\\frac{\\frac{a^{2}}{b}}{c}"), "((a²)/b)/c");
+});
+
+test("a long calculation in dollars is a formula too, even when it comes in pieces", () => {
+  const formula =
+    "$V = \\frac{4}{3}\\pi R^3 = \\frac{4}{3} \\cdot 3,14 \\cdot (25 \\cdot 10^{-6})^3 \\approx 6,54 \\cdot 10^{-14} \\text{ м}^3$";
+  assert.equal(
+    render(formula).trim(),
+    "V = 4/3π R³ = 4/3 · 3,14 · (25 · 10⁻⁶)³ ≈ 6,54 · 10⁻¹⁴ м³",
+  );
+});
+
 test("headings, bold, lists and formulas without markup — for any split into pieces", () => {
   const text =
     "### Схема реле\n* **Катушка**: Вывод 1 $\\rightarrow$ Вывод 2\n*Примечание:* цена $5 и $10, `GPIO5`\n";
