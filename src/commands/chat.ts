@@ -16,9 +16,16 @@ import { type ChatScreen, isYesAnswer } from "../chat/screen.js";
 import type { Workbench } from "../chat/workbench.js";
 import { config, HOME } from "../config.js";
 import { paint, preview } from "../console.js";
+import {
+  applyDeletion,
+  type DeletionTarget,
+  type MergedTurn,
+  parseDeletion,
+  planDeletion,
+} from "../delete-turns.js";
 import * as diagrams from "../diagrams/index.js";
 import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
-import { indexFile, indexProjectReadme } from "../kb/ingest.js";
+import { indexFile, indexProjectReadme, keyFor } from "../kb/ingest.js";
 import { cite, isNote } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import {
@@ -38,6 +45,7 @@ import {
   readNote,
   replaceWithSummary,
   restoreBackup,
+  type Selection,
   toScreenText,
   titleFromFirstQuestion,
   verdictMark,
@@ -277,6 +285,37 @@ function findDrawnImages(
   const fresh = imageLinksIn(summary).filter((link) => !old.has(link));
   return fresh.map((link) => resolve(dirname(notePath), link));
 }
+
+/** Строка «что будет удалено» для вопроса /del. */
+function describeTarget(target: DeletionTarget): Line {
+  switch (target.kind) {
+    case "turn":
+      return [
+        strong(`[${target.n}]`),
+        plain(`  ${preview(previewText(target.text), 70)}`),
+      ];
+    case "summary":
+      return noteBlockLabel(target.block);
+    case "section":
+      return [
+        strong(`[${target.n}]`),
+        plain(`  ${target.title}`),
+        muted(` — раздел выжимки [s${target.summaryId}]`),
+      ];
+    default: {
+      const unhandled: never = target;
+      return unhandled;
+    }
+  }
+}
+
+/** Почему ход не удалить отдельно и что можно сделать вместо этого. */
+const describeMerged = ({ n, summaryId }: MergedTurn): Part[] => [
+  warn(`! [${n}] пересказан в [s${summaryId}] вместе с другими ходами`),
+  muted(
+    ` — удалить всю выжимку: /del s${summaryId}, переписать её: /squeeze s${summaryId} убери …`,
+  ),
+];
 
 /** Адрес блока конспекта для схем: ход или выжимка. */
 const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
@@ -627,6 +666,45 @@ export function createChatCommands(
     await ctx.status();
   };
 
+  /**
+   * Обновить конспект в поиске. Без эмбеддингов его не переиндексировать; тогда он уходит из индекса
+   * целиком: лучше не найти конспект, чем найти удалённое.
+   */
+  const reindexAfterDeletion = async (path: string): Promise<void> => {
+    try {
+      await indexFile(store, path);
+    } catch (error) {
+      store.remove(keyFor(path));
+      line(
+        warn(`! конспект убран из поиска: ${describeError(error)}`),
+        muted(" — /index вернёт его"),
+      );
+    }
+  };
+
+  /** Удалить выбранное из файла, поиска и памяти чата; копия до удаления — в notes/.history/. */
+  const deleteFromNote = async (
+    path: string,
+    selection: Selection,
+  ): Promise<void> => {
+    // Файл читается заново: пока человек отвечал, фоновая проверка могла дописать в него замечания.
+    const note = await readNote(path);
+    const plan = planDeletion(note, selection);
+    const updated = applyDeletion(note, plan);
+
+    const backup = await backupNote(path);
+    await writeNote(path, updated);
+    await reindexAfterDeletion(path);
+    // Среди найденного раньше могут быть удалённые ходы: /use отдал бы их модели.
+    lastHits = [];
+
+    const { problem } = await openNote(path, updated);
+    line(good("✓ удалено; номера остальных ходов прежние"));
+    line(muted(`  копия до удаления: ${backup.slice(HOME.length + 1)}`));
+    if (problem !== null) line(bad(`✗ ${problem}`));
+    await ctx.status();
+  };
+
   /** Экран после отката: сжатые ходы как были и как сжать заново с пожеланием. */
   const showRolledBack = async (
     selected: readonly NoteBlock[],
@@ -820,6 +898,9 @@ export function createChatCommands(
           "сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7), /squeeze s1 12 (выжимка и ход), /squeeze (всё); после номеров — пожелание к выжимке",
         ),
       );
+      line(
+        muted("удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку)"),
+      );
     },
     squeeze: async (arg) => {
       if (bench.note === null) {
@@ -866,6 +947,44 @@ export function createChatCommands(
           return unhandled;
         }
       }
+    },
+    del: async (arg) => {
+      if (bench.note === null) {
+        line(muted("сначала откройте конспект: /open <номер> или /save"));
+        return;
+      }
+      await ctx.saveIfUnsaved();
+      const path = bench.note.path;
+      const note = await readNote(path);
+      const selection = parseDeletion(arg, note);
+      if (selection === null) {
+        line(
+          muted(
+            "что удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку) — номера покажет /note",
+          ),
+        );
+        return;
+      }
+
+      const { targets, merged } = planDeletion(note, selection);
+      for (const turn of merged) line(...describeMerged(turn));
+      if (targets.length === 0) {
+        if (merged.length === 0)
+          line(
+            bad("✗ таких ходов в конспекте нет"),
+            muted(" — /note покажет номера"),
+          );
+        return;
+      }
+
+      line(strong("будет удалено из конспекта:"));
+      for (const target of targets) line("  ", describeTarget(target));
+      const reply = await ask(warn("Удалить? [y/N] "));
+      if (!isYesAnswer(reply)) {
+        line(muted("ничего не удалено"));
+        return;
+      }
+      await deleteFromNote(path, selection);
     },
     attach: async (arg) => {
       const paths = splitWords(arg).map((p) => resolve(expandPath(p)));

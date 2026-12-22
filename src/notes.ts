@@ -20,7 +20,8 @@
  *   …
  *
  * Номер хода — постоянный адрес: после сжатия ходы не перенумеровываются, `[7]` — всегда один и
- * тот же ход. У выжимок свои адреса: s1, s2… Скрытые комментарии `wb:` — разметка для программы,
+ * тот же ход. У выжимок свои адреса: s1, s2… После /del в шапке остаётся метка
+ * `<!-- wb:last 8 s1 -->`: удалённые номера новым ходам не достаются. Скрытые комментарии `wb:` — разметка для программы,
  * остальное — обычный Markdown.
  */
 import {
@@ -254,9 +255,37 @@ export const renderNote = (note: Note): string =>
 const lastTurnOf = (block: Block): number =>
   block.kind === "turn" ? block.n : Math.max(0, ...block.turns);
 
-/** Последний номер хода в конспекте (с выжимками). */
+/** Последние занятые номера: хода и выжимки. */
+interface UsedNumbers {
+  readonly turn: number;
+  readonly summary: number;
+}
+
+const USED_NUMBERS_MARK = /<!-- wb:last (\d+) s(\d+) -->/;
+
+/** Номера, занятые до удаления (`/del`), — из метки в шапке; ничего не удаляли — нули. */
+function parseUsedNumbers(header: string): UsedNumbers {
+  const mark = USED_NUMBERS_MARK.exec(header);
+  if (mark === null) return { turn: 0, summary: 0 };
+  return { turn: Number(mark[1]), summary: Number(mark[2]) };
+}
+
+/**
+ * Шапка с меткой занятых номеров: после удаления последнего хода его номер не достаётся новому.
+ * Иначе `[7]` значил бы два разных хода, а запоздавшая проверка старого легла бы под новый.
+ */
+export function keepNumbers(note: Note): string {
+  const mark = `<!-- wb:last ${lastTurn(note)} s${nextSummaryId(note) - 1} -->`;
+  const header = note.header.replace(USED_NUMBERS_MARK, "").trim();
+  return `${header}\n\n${mark}`;
+}
+
+/** Последний номер хода в конспекте (с выжимками и удалёнными ходами). */
 export const lastTurn = (note: Note): number =>
-  note.blocks.reduce((max, block) => Math.max(max, lastTurnOf(block)), 0);
+  note.blocks.reduce(
+    (max, block) => Math.max(max, lastTurnOf(block)),
+    parseUsedNumbers(note.header).turn,
+  );
 
 /** Сообщения → нумерованные ходы с `first`. Ход = вопрос + ответ под одним номером. */
 export function toBlocks(
@@ -507,7 +536,7 @@ export const isSelected = (block: Block, selection: Selection): boolean =>
 export const nextSummaryId = (note: Note): number =>
   note.blocks.reduce(
     (max, block) => (block.kind === "summary" ? Math.max(max, block.id) : max),
-    0,
+    parseUsedNumbers(note.header).summary,
   ) + 1;
 
 function buildSummary(
