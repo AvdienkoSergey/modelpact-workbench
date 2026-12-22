@@ -198,11 +198,16 @@ test("a number the note does not have gives an empty plan", () => {
 });
 
 /** Команда /del на настоящем файле; чат, экран и поиск — заглушки. */
-async function runDel(arg: string, reply: string, indexWorks = true) {
+async function runDel(
+  arg: string,
+  replies: readonly string[],
+  indexWorks = true,
+) {
   const dir = await mkdtemp(join(tmpdir(), "wb-del-"));
   const path = join(dir, "note.md");
   await writeFile(path, SOURCE);
 
+  const answers = [...replies];
   const printed: string[] = [];
   const history: string[] = [];
   const removedFromIndex: string[] = [];
@@ -211,6 +216,7 @@ async function runDel(arg: string, reply: string, indexWorks = true) {
       note: { path, saved: 0 },
       historyBudget: () => 100_000,
       start: (messages: readonly { content: string }[]) => {
+        history.length = 0;
         history.push(...messages.map((m) => m.content));
         return Promise.resolve(null);
       },
@@ -225,10 +231,12 @@ async function runDel(arg: string, reply: string, indexWorks = true) {
     },
     screen: {
       line: (...parts: unknown[]) => printed.push(JSON.stringify(parts)),
-      ask: () => Promise.resolve(reply),
+      clear: () => undefined,
+      ask: () => Promise.resolve(answers.shift() ?? null),
     },
     saveIfUnsaved: () => Promise.resolve(),
     status: () => Promise.resolve(),
+    printMarkdown: (text: string) => printed.push(text),
   } as unknown as ChatContext;
   await createChatCommands(context).del!(arg);
 
@@ -247,7 +255,7 @@ async function runDel(arg: string, reply: string, indexWorks = true) {
 }
 
 test("/del asks first: «n» leaves the file as it was", async () => {
-  const result = await runDel("5", "");
+  const result = await runDel("5", [""]);
   assert.equal(result.saved, SOURCE);
   assert.deepEqual(result.backups, []);
   assert.match(result.screen, /вопрос пять/);
@@ -255,7 +263,7 @@ test("/del asks first: «n» leaves the file as it was", async () => {
 });
 
 test("/del after «y»: the turn is gone from the file and from the model's history", async () => {
-  const result = await runDel("5", "y");
+  const result = await runDel("5", ["y"]);
   assert.doesNotMatch(result.saved, /вопрос пять|ответ пять/);
   assert.doesNotMatch(result.history, /вопрос пять|ответ пять/);
   assert.match(result.history, /ответ шесть/);
@@ -264,7 +272,30 @@ test("/del after «y»: the turn is gone from the file and from the model's hist
 });
 
 test("/del without embeddings takes the note out of search instead of leaving the deleted turn there", async () => {
-  const result = await runDel("5", "y", false);
+  const result = await runDel("5", ["y"], false);
   assert.equal(result.removedFromIndex.length, 1);
   assert.match(result.screen, /убран из поиска/);
+});
+
+test("/del prints the note without the deleted turn before asking to roll back", async () => {
+  const { screen } = await runDel("5", ["y"]);
+  const afterDeletion = screen.slice(screen.indexOf("› /del 5"));
+  assert.match(afterDeletion, /ответ шесть/);
+  assert.doesNotMatch(afterDeletion, /ответ пять/);
+});
+
+test("/del, then «y» to roll back: the file, the chat and the screen have the turn again", async () => {
+  const result = await runDel("3 5", ["y", "y"]);
+  assert.equal(result.saved, SOURCE);
+  assert.match(result.history, /ответ пять/);
+  assert.deepEqual(result.backups, []);
+  const restored = result.screen.slice(result.screen.indexOf("отменено"));
+  assert.match(restored, /Проводники[^]*ответ пять/);
+  assert.doesNotMatch(restored, /ответ шесть/);
+});
+
+test("/del, then Enter: the deletion stays and the copy is gone", async () => {
+  const result = await runDel("5", ["y", ""]);
+  assert.doesNotMatch(result.saved, /ответ пять/);
+  assert.deepEqual(result.backups, []);
 });
