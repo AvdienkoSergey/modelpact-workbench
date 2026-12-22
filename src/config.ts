@@ -143,7 +143,7 @@ export const config = {
   /** Потолок длины одного ответа в токенах (num_predict, рассуждения включены): WB_MAX_TOKENS, 0 — без потолка. */
   maxTokens:
     env.WB_MAX_TOKENS === "0" ? 0 : parsePositive(env.WB_MAX_TOKENS, 8_192),
-  /** Сколько копий конспекта держать в notes/.history (копия делается перед /squeeze и правкой): WB_NOTE_BACKUPS. */
+  /** Сколько копий конспекта держать в notes/.history (копия делается перед /squeeze, /del и правкой): WB_NOTE_BACKUPS. */
   noteBackups: parsePositive(env.WB_NOTE_BACKUPS, 5),
   /** Проверка конспекта облачной моделью (/review-note): какая модель и где claude. */
   review: {

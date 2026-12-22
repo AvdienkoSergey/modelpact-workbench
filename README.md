@@ -26,7 +26,7 @@ Built on [modelpact](https://github.com/AvdienkoSergey/modelpact),
 - Chat with a local model, with native tool calls, streaming and a context counter.
 - A knowledge base: PDF and text files → chunks → `bge-m3` embeddings → SQLite
   (`node:sqlite`) → cosine search. Tables of contents and a knowledge graph of the books.
-- Notes and projects: `/save`, `/squeeze`, a project folder with a README template.
+- Notes and projects: `/save`, `/squeeze`, `/del`, a project folder with a README template.
 - Answer checks: every number with a unit needs a source (layer 1, code); a second model
   looks for errors in meaning (layer 2, local or cloud through `claude -p` or an
   OpenAI-compatible server).
