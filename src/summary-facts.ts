@@ -224,6 +224,54 @@ const describeQuestions = (questions: readonly Question[]): string =>
 const describeSources = (sources: readonly CitedFile[]): string =>
   sources.map((f) => `- ${f.path}: стр. ${f.pages.join(", ")}`).join("\n");
 
+/** Страницы `cited` без тех, на которые ссылается `rest`. */
+function subtractPages(
+  cited: readonly CitedFile[],
+  rest: readonly CitedFile[],
+): CitedFile[] {
+  const pagesOf = (path: string): readonly number[] =>
+    rest.find((file) => file.path === path)?.pages ?? [];
+  return cited
+    .map(({ path, pages }) => ({
+      path,
+      pages: pages.filter((page) => !pagesOf(path).includes(page)),
+    }))
+    .filter((file) => file.pages.length > 0);
+}
+
+/**
+ * Разделы кода после удаления хода `n`, чей раздел `removed` уже вырезан из `text`: без его вопроса
+ * и без страниц, на которые ссылался только он. Страницы, которых нет ни в одной ссылке, остаются:
+ * чьи они, не узнать.
+ */
+export function dropTurnFacts(
+  text: string,
+  n: number,
+  removed: string,
+): string {
+  const questions = parseQuestionLines(findSection(text, QUESTIONS_HEADING));
+  const keptQuestions = questions.filter((question) => question.n !== n);
+
+  const sources = parseSourceLines(findSection(text, SOURCES_HEADING));
+  const paths = sources.map((file) => file.path);
+  const citedByRemoved = findCitedFiles(removed, paths, sources);
+  const citedByRest = findCitedFiles(text, paths, sources);
+  const orphaned = subtractPages(citedByRemoved, citedByRest);
+  const keptSources = subtractPages(sources, orphaned);
+
+  const withQuestions = replaceSection(
+    text,
+    QUESTIONS_HEADING,
+    describeQuestions(keptQuestions),
+  );
+  const withSources = replaceSection(
+    withQuestions,
+    SOURCES_HEADING,
+    describeSources(keptSources),
+  );
+  return collapseBlankLines(withSources);
+}
+
 // ── Текст для модели и её ответ ─────────────────────────────────────────────
 
 export const isHeading = (line: string): boolean => /^#{1,4} /.test(line);
@@ -237,6 +285,18 @@ export function dropSection(text: string, heading: string): string {
     if (!inside) kept.push(line);
   }
   return kept.join("\n");
+}
+
+/** Раздел `#### Заголовок` с новым телом; пустое тело — раздела больше нет. */
+export function replaceSection(
+  text: string,
+  heading: string,
+  body: string,
+): string {
+  const current = findSection(text, heading);
+  if (current === "") return text;
+  const section = body === "" ? "" : `${heading}\n\n${body}\n\n`;
+  return text.replace(`${heading}\n${current}`, () => section);
 }
 
 export const collapseBlankLines = (text: string): string =>

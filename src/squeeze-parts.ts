@@ -17,8 +17,10 @@ import {
   buildSummaryPromptText,
   collapseBlankLines,
   dropSection,
+  dropTurnFacts,
   findSection,
   isHeading,
+  replaceSection,
 } from "./summary-facts.js";
 
 const DIAGRAMS_HEADING = "#### Схемы";
@@ -231,3 +233,46 @@ export const appendPreviousDiagrams = (
   diagrams === ""
     ? text
     : `${text.trim()}\n\n${DIAGRAMS_HEADING}\n\n${diagrams}`;
+
+// ── Ход внутри выжимки ──────────────────────────────────────────────────────
+
+/** Раздел `### [7] Тема` в выжимке: тема и текст вместе с заголовком. */
+export interface TurnSection {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** Раздел хода `n` до следующего заголовка; null — ход пересказан вместе с другими. */
+export function findTurnSection(text: string, n: number): TurnSection | null {
+  const lines = text.split("\n");
+  const heading = `### [${n}]`;
+  const start = lines.findIndex((line) => line.startsWith(heading));
+  if (start < 0) return null;
+  const length = lines.slice(start + 1).findIndex(isHeading);
+  const end = length < 0 ? lines.length : start + 1 + length;
+  return {
+    title: lines[start]!.slice(heading.length).trim(),
+    text: lines.slice(start, end).join("\n"),
+  };
+}
+
+/** Записи раздела «Схемы» без схем хода `n`: каждая начинается строкой «Из хода [7]:». */
+function dropTurnDiagrams(diagrams: string, n: number): string {
+  const entries = diagrams.split(/^(?=Из (?:хода|выжимки) \[s?\d+\]:)/m);
+  const kept = entries.filter((entry) => !entry.startsWith(`Из хода [${n}]:`));
+  return kept.join("").trim();
+}
+
+/** Выжимка без хода `n`: без его раздела, вопроса, схем и страниц, на которые ссылался только он. */
+export function cutTurnSection(text: string, n: number): string {
+  const section = findTurnSection(text, n);
+  if (section === null) return text;
+  const withoutSection = text.replace(section.text, () => "");
+  const diagrams = findSection(withoutSection, DIAGRAMS_HEADING);
+  const withoutDiagrams = replaceSection(
+    withoutSection,
+    DIAGRAMS_HEADING,
+    dropTurnDiagrams(diagrams, n),
+  );
+  return dropTurnFacts(withoutDiagrams, n, section.text);
+}
