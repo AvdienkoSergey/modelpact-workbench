@@ -8,7 +8,7 @@
  * Как: wb просит терминал различать клавиши (протокол клавиатуры kitty, xterm modifyOtherKeys) и
  * помечать вставку (bracketed paste). `createKeyDecoder` переводит полученные последовательности
  * обратно в то, что понимает readline, а перенос строки — в `SOFT_BREAK` и \r: строка уходит в чат с
- * меткой «продолжение следует», и цикл чата склеивает её со следующей, как строку с \ в конце.
+ * меткой «продолжение следует», и экран (screen.ts) склеивает её со следующей, как строку с \ в конце.
  */
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
@@ -235,8 +235,10 @@ export function createKeyboardInput(
     setRawMode: (mode: boolean) => stdin.setRawMode(mode),
   });
   let timer: NodeJS.Timeout | undefined;
+  // По одному символу: кусок длиннее символа readline печатает, не считая ряды экрана, и после
+  // вставки длинной строки первое же стирание двоит её на экране.
   const send = (output: string): void => {
-    if (output !== "") input.write(output);
+    for (const char of output) input.write(char);
   };
   stdin.on("data", (chunk: Buffer | string) => {
     clearTimeout(timer);

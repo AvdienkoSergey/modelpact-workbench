@@ -6,10 +6,13 @@
  * прерывать ответ.
  */
 import { strict as assert } from "node:assert";
+import { once } from "node:events";
+import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
 import {
   continuedLine,
+  createKeyboardInput,
   createKeyDecoder,
   legacyKey,
   SOFT_BREAK,
@@ -72,4 +75,19 @@ test("строка с \\ или меткой переноса продолжае
   assert.equal(continuedLine("первая\\"), "первая");
   assert.equal(continuedLine(`первая${SOFT_BREAK}`), "первая");
   assert.equal(continuedLine("последняя"), null);
+});
+
+test("readline получает вставку по одному символу: иначе он не считает ряды экрана", async () => {
+  const stdin = Object.assign(new PassThrough(), { setRawMode: () => true });
+  const stdout = new PassThrough();
+  const { input, restore } = createKeyboardInput(
+    stdin as unknown as Parameters<typeof createKeyboardInput>[0],
+    stdout as unknown as NodeJS.WriteStream,
+  );
+  const received: string[] = [];
+  input.on("data", (chunk: string) => received.push(chunk));
+  stdin.end("\x1b[200~шар\rик\x1b[201~");
+  await once(input, "end");
+  restore();
+  assert.deepEqual(received, ["ш", "а", "р", SOFT_BREAK, "\r", "и", "к"]);
 });
