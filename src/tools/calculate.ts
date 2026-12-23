@@ -5,11 +5,8 @@
  * посчитать, и модель считала в уме, ошибаясь в степенях десяти. Формулу составляет модель, а
  * число получает код (math/expression.ts).
  */
-import {
-  evaluateExpression,
-  formatNumber,
-  FUNCTION_HELP,
-} from "../math/expression.js";
+import { formatNumber, FUNCTION_HELP } from "../math/expression.js";
+import { evaluateInUnit } from "../math/formula.js";
 import {
   defineTool,
   objectSchema,
@@ -49,20 +46,18 @@ export const calculateTool: ToolSpec = defineTool({
       },
       unit: {
         type: "string",
-        description: "единица результата, например Н, мА, °",
+        description:
+          "единица результата, например Н, мА, °; угол выйдет в ней же",
       },
     },
     required: ["expression"],
   }),
   run: (args) => {
     const expression = requireString(args.expression, "expression");
-    const result = evaluateExpression(expression);
+    const unit = readOptionalString(args.unit);
+    const result = evaluateInUnit(expression, unit ?? "");
     if (result.kind === "invalid")
       throw new Error(`${result.reason}. Вызови calculate ещё раз`);
-    return describeCalculation(
-      expression,
-      result.value,
-      readOptionalString(args.unit),
-    );
+    return describeCalculation(expression, result.value, unit);
   },
 });

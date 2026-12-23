@@ -19,10 +19,11 @@ import type { AskLayer } from "../src/chat/layers.js";
 import {
   buildSolutionFixRequest,
   checkSolution,
+  chooseStrictness,
   describeVerdict,
+  findFormulaLeft,
   findMissingAnswers,
   findSolutionProblem,
-  isCalculationTask,
   judgeSolutionFix,
   parseSolution,
 } from "../src/chat/solution.js";
@@ -41,19 +42,62 @@ const factsWith = (answer: string): TurnFacts => ({
   answer,
 });
 
+const given = (
+  symbol: string,
+  expression: string,
+  unit: string,
+  origin = "условие",
+) => ({ symbol, name: symbol, expression, unit, origin });
+
 const solutionJson = (expression: string): string =>
   JSON.stringify({
     solvable: "да",
     method: "равновесие: tg α = F/mg",
-    steps: [{ name: "сила", expression: "9*10^9*(10^-8)^2/0.1^2", unit: "Н" }],
-    answers: [{ name: "угол", expression, unit: "°" }],
+    given: [
+      given("q", "10^-8", "Кл"),
+      given("r", "0.1", "м"),
+      given("m", "0.0001", "кг"),
+      given("k", "9*10^9", "Н·м²/Кл²", "постоянная"),
+      given("g", "9.81", "м/с²", "постоянная"),
+    ],
+    steps: [{ symbol: "F", name: "сила", expression: "k*q^2/r^2", unit: "Н" }],
+    answers: [{ symbol: "a", name: "угол", expression, unit: "°" }],
   });
 
-const RIGHT = solutionJson("deg(arctg(9*10^-5/(0.0001*9.81)))");
-const OTHER = solutionJson("deg(arctg(9*10^-5/(0.0002*9.81)))");
+const RIGHT = solutionJson("arctg(F/(m*g))");
+const OTHER = solutionJson("arctg(F/(2*m*g))");
+
+/** Как слой переписал формулы ответа; `line` — строка ответа с формулой угла. */
+const readingJson = (line: string, expression: string): string =>
+  JSON.stringify({
+    formulas: [
+      {
+        symbol: "a",
+        name: "угол",
+        quote: line,
+        expression,
+        unit: "°",
+        stated: "",
+        asked: "a",
+      },
+    ],
+    approximation: "",
+  });
+
+const SINE_ANSWER = "sin a = k·q²/(r²·m·g), угол 5,26°";
+const TANGENT_ANSWER = "tg a = k·q²/(r²·m·g), угол 5,24°";
+const SINE_READING = readingJson(
+  "sin a = k·q²/(r²·m·g)",
+  "arcsin(k*q^2/r^2/(m*g))",
+);
+const TANGENT_READING = readingJson(
+  "tg a = k·q²/(r²·m·g)",
+  "arctg(k*q^2/r^2/(m*g))",
+);
 const NOT_A_TASK = JSON.stringify({
   solvable: "нет",
   method: "",
+  given: [],
   steps: [],
   answers: [],
 });
@@ -64,15 +108,31 @@ const SONNET: CloudLink = { kind: "claude", model: "sonnet" };
 const OPUS: CloudLink = { kind: "claude", model: "opus" };
 const LAYERS = [LOCAL, SONNET, OPUS];
 
+/** Решение и чтение формул — два разных запроса одному слою. */
+interface LayerScript {
+  readonly solution: string;
+  readonly reading: string;
+}
+
+const isReadingRequest = (system: string): boolean =>
+  system.startsWith("Ты переписываешь формулы");
+
 /** Слои с готовыми ответами; без ответа слой недоступен. `asked` — кого и о чём спросили. */
-function scriptLayers(answers: Readonly<Record<string, string>>): {
+function scriptLayers(
+  answers: Readonly<Record<string, string | LayerScript>>,
+): {
   readonly ask: AskLayer;
   readonly asked: { readonly model: string; readonly prompt: string }[];
 } {
   const asked: { model: string; prompt: string }[] = [];
   const ask: AskLayer = (layer, request) => {
     asked.push({ model: layer.model, prompt: request.prompt });
-    const text = answers[layer.model];
+    const script = answers[layer.model];
+    const isReading = isReadingRequest(request.system);
+    const text =
+      typeof script === "object"
+        ? script[isReading ? "reading" : "solution"]
+        : script;
     return Promise.resolve(
       text === undefined
         ? { kind: "unavailable", reason: "нет ответа" }
@@ -83,14 +143,74 @@ function scriptLayers(answers: Readonly<Record<string, string>>): {
 }
 
 const check = (answer: string, ask: AskLayer) =>
-  checkSolution(factsWith(answer), LAYERS, CHAT_MODEL, ask);
+  checkSolution(factsWith(answer), "value", LAYERS, CHAT_MODEL, ask);
 
-test("a task needs the calculation signal and numbers to put in", () => {
+const checkStrictly = (answer: string, ask: AskLayer) =>
+  checkSolution(factsWith(answer), "strict", LAYERS, CHAT_MODEL, ask);
+
+test("a task is checked strictly by its signal, any other calculation only by its value", () => {
   const facts = factsWith("");
-  assert.ok(isCalculationTask(facts, ["нужен_расчёт"]));
-  assert.ok(!isCalculationTask(facts, ["опасность"]));
-  const noNumbers = { ...facts, question: "Что такое закон Кулона?" };
-  assert.ok(!isCalculationTask(noNumbers, ["нужен_расчёт"]));
+  const task = ["нужен_расчёт", "расчётная_задача"] as const;
+  assert.equal(chooseStrictness(facts, task), "strict");
+  assert.equal(chooseStrictness(facts, ["нужен_расчёт"]), "value");
+  assert.equal(chooseStrictness(facts, ["опасность"]), "none");
+  const noNumbers = { ...facts, question: "А если шарик тяжелее?" };
+  assert.equal(chooseStrictness(noNumbers, task), "none");
+  // Продолжение задачи: числа в прошлом вопросе.
+  const followUp = { ...noNumbers, context: [QUESTION] };
+  assert.equal(chooseStrictness(followUp, task), "strict");
+});
+
+test("a right number from a wrong formula is refuted when two layers see it", async () => {
+  const { ask, asked } = scriptLayers({
+    sonnet: { solution: RIGHT, reading: SINE_READING },
+    opus: { solution: RIGHT, reading: SINE_READING },
+  });
+  const { verdict } = await checkStrictly(SINE_ANSWER, ask);
+  assert.ok(verdict.kind === "refuted");
+  assert.deepEqual(verdict.layers, ["sonnet", "opus"]);
+  assert.equal(asked.length, 4);
+  // Верного решения слой не видит, когда переписывает формулы ответа.
+  assert.ok(!asked[1]!.prompt.includes("arctg"));
+  const remark = describeVerdict(verdict);
+  assert.ok(remark?.kind === "fix");
+  assert.match(remark.text, /итог верный, но решение нет/);
+
+  const problem = findSolutionProblem(factsWith(SINE_ANSWER), verdict);
+  assert.ok(problem !== null);
+  assert.match(buildSolutionFixRequest(problem), /формула «sin a .* неверна/);
+  const left = (answer: string, reading: string) =>
+    findFormulaLeft(
+      answer,
+      verdict,
+      LAYERS,
+      scriptLayers({ opus: reading }).ask,
+    );
+  assert.notEqual(await left(SINE_ANSWER, SINE_READING), null);
+  assert.equal(await left(TANGENT_ANSWER, TANGENT_READING), null);
+});
+
+test("a stronger layer can clear a formula the first one doubted", async () => {
+  const { ask } = scriptLayers({
+    sonnet: {
+      solution: RIGHT,
+      reading: readingJson("tg a = k·q²/(r²·m·g)", "arcsin(k*q^2/r^2/(m*g))"),
+    },
+    opus: { solution: RIGHT, reading: TANGENT_READING },
+  });
+  const { verdict } = await checkStrictly(TANGENT_ANSWER, ask);
+  assert.ok(verdict.kind === "confirmed");
+  assert.equal(verdict.by.layer, "opus");
+  assert.equal(verdict.formulas?.kind, "same");
+});
+
+test("formulas that could not be read leave the answer confirmed, and the note says so", async () => {
+  const { ask } = scriptLayers({
+    sonnet: { solution: RIGHT, reading: SINE_READING },
+  });
+  const { verdict } = await checkStrictly("Угол 5,2°", ask);
+  assert.ok(verdict.kind === "confirmed");
+  assert.match(describeVerdict(verdict)!.text, /формулы сверить не удалось/);
 });
 
 test("the code counts a layer's expressions; one that cannot be counted spoils the solution", () => {
@@ -187,12 +307,15 @@ test("while fixing the counting, the model may not lose an answer that a layer c
   assert.equal(lost.kind, "answer-missing");
 });
 
-/** Сервер с протоколом OpenAI, который на всё отвечает одним решением. */
-async function startSolver(solution: string) {
+/** Сервер с протоколом OpenAI: решает задачу и переписывает формулы. */
+async function startSolver({ solution, reading }: LayerScript) {
   const server = createServer((request, response) => {
-    request.resume();
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
     request.on("end", () => {
-      const message = { role: "assistant", content: solution };
+      const isReading = body.includes("Ты переписываешь формулы");
+      const content = isReading ? reading : solution;
+      const message = { role: "assistant", content };
       response.setHeader("content-type", "application/json");
       response.end(
         JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }),
@@ -207,9 +330,10 @@ async function startSolver(solution: string) {
   };
 }
 
-test("in the chat the pendulum task ends with the right angle instead of «отлетит»", async () => {
+/** Вывод чата на задачу, когда единственный слой отвечает по сценарию. */
+async function askInChat(script: LayerScript): Promise<string> {
   const ollama = await startFakeOllama();
-  const solver = await startSolver(RIGHT);
+  const solver = await startSolver(script);
   const home = await mkdtemp(join(tmpdir(), "wb-solution-"));
   const quality =
     'export default { layers: ["openai:solver"], autoReview: false };';
@@ -233,12 +357,29 @@ test("in the chat the pendulum task ends with the right angle instead of «от�
     // После ответа чат ждёт следующий вопрос; конец ввода его закрывает.
     running.child.stdin?.end();
     const { stdout } = await running;
-    assert.match(stdout, /ошибка в счёте: 9 · 10\^-7 \/ 0,01 = 9·10\^-5/);
-    assert.match(stdout, /верный ответ \(openai:solver\): угол = 5\.242 °/);
-    assert.match(stdout, /По расчёту: .*= 5\.242 °/);
-    assert.doesNotMatch(stdout, /исправление не принято/);
+    return stdout;
   } finally {
     await ollama.close();
     await solver.close();
   }
+}
+
+test("in the chat the pendulum task ends with the right angle instead of «отлетит»", async () => {
+  const stdout = await askInChat({
+    solution: RIGHT,
+    reading: readingJson("По расчёту", "arctg(k*q^2/r^2/(m*g))"),
+  });
+  assert.match(stdout, /расчётная задача: сверяю формулы, счёт и итог/);
+  assert.match(stdout, /ошибка в счёте: 9 · 10\^-7 \/ 0,01 = 9·10\^-5/);
+  assert.match(stdout, /верный ответ \(openai:solver\): угол = 5\.242 °/);
+  assert.match(stdout, /По расчёту: .*= 5\.242 °/);
+  assert.doesNotMatch(stdout, /исправление не принято/);
+});
+
+test("in the chat a fix with the right number but a wrong formula is not accepted", async () => {
+  const stdout = await askInChat({
+    solution: RIGHT,
+    reading: readingJson("По расчёту", "arcsin(k*q^2/r^2/(m*g))"),
+  });
+  assert.match(stdout, /исправление не принято: формула «По расчёту» неверна/);
 });

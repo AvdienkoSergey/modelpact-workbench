@@ -7,9 +7,12 @@
  * (chat/arithmetic.ts) и в решениях слоёв (chat/solution.ts).
  *
  * Как: `readTokens` режет текст на числа, знаки и имена и ничего не выбрасывает — чужое слово
- * остаётся токеном `unknown`. `evaluateTokens` — рекурсивный спуск по этим токенам. Букв-переменных
- * нет: выражение либо считается целиком, либо возвращает причину. Пропущенный знак умножения не
- * угадывается: в `1/2π` непонятно, где кончается знаменатель.
+ * остаётся токеном `unknown`. `evaluateTokens` — рекурсивный спуск по этим токенам. Буква считается,
+ * только если вызывающий дал её значение (`Scope`); иначе выражение возвращает причину. Пропущенный
+ * знак умножения не угадывается: в `1/2π` непонятно, где кончается знаменатель.
+ *
+ * Вместе с числом считается степень угла: arctg(x) — радианы, arctg(x)·180/π — уже нет. По ней
+ * math/formula.ts переводит результат в градусы, и радианы не выходят с подписью «°».
  */
 
 type Operator = "+" | "-" | "*" | "/" | "^";
@@ -23,8 +26,21 @@ export type Token = { readonly start: number; readonly end: number } & (
   | { readonly kind: "unknown"; readonly text: string }
 );
 
+/** Сколько раз в величину входит радиан: у угла 1, у 180/π −1; null — угол сложен с простым числом. */
+export type AnglePower = number | null;
+
+export interface Operand {
+  readonly value: number;
+  readonly angle: AnglePower;
+}
+
+/** Значения букв выражения; углы — в радианах. */
+export type Scope = ReadonlyMap<string, Operand>;
+
+const EMPTY_SCOPE: Scope = new Map();
+
 export type Evaluation =
-  | { readonly kind: "value"; readonly value: number }
+  | ({ readonly kind: "value" } & Operand)
   | { readonly kind: "invalid"; readonly reason: string };
 
 const DEGREE = Math.PI / 180;
@@ -56,6 +72,39 @@ const FUNCTIONS: Readonly<Record<string, (x: number) => number>> = {
 const CONSTANTS: Readonly<Record<string, number>> = {
   pi: Math.PI,
   π: Math.PI,
+};
+
+/** Эти функции возвращают угол в радианах. */
+const ANGLE_FUNCTIONS: ReadonlySet<string> = new Set([
+  "asin",
+  "arcsin",
+  "acos",
+  "arccos",
+  "atan",
+  "arctan",
+  "arctg",
+  "rad",
+]);
+
+const isNearly = (value: number, target: number, margin: number): boolean =>
+  Math.abs(value - target) < margin;
+
+/** π и 180/π пишут и числом: 3,14 и 57,3 — та же часть перевода радиан в градусы. */
+function readLiteralAngle(value: number): AnglePower {
+  if (isNearly(value, Math.PI, 0.002)) return 1;
+  if (isNearly(value, 1 / DEGREE, 0.05)) return -1;
+  return 0;
+}
+
+const addAngles = (a: AnglePower, b: AnglePower): AnglePower =>
+  a === null || b === null ? null : a + b;
+
+const subtractAngles = (a: AnglePower, b: AnglePower): AnglePower =>
+  a === null || b === null ? null : a - b;
+
+const readCallAngle = (name: string, argument: Operand): AnglePower => {
+  if (name === "abs") return argument.angle;
+  return ANGLE_FUNCTIONS.has(name) ? 1 : 0;
 };
 
 /** Имена функций для описания инструмента и промпта слоя. */
@@ -158,13 +207,15 @@ class ExpressionError extends Error {}
 /** Рекурсивный спуск; место чтения живёт только внутри одного вычисления. */
 class TokenReader {
   readonly #tokens: readonly Token[];
+  readonly #scope: Scope;
   #at = 0;
 
-  constructor(tokens: readonly Token[]) {
+  constructor(tokens: readonly Token[], scope: Scope) {
     this.#tokens = tokens;
+    this.#scope = scope;
   }
 
-  readAll(): number {
+  readAll(): Operand {
     const value = this.#readSum();
     if (this.#at < this.#tokens.length)
       throw new ExpressionError(this.#describeUnexpected());
@@ -187,86 +238,113 @@ class TokenReader {
     return token.operator;
   }
 
-  #readSum(): number {
-    let value = this.#readProduct();
+  #readSum(): Operand {
+    let sum = this.#readProduct();
     for (;;) {
       const operator = this.#takeOperator("+", "-");
-      if (operator === null) return value;
+      if (operator === null) return sum;
       const next = this.#readProduct();
-      value = operator === "+" ? value + next : value - next;
+      const value =
+        operator === "+" ? sum.value + next.value : sum.value - next.value;
+      sum = { value, angle: sum.angle === next.angle ? sum.angle : null };
     }
   }
 
-  #readProduct(): number {
-    let value = this.#readSigned();
+  #readProduct(): Operand {
+    let product = this.#readSigned();
     for (;;) {
       const operator = this.#takeOperator("*", "/");
-      if (operator === null) return value;
+      if (operator === null) return product;
       const next = this.#readSigned();
-      value = operator === "*" ? value * next : value / next;
+      product =
+        operator === "*"
+          ? {
+              value: product.value * next.value,
+              angle: addAngles(product.angle, next.angle),
+            }
+          : {
+              value: product.value / next.value,
+              angle: subtractAngles(product.angle, next.angle),
+            };
     }
   }
 
   /** Знак слабее степени: −2^2 = −4. */
-  #readSigned(): number {
+  #readSigned(): Operand {
     const sign = this.#takeOperator("+", "-");
     if (sign === null) return this.#readPower();
-    const value = this.#readSigned();
-    return sign === "-" ? -value : value;
+    const operand = this.#readSigned();
+    return sign === "-" ? { ...operand, value: -operand.value } : operand;
   }
 
-  #readPower(): number {
+  #readPower(): Operand {
     const base = this.#readOperand();
     const isPower = this.#takeOperator("^") !== null;
+    if (!isPower) return base;
     // Показатель читается со знаком и сам может быть степенью: 10^-8, 2^3^2.
-    return isPower ? base ** this.#readSigned() : base;
+    const exponent = this.#readSigned().value;
+    const angle = base.angle === null ? null : base.angle * exponent;
+    return { value: base.value ** exponent, angle };
   }
 
-  #readOperand(): number {
-    const value = this.#readAtom();
-    if (this.#tokens[this.#at]?.kind !== "degree") return value;
+  #readOperand(): Operand {
+    const operand = this.#readAtom();
+    if (this.#tokens[this.#at]?.kind !== "degree") return operand;
     this.#at += 1;
-    return value * DEGREE;
+    return { value: operand.value * DEGREE, angle: 1 };
   }
 
-  #readAtom(): number {
+  #readAtom(): Operand {
     const token = this.#tokens[this.#at];
     if (token === undefined)
       throw new ExpressionError(this.#describeUnexpected());
-    if (token.kind === "number" || token.kind === "constant") {
-      this.#at += 1;
-      return token.value;
-    }
     if (token.kind === "open") return this.#readGroup();
     if (token.kind === "function") {
       this.#at += 1;
       return this.#readCall(token.name);
     }
-    throw new ExpressionError(this.#describeUnexpected());
+    const operand = this.#findOperand(token);
+    if (operand === undefined)
+      throw new ExpressionError(this.#describeUnexpected());
+    this.#at += 1;
+    return operand;
   }
 
-  #readGroup(): number {
+  /** Число, π или буква с известным значением. */
+  #findOperand(token: Token): Operand | undefined {
+    if (token.kind === "number")
+      return { value: token.value, angle: readLiteralAngle(token.value) };
+    if (token.kind === "constant") return { value: token.value, angle: 1 };
+    return token.kind === "unknown" ? this.#scope.get(token.text) : undefined;
+  }
+
+  #readGroup(): Operand {
     this.#at += 1;
-    const value = this.#readSum();
+    const operand = this.#readSum();
     if (this.#tokens[this.#at]?.kind !== "close")
       throw new ExpressionError("скобка не закрыта");
     this.#at += 1;
-    return value;
+    return operand;
   }
 
   /** Аргумент — только в скобках: в `sin 30 · 2` непонятно, где он кончается. */
-  #readCall(name: string): number {
+  #readCall(name: string): Operand {
     if (this.#tokens[this.#at]?.kind !== "open")
       throw new ExpressionError(`аргумент ${name} нужен в скобках`);
-    return FUNCTIONS[name]!(this.#readGroup());
+    const argument = this.#readGroup();
+    const value = FUNCTIONS[name]!(argument.value);
+    return { value, angle: readCallAngle(name, argument) };
   }
 }
 
-export function evaluateTokens(tokens: readonly Token[]): Evaluation {
+export function evaluateTokens(
+  tokens: readonly Token[],
+  scope: Scope = EMPTY_SCOPE,
+): Evaluation {
   try {
-    const value = new TokenReader(tokens).readAll();
-    return Number.isFinite(value)
-      ? { kind: "value", value }
+    const operand = new TokenReader(tokens, scope).readAll();
+    return Number.isFinite(operand.value)
+      ? { kind: "value", ...operand }
       : {
           kind: "invalid",
           reason:
@@ -279,8 +357,14 @@ export function evaluateTokens(tokens: readonly Token[]): Evaluation {
   }
 }
 
-export const evaluateExpression = (text: string): Evaluation =>
-  evaluateTokens(readTokens(expandSuperscripts(text)));
+/** Токены отдельного выражения: степени в нём пишут и мелкими цифрами. */
+export const readExpression = (text: string): Token[] =>
+  readTokens(expandSuperscripts(text));
+
+export const evaluateExpression = (
+  text: string,
+  scope: Scope = EMPTY_SCOPE,
+): Evaluation => evaluateTokens(readExpression(text), scope);
 
 const SIGNIFICANT_DIGITS = 4;
 

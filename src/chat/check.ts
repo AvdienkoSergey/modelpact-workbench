@@ -648,7 +648,9 @@ export type RecomputeVerdict =
       readonly after: number;
     }
   /** В исправленном решении нет ответа, который получили слои (chat/solution.ts). */
-  | { readonly kind: "answer-missing"; readonly expected: string };
+  | { readonly kind: "answer-missing"; readonly expected: string }
+  /** Итог в исправленном решении верный, а формула — всё ещё нет. */
+  | { readonly kind: "formula-wrong"; readonly problem: string };
 
 /**
  * Лучше ли ответ после просьбы исправить опровергнутые числа: опровергнутых в нём стало меньше.

@@ -101,10 +101,11 @@ import {
 import {
   buildSolutionFixRequest,
   checkSolution,
+  chooseStrictness,
   describeFix,
   describeVerdict,
+  findFormulaLeft,
   findSolutionProblem,
-  isCalculationTask,
   judgeSolutionFix,
   listSolutionRuns,
   type SolutionProblem,
@@ -192,6 +193,7 @@ function mergeRecomputedTurn(
   return {
     ...second,
     question: first.question,
+    signals: first.signals,
     tools,
     fragments: first.fragments,
     attachments: first.attachments,
@@ -213,6 +215,7 @@ function describeRejection(
   if (verdict.kind === "no-calculator") return "модель не вызвала калькулятор";
   if (verdict.kind === "answer-missing")
     return `в нём нет верного ответа (${verdict.expected})`;
+  if (verdict.kind === "formula-wrong") return verdict.problem;
   return `сомнительных чисел было ${verdict.before}, осталось ${verdict.after}`;
 }
 
@@ -636,18 +639,24 @@ export async function chat(
     if (misplaced) await keepRemarks(facts, [{ kind: "note", text: summary }]);
   };
 
-  /** Слои решают задачу сами (chat/solution.ts); null — это не задача или слои выключены. */
+  /** Слои решают задачу сами (chat/solution.ts); null — считать нечего или слои выключены. */
   const solveByLayers = async (
     facts: AnsweredTurn,
     signal: AbortSignal,
   ): Promise<SolutionVerdict | null> => {
-    if (!isCalculationTask(facts, facts.signals)) return null;
+    const strictness = chooseStrictness(facts, facts.signals);
+    if (strictness === "none") return null;
     const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
     if (quality.layers.length === 0) return null;
     const route = quality.layers.map(describeLink).join(", ");
-    line(muted(`🧮 решаю задачу независимо от ответа (${route})…`));
+    const what =
+      strictness === "strict"
+        ? "расчётная задача: сверяю формулы, счёт и итог"
+        : "сверяю итог расчёта";
+    line(muted(`🧮 ${what} (${route})…`));
     const { verdict, skipped } = await checkSolution(
       facts,
+      strictness,
       quality.layers,
       config.models.main,
       askLayerFor(signal),
@@ -678,7 +687,9 @@ export async function chat(
     }
 
     const fixed =
-      problem === null ? null : await fixSolution(facts, problem, signal);
+      problem === null
+        ? null
+        : await fixSolution(facts, problem, verdict, signal);
     if (fixed !== null) {
       await keepRemarks(fixed, [{ kind: "note", text: describeFix(verdict) }]);
       return;
@@ -690,10 +701,31 @@ export async function chat(
     await keepRemarks(facts, remark === null ? errors : [...errors, remark]);
   };
 
+  /** Исправление остаётся, если верны итог и счёт, а у расчётной задачи — ещё и формулы. */
+  const judgeStrictly = async (
+    candidate: AnsweredTurn,
+    problem: SolutionProblem,
+    verdict: SolutionVerdict | null,
+    signal: AbortSignal,
+  ): Promise<RecomputeVerdict> => {
+    const judged = judgeSolutionFix(problem, candidate);
+    const strictness = chooseStrictness(candidate, candidate.signals);
+    if (judged.kind !== "keep" || strictness !== "strict") return judged;
+    const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
+    const wrong = await findFormulaLeft(
+      candidate.answer,
+      verdict,
+      quality.layers,
+      askLayerFor(signal),
+    );
+    return wrong === null ? judged : { kind: "formula-wrong", problem: wrong };
+  };
+
   /** Новое решение вместо неверного; null — модель не справилась, в истории остаётся исходное. */
   const fixSolution = async (
     facts: AnsweredTurn,
     problem: SolutionProblem,
+    verdict: SolutionVerdict | null,
     signal: AbortSignal,
   ): Promise<AnsweredTurn | null> => {
     if (!config.checkRetry || signal.aborted) return null;
@@ -701,7 +733,8 @@ export async function chat(
     const merged = await askForFix(
       facts,
       buildSolutionFixRequest(problem),
-      (_second, candidate) => judgeSolutionFix(problem, candidate),
+      (_second, candidate) =>
+        judgeStrictly(candidate, problem, verdict, signal),
       signal,
     );
     if (merged === null) return null;
@@ -824,7 +857,10 @@ export async function chat(
   const askForFix = async (
     facts: AnsweredTurn,
     request: string,
-    judge: (second: AnsweredTurn, merged: AnsweredTurn) => RecomputeVerdict,
+    judge: (
+      second: AnsweredTurn,
+      merged: AnsweredTurn,
+    ) => RecomputeVerdict | Promise<RecomputeVerdict>,
     signal: AbortSignal,
   ): Promise<AnsweredTurn | null> => {
     const result = await withLayer("пересчёт", () =>
@@ -833,7 +869,7 @@ export async function chat(
     const second = result.ok ? bench.lastFacts() : null;
     if (second === null || second === facts) return null;
     const merged = mergeRecomputedTurn(facts, second);
-    const verdict = judge(second, merged);
+    const verdict = await judge(second, merged);
     if (verdict.kind !== "keep") {
       line(
         warn(
