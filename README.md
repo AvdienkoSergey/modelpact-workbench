@@ -172,6 +172,9 @@ formula and the independent one with other data (ten times smaller, twice as lar
 finds a wrong formula whose number fits by chance. The code also checks that every result the answer
 states follows from its own formula. An approximate formula is accepted when the answer itself calls
 it approximate. If the formulas could not be read, the note under the answer says so.
+In the same request the layer writes the answer's conclusions in words ("the force is greater than
+the weight", "twice the mass, twice the time") as a relation of quantities, and the code counts
+whether they hold. A wrong one goes under the answer as a correction; the solution is not redone.
 
 The chat model solves a wrong task again once, with the `calculate` tool; if it fails, the layers'
 solution goes under the answer. The chat model is asked as a layer only when no other layer solved

@@ -75,6 +75,24 @@ test("calculate returns the number with its unit, and the answer check can read 
   assert.throws(() => calculateTool.run({ expression: "U/R" }, signal));
 });
 
+test("a divisor written as a power of ten has two readings, and the tool asks for parentheses", () => {
+  const result = evaluateExpression("6*10^3 / 2*10^2");
+  assert.ok(result.kind === "ambiguous");
+  const [byOrder, whole] = result.readings;
+  isAbout(byOrder.value, 300_000);
+  isAbout(whole.value, 30);
+  const signal = new AbortController().signal;
+  assert.throws(
+    () => calculateTool.run({ expression: "6*10^3 / 2*10^-2" }, signal),
+    /двояко.*скобки/,
+  );
+  // Здесь чтение одно.
+  isAbout(valueOf("6*10^3 / (2*10^2)"), 30);
+  isAbout(valueOf("6*10^3 / 2e2"), 30);
+  isAbout(valueOf("10^3 / 10^2"), 10);
+  isAbout(valueOf("1/2*4*3^2"), 18);
+});
+
 test("an angle comes out in the unit it was asked in, not in radians labelled as degrees", async () => {
   const signal = new AbortController().signal;
   const angles: readonly (readonly [string, string, string])[] = [

@@ -11,6 +11,10 @@
  * только если вызывающий дал её значение (`Scope`); иначе выражение возвращает причину. Пропущенный
  * знак умножения не угадывается: в `1/2π` непонятно, где кончается знаменатель.
  *
+ * Запись, у которой два чтения, не угадывается тоже: `6*10^3 / 2*10^2` — это 30, если `2*10^2` одно
+ * число, и 300000, если считать по порядку. Исход `ambiguous` отдаёт оба чтения, а что с ними делать,
+ * решает вызывающий: инструмент просит скобки, сверка готового текста принимает любое.
+ *
  * Вместе с числом считается степень угла: arctg(x) — радианы, arctg(x)·180/π — уже нет. По ней
  * math/formula.ts переводит результат в градусы, и радианы не выходят с подписью «°».
  */
@@ -41,6 +45,11 @@ const EMPTY_SCOPE: Scope = new Map();
 
 export type Evaluation =
   | ({ readonly kind: "value" } & Operand)
+  /** Без скобок непонятно, где кончается знаменатель. */
+  | {
+      readonly kind: "ambiguous";
+      readonly readings: readonly [Operand, Operand];
+    }
   | { readonly kind: "invalid"; readonly reason: string };
 
 const DEGREE = Math.PI / 180;
@@ -109,7 +118,7 @@ const readCallAngle = (name: string, argument: Operand): AnglePower => {
 
 /** Имена функций для описания инструмента и промпта слоя. */
 export const FUNCTION_HELP =
-  "sqrt, sin, cos, tg, arcsin, arccos, arctg, ln, lg, exp, abs, pi; угол в градусах — 30°, перевод радиан в градусы — deg(…)";
+  "sqrt, sin, cos, tg, arcsin, arccos, arctg, ln, lg, exp, abs, pi; угол в градусах — 30°, перевод радиан в градусы — deg(…); знаменатель из нескольких множителей — в скобках: a/(b*10^3)";
 
 const OPERATORS: Readonly<Record<string, Operator>> = {
   "+": "+",
@@ -204,15 +213,48 @@ function readToken(text: string, at: number): Token {
 /** Выражение не считается; наружу уходит как `invalid`, а не исключением. */
 class ExpressionError extends Error {}
 
+/** Как читать знаменатель `/ 2*10^2`: по порядку действий или как одно число 200. */
+type DivisorReading = "by-order" | "whole-number";
+
+/** `число * 10 ^ целое` начиная с `at`: стандартный вид числа. */
+function readScientific(
+  tokens: readonly Token[],
+  at: number,
+): { readonly value: number; readonly end: number } | null {
+  const [mantissa, times, ten, power, ...rest] = tokens.slice(at, at + 6);
+  const isScientific =
+    mantissa?.kind === "number" &&
+    times?.kind === "operator" &&
+    times.operator === "*" &&
+    ten?.kind === "number" &&
+    ten.value === 10 &&
+    power?.kind === "operator" &&
+    power.operator === "^";
+  if (!isScientific) return null;
+
+  const [first, second] = rest;
+  const isNegative = first?.kind === "operator" && first.operator === "-";
+  const exponent = isNegative ? second : first;
+  if (exponent?.kind !== "number") return null;
+  const value = mantissa.value * 10 ** (exponent.value * (isNegative ? -1 : 1));
+  return { value, end: at + (isNegative ? 6 : 5) };
+}
+
 /** Рекурсивный спуск; место чтения живёт только внутри одного вычисления. */
 class TokenReader {
   readonly #tokens: readonly Token[];
   readonly #scope: Scope;
+  readonly #divisorReading: DivisorReading;
   #at = 0;
 
-  constructor(tokens: readonly Token[], scope: Scope) {
+  constructor(
+    tokens: readonly Token[],
+    scope: Scope,
+    divisorReading: DivisorReading,
+  ) {
     this.#tokens = tokens;
     this.#scope = scope;
+    this.#divisorReading = divisorReading;
   }
 
   readAll(): Operand {
@@ -255,7 +297,7 @@ class TokenReader {
     for (;;) {
       const operator = this.#takeOperator("*", "/");
       if (operator === null) return product;
-      const next = this.#readSigned();
+      const next = operator === "/" ? this.#readDivisor() : this.#readSigned();
       product =
         operator === "*"
           ? {
@@ -267,6 +309,16 @@ class TokenReader {
               angle: subtractAngles(product.angle, next.angle),
             };
     }
+  }
+
+  #readDivisor(): Operand {
+    const number =
+      this.#divisorReading === "whole-number"
+        ? readScientific(this.#tokens, this.#at)
+        : null;
+    if (number === null) return this.#readSigned();
+    this.#at = number.end;
+    return { value: number.value, angle: 0 };
   }
 
   /** Знак слабее степени: −2^2 = −4. */
@@ -337,12 +389,15 @@ class TokenReader {
   }
 }
 
-export function evaluateTokens(
+type Counted = Exclude<Evaluation, { readonly kind: "ambiguous" }>;
+
+function evaluateAs(
+  divisorReading: DivisorReading,
   tokens: readonly Token[],
-  scope: Scope = EMPTY_SCOPE,
-): Evaluation {
+  scope: Scope,
+): Counted {
   try {
-    const operand = new TokenReader(tokens, scope).readAll();
+    const operand = new TokenReader(tokens, scope, divisorReading).readAll();
     return Number.isFinite(operand.value)
       ? { kind: "value", ...operand }
       : {
@@ -355,6 +410,27 @@ export function evaluateTokens(
       return { kind: "invalid", reason: error.message };
     throw error;
   }
+}
+
+const hasScientificDivisor = (tokens: readonly Token[]): boolean =>
+  tokens.some(
+    (t, i) =>
+      t.kind === "operator" &&
+      t.operator === "/" &&
+      readScientific(tokens, i + 1) !== null,
+  );
+
+export function evaluateTokens(
+  tokens: readonly Token[],
+  scope: Scope = EMPTY_SCOPE,
+): Evaluation {
+  const byOrder = evaluateAs("by-order", tokens, scope);
+  if (!hasScientificDivisor(tokens)) return byOrder;
+  const whole = evaluateAs("whole-number", tokens, scope);
+  // Не считается одно из чтений — значит, имелось в виду другое.
+  if (byOrder.kind === "invalid") return whole;
+  if (whole.kind === "invalid") return byOrder;
+  return { kind: "ambiguous", readings: [byOrder, whole] };
 }
 
 /** Токены отдельного выражения: степени в нём пишут и мелкими цифрами. */

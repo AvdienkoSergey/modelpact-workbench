@@ -106,3 +106,11 @@ test("a counting error is a finding without any subject units, and it calls the 
     "ошибка в счёте",
   ]);
 });
+
+test("an equality is wrong only if neither reading of the divisor agrees", () => {
+  assert.deepEqual(findArithmeticErrors("6·10^3 / 2·10^2 = 30"), []);
+  assert.deepEqual(findArithmeticErrors("6·10^3 / 2·10^2 = 300000"), []);
+  assert.equal(findArithmeticErrors("6·10^3 / 2·10^2 = 3").length, 1);
+  const latex = String.raw`$\frac{6 \cdot 10^{3}}{2 \cdot 10^{2}} = 30$`;
+  assert.deepEqual(findArithmeticErrors(latex), []);
+});
