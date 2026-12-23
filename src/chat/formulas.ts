@@ -10,31 +10,45 @@
  * всегда, разные — расходятся. Так же код сверяет каждый промежуточный результат: число ответа
  * должно следовать из его же формулы. О предмете задачи этот файл не знает ничего.
  *
+ * В том же запросе слой переводит в формулы и выводы словами (chat/conclusions.ts).
+ *
  * Сомнение — не ошибка: не нашлась цитата, формула не прочитана — исход `unread`.
  */
 import { jsonSchema, type JsonSchema } from "modelpact";
 
-import { FUNCTION_HELP, type Operand, type Scope } from "../math/expression.js";
+import { FUNCTION_HELP, type Operand } from "../math/expression.js";
 import {
   countFormulas,
   findLetters,
   findLiterals,
-  toOperand,
   type CountedFormula,
   type Formula,
 } from "../math/formula.js";
 import { readStatedNumbers } from "./arithmetic.js";
+import {
+  CONCLUSION_RULES,
+  CONCLUSION_SHAPE,
+  findWrongConclusions,
+  parseConclusion,
+  type Conclusion,
+  type WrongConclusion,
+} from "./conclusions.js";
 import type { LayerRequest } from "./layers.js";
 import {
+  buildScope,
   describeAmount,
   describeGiven,
+  describeVariation,
+  isQuoted,
   isSameValue,
   measure,
+  operandOf,
   parseRecord,
   parseRecords,
   textOf,
   type GivenQuantity,
   type Solution,
+  type Variation,
 } from "./solved.js";
 
 /** Формула ответа, переписанная буквами условия. */
@@ -51,6 +65,7 @@ export interface Reading {
   readonly formulas: readonly ReadFormula[];
   /** Где ответ прямо говорит, что формула приближённая; null — не говорит. */
   readonly approximation: string | null;
+  readonly conclusions: readonly Conclusion[];
 }
 
 export type FormulaIssue =
@@ -74,7 +89,11 @@ export type FormulaIssue =
     };
 
 export type FormulaReview =
-  | { readonly kind: "same" }
+  | {
+      readonly kind: "same";
+      /** Выводы словами, которые из этих верных формул не следуют. */
+      readonly wrongConclusions: readonly WrongConclusion[];
+    }
   | {
       readonly kind: "approximate";
       readonly quote: string;
@@ -119,8 +138,9 @@ const READING_SCHEMA: JsonSchema = (() => {
         },
       },
       approximation: TEXT,
+      conclusions: CONCLUSION_SHAPE,
     },
-    required: ["formulas", "approximation"],
+    required: ["formulas", "approximation", "conclusions"],
   });
   if (schema === null) throw new Error("схема чтения формул не собралась");
   return schema;
@@ -137,6 +157,7 @@ const READER_SYSTEM = [
   "stated — число с единицей, которое решение называет результатом этой формулы, дословно; не названо — пусто.",
   "asked — буква величины из списка СПРОСИЛИ, если формула даёт её; иначе пусто.",
   "approximation — дословная фраза, где решение само предупреждает, что взяло приближённую формулу вместо точной; вопрос ученику и округление чисел не считаются. Нет такой фразы — пусто.",
+  ...CONCLUSION_RULES,
 ].join("\n");
 
 const MAX_ANSWER_CHARS = 6_000;
@@ -179,21 +200,14 @@ const parseFormula = (item: Record<string, unknown>): ReadFormula => ({
 export function parseReading(text: string): Reading | null {
   const record = parseRecord(text);
   const items = parseRecords(record?.formulas);
-  if (record === null || items === null) return null;
+  const conclusions = parseRecords(record?.conclusions);
+  if (record === null || items === null || conclusions === null) return null;
   const approximation = textOf(record.approximation);
   return {
     formulas: items.map(parseFormula),
     approximation: approximation === "" ? null : approximation,
+    conclusions: conclusions.map(parseConclusion),
   };
-}
-
-/** Буквы и цифры без разметки: слой передаёт LaTeX то с «\», то без. */
-const flatten = (text: string): string =>
-  text.replace(/\\[a-zA-Z]+/g, "").replace(/[^\p{L}\p{N}]/gu, "");
-
-function isQuoted(quote: string, answer: string): boolean {
-  const wanted = flatten(quote);
-  return wanted !== "" && flatten(answer).includes(wanted);
 }
 
 // ── Счёт внутри ответа ─────────────────────────────────────────────────────
@@ -219,16 +233,8 @@ function findWrongCounts(
 
 // ── Сравнение формул при других данных ─────────────────────────────────────
 
-/** Данные, которые меняются вместе, и во сколько раз. */
-interface Variation {
-  readonly given: readonly GivenQuantity[];
-  readonly factor: number;
-}
-
 const FACTORS = [0.1, 0.5, 2, 3, 10];
 const RIGHT_ANGLE = Math.PI / 2;
-
-const operandOf = (q: GivenQuantity): Operand => toOperand(q.value, q.unit);
 
 const isSameOperand = (a: Operand, b: Operand): boolean =>
   a.angle === b.angle &&
@@ -259,16 +265,6 @@ const isAllowed = ({ given, factor }: Variation): boolean =>
 
 const listVariations = (given: readonly GivenQuantity[]): Variation[] =>
   FACTORS.map((factor) => ({ given, factor })).filter(isAllowed);
-
-function buildScope(solution: Solution, variation: Variation | null): Scope {
-  const entries = solution.given.map((q): [string, Operand] => {
-    const operand = operandOf(q);
-    const isVaried = variation?.given.includes(q) === true;
-    const factor = isVaried ? variation.factor : 1;
-    return [q.symbol, { ...operand, value: operand.value * factor }];
-  });
-  return new Map(entries);
-}
 
 const listSolutionFormulas = (solution: Solution): readonly Formula[] => [
   ...solution.steps,
@@ -305,9 +301,6 @@ type Comparison =
   | { readonly kind: "different"; readonly issue: FormulaIssue }
   /** При таких данных одна из цепочек не считается: сравнивать нечего. */
   | { readonly kind: "undefined" };
-
-const describeVariation = ({ given, factor }: Variation): string =>
-  given.map((q) => describeGiven({ ...q, value: q.value * factor })).join(", ");
 
 /** Разность двух почти равных чисел — ноль с точностью до счёта. */
 const isBothZero = (a: number, b: number, scale: number): boolean =>
@@ -397,7 +390,18 @@ export function reviewFormulas(
   const wrong = compared.kind === "different" ? [compared.issue] : [];
   const miscounts = findWrongCounts(formulas, counted.formulas, answer);
   const [first, ...rest] = [...wrong, ...miscounts];
-  if (first === undefined) return { kind: "same" };
+  if (first === undefined) {
+    const { conclusions } = reading;
+    return {
+      kind: "same",
+      wrongConclusions: findWrongConclusions(
+        conclusions,
+        formulas,
+        solution,
+        answer,
+      ),
+    };
+  }
   const isAllowedApproximation =
     miscounts.length === 0 &&
     approximation !== null &&

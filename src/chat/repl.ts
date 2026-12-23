@@ -98,16 +98,18 @@ import {
   type AskLayer,
   type ClaimOutcome,
 } from "./layers.js";
+import { describeFormulaIssue, type FormulaReview } from "./formulas.js";
 import {
   buildSolutionFixRequest,
   checkSolution,
   chooseStrictness,
   describeFix,
   describeVerdict,
-  findFormulaLeft,
   findSolutionProblem,
   judgeSolutionFix,
+  listWrongConclusions,
   listSolutionRuns,
+  reviewFixedFormulas,
   type SolutionProblem,
   type SolutionVerdict,
 } from "./solution.js";
@@ -184,6 +186,12 @@ function describeChecker(checker: Checker): string {
     : `☁ ${checker.side}`;
 }
 
+/** Исправленное решение и что показала сверка его формул. */
+interface FixedSolution {
+  readonly turn: AnsweredTurn;
+  readonly formulas: FormulaReview | null;
+}
+
 /** Ход для проверки после пересчёта: вопрос и фрагменты — из первого хода, калькуляторы — из обоих. */
 function mergeRecomputedTurn(
   first: AnsweredTurn,
@@ -218,6 +226,8 @@ function describeRejection(
   if (verdict.kind === "formula-wrong") return verdict.problem;
   return `сомнительных чисел было ${verdict.before}, осталось ${verdict.after}`;
 }
+
+const toFixRemark = (text: string): Remark => ({ kind: "fix", text });
 
 const findingText = (f: Finding): string =>
   `${f.level === "danger" ? "⚠" : "!"} ${f.text}`;
@@ -691,34 +701,39 @@ export async function chat(
         ? null
         : await fixSolution(facts, problem, verdict, signal);
     if (fixed !== null) {
-      await keepRemarks(fixed, [{ kind: "note", text: describeFix(verdict) }]);
+      const wrong = listWrongConclusions(fixed.formulas);
+      for (const text of wrong) line(warn(`⚠ ${text}`));
+      const note: Remark = { kind: "note", text: describeFix(verdict) };
+      await keepRemarks(fixed.turn, [note, ...wrong.map(toFixRemark)]);
       return;
     }
-    const errors = (problem?.errors ?? []).map((error): Remark => ({
-      kind: "fix",
-      text: `ошибка в счёте: ${error}`,
-    }));
-    await keepRemarks(facts, remark === null ? errors : [...errors, remark]);
+    const wrong =
+      verdict?.kind === "confirmed"
+        ? listWrongConclusions(verdict.formulas)
+        : [];
+    for (const text of wrong) line(warn(`⚠ ${text}`));
+    const errors = (problem?.errors ?? []).map((error) =>
+      toFixRemark(`ошибка в счёте: ${error}`),
+    );
+    const remarks = remark === null ? errors : [...errors, remark];
+    await keepRemarks(facts, [...remarks, ...wrong.map(toFixRemark)]);
   };
 
-  /** Исправление остаётся, если верны итог и счёт, а у расчётной задачи — ещё и формулы. */
-  const judgeStrictly = async (
+  /** Сверка формул исправленного решения; null — это не расчётная задача или сверять не с чем. */
+  const reviewFix = async (
     candidate: AnsweredTurn,
-    problem: SolutionProblem,
     verdict: SolutionVerdict | null,
     signal: AbortSignal,
-  ): Promise<RecomputeVerdict> => {
-    const judged = judgeSolutionFix(problem, candidate);
+  ): Promise<FormulaReview | null> => {
     const strictness = chooseStrictness(candidate, candidate.signals);
-    if (judged.kind !== "keep" || strictness !== "strict") return judged;
+    if (strictness !== "strict") return null;
     const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
-    const wrong = await findFormulaLeft(
+    return reviewFixedFormulas(
       candidate.answer,
       verdict,
       quality.layers,
       askLayerFor(signal),
     );
-    return wrong === null ? judged : { kind: "formula-wrong", problem: wrong };
   };
 
   /** Новое решение вместо неверного; null — модель не справилась, в истории остаётся исходное. */
@@ -727,23 +742,35 @@ export async function chat(
     problem: SolutionProblem,
     verdict: SolutionVerdict | null,
     signal: AbortSignal,
-  ): Promise<AnsweredTurn | null> => {
+  ): Promise<FixedSolution | null> => {
     if (!config.checkRetry || signal.aborted) return null;
     line(muted("↻ прошу модель решить задачу заново…"));
-    const merged = await askForFix(
-      facts,
-      buildSolutionFixRequest(problem),
-      (_second, candidate) =>
-        judgeStrictly(candidate, problem, verdict, signal),
-      signal,
-    );
+    let formulas: FormulaReview | null = null;
+    // Исправление остаётся, если верны итог и счёт, а у расчётной задачи — ещё и формулы.
+    const judge = async (
+      _second: AnsweredTurn,
+      candidate: AnsweredTurn,
+    ): Promise<RecomputeVerdict> => {
+      const judged = judgeSolutionFix(problem, candidate);
+      if (judged.kind !== "keep") return judged;
+      formulas = await reviewFix(candidate, verdict, signal);
+      return formulas?.kind === "different"
+        ? {
+            kind: "formula-wrong",
+            problem: describeFormulaIssue(formulas.issues[0]),
+          }
+        : judged;
+    };
+    const request = buildSolutionFixRequest(problem);
+    const merged = await askForFix(facts, request, judge, signal);
     if (merged === null) return null;
     const runs =
       problem.solution === null ? [] : listSolutionRuns(problem.solution);
-    return bench.mergeFixedTurn(facts, {
+    const turn = await bench.mergeFixedTurn(facts, {
       answer: merged.answer,
       tools: [...merged.tools, ...runs],
     });
+    return turn === null ? null : { turn, formulas };
   };
 
   /**

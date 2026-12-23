@@ -54,7 +54,8 @@ export function toPlainMath(answer: string): string {
 
 interface Side {
   readonly text: string;
-  readonly value: number;
+  /** Значение; у записи с двумя чтениями — оба, первым — по порядку действий. */
+  readonly values: readonly [number, ...number[]];
   readonly hasOperator: boolean;
 }
 
@@ -68,11 +69,15 @@ function evaluateSide(text: string, tokens: readonly Token[]): Side | null {
   if (first === undefined || last === undefined) return null;
   const result = evaluateTokens(tokens);
   if (result.kind === "invalid") return null;
+  const values: Side["values"] =
+    result.kind === "ambiguous"
+      ? [result.readings[0].value, result.readings[1].value]
+      : [result.value];
   const hasOperator = tokens.some(
     (t) => t.kind === "operator" || t.kind === "function",
   );
   const written = text.slice(first.start, last.end);
-  return { text: written, value: result.value, hasOperator };
+  return { text: written, values, hasOperator };
 }
 
 /** После этого выражение начинается заново: слово («получаем»), двоеточие, конец фразы, стрелка, «≥». */
@@ -166,13 +171,17 @@ function compareSides(left: Side, right: RightSide): ArithmeticError | null {
   if (!left.hasOperator && !right.hasOperator) return null;
   if (right.unit.kind === "unknown") return null;
   const agrees = listUnitScales(right.unit).some((scale) =>
-    isNear(left.value, right.value * scale, right.rounding * scale),
+    left.values.some((actual) =>
+      right.values.some((written) =>
+        isNear(actual, written * scale, right.rounding * scale),
+      ),
+    ),
   );
   if (agrees) return null;
   return {
     expression: left.text,
     written: right.text,
-    actual: left.value,
+    actual: left.values[0],
   };
 }
 
@@ -224,7 +233,7 @@ export function readStatedNumbers(answer: string): StatedNumber[] {
   const text = toPlainMath(answer).replace(LIST_MARKER, "$1");
   return [...text.matchAll(STATED_RE)].flatMap((match) => {
     const result = evaluateTokens(readTokens(match[0]));
-    if (result.kind === "invalid") return [];
+    if (result.kind !== "value") return [];
     const unit = readUnitAfter(text.slice(match.index + match[0].length));
     return [
       { value: result.value, rounding: readRounding(match[0].trim()), unit },

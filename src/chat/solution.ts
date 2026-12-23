@@ -32,6 +32,7 @@ import {
   readStatedNumbers,
 } from "./arithmetic.js";
 import type { RecomputeVerdict, ToolRun, TurnFacts } from "./check.js";
+import { describeWrongConclusion } from "./conclusions.js";
 import {
   buildReadingRequest,
   describeFormulaIssue,
@@ -539,21 +540,18 @@ export function judgeSolutionFix(
 
 /**
  * Формулы исправленного ответа читает тот же слой, чьему решению верим: верный итог с прежней
- * формулой — не исправление. null — ошибок нет или сверить не вышло.
+ * формулой — не исправление. null — сверять не с чем.
  */
-export async function findFormulaLeft(
+export async function reviewFixedFormulas(
   answer: string,
   verdict: SolutionVerdict | null,
   layers: readonly CloudLink[],
   ask: AskLayer,
-): Promise<string | null> {
+): Promise<FormulaReview | null> {
   const trusted = findTrusted(verdict);
   const reader = layers.find((l) => describeLink(l) === trusted?.layer);
   if (trusted === null || reader === undefined) return null;
-  const review = await askForFormulas(reader, answer, trusted.solution, ask);
-  return review.kind === "different"
-    ? describeFormulaIssue(review.issues[0])
-    : null;
+  return askForFormulas(reader, answer, trusted.solution, ask);
 }
 
 // ── Итог для человека ──────────────────────────────────────────────────────
@@ -574,6 +572,12 @@ function describeFormulaReview(review: AcceptedFormulas | null): string {
   const issues = review.issues.map(describeFormulaIssue).join("; ");
   return `; формула приближённая, как и сказано в ответе: ${issues}`;
 }
+
+/** Выводы словами, которые не следуют из верных формул. */
+export const listWrongConclusions = (review: FormulaReview | null): string[] =>
+  review?.kind === "same"
+    ? review.wrongConclusions.map(describeWrongConclusion)
+    : [];
 
 /** Замечание под ответом; null — сказать нечего: считать было нечего или никто не решил. */
 export function describeVerdict(

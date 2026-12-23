@@ -11,11 +11,18 @@
 import {
   evaluateExpression,
   readExpression,
+  formatNumber,
   type Evaluation,
   type Operand,
   type Scope,
 } from "./expression.js";
 import { isAngleUnit, parseUnit } from "./units.js";
+
+/** Вычисление, у которого осталось одно чтение. */
+export type UnitEvaluation = Exclude<
+  Evaluation,
+  { readonly kind: "ambiguous" }
+>;
 
 export interface Formula {
   /** Буква, под которой результат видят следующие формулы; пусто — он им не нужен. */
@@ -41,13 +48,23 @@ export type CountedChain =
 
 const NO_LETTERS: Scope = new Map();
 
+/** Формулу ещё можно переписать, поэтому двойное чтение — причина спросить, а не выбрать. */
+function requireOneReading(result: Evaluation): UnitEvaluation {
+  if (result.kind !== "ambiguous") return result;
+  const [byOrder, whole] = result.readings.map((r) => formatNumber(r.value));
+  return {
+    kind: "invalid",
+    reason: `запись читается двояко — ${byOrder} или ${whole}; возьми знаменатель в скобки: a/(b*10^n)`,
+  };
+}
+
 /** Значение выражения в названной единице: arctg(1) в «°» — 45, а не 0,785. */
 export function evaluateInUnit(
   expression: string,
   writtenUnit: string,
   scope: Scope = NO_LETTERS,
-): Evaluation {
-  const result = evaluateExpression(expression, scope);
+): UnitEvaluation {
+  const result = requireOneReading(evaluateExpression(expression, scope));
   const unit = parseUnit(writtenUnit);
   if (result.kind === "invalid" || !isAngleUnit(unit)) return result;
   if (result.angle === null)

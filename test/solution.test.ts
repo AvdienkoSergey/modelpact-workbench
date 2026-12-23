@@ -21,11 +21,12 @@ import {
   checkSolution,
   chooseStrictness,
   describeVerdict,
-  findFormulaLeft,
   findMissingAnswers,
   findSolutionProblem,
   judgeSolutionFix,
+  listWrongConclusions,
   parseSolution,
+  reviewFixedFormulas,
 } from "../src/chat/solution.js";
 import { PENDULUM_ANSWER, startFakeOllama } from "./fake-ollama.js";
 
@@ -68,7 +69,11 @@ const RIGHT = solutionJson("arctg(F/(m*g))");
 const OTHER = solutionJson("arctg(F/(2*m*g))");
 
 /** Как слой переписал формулы ответа; `line` — строка ответа с формулой угла. */
-const readingJson = (line: string, expression: string): string =>
+const readingJson = (
+  line: string,
+  expression: string,
+  conclusions: readonly Record<string, string>[] = [],
+): string =>
   JSON.stringify({
     formulas: [
       {
@@ -82,6 +87,7 @@ const readingJson = (line: string, expression: string): string =>
       },
     ],
     approximation: "",
+    conclusions,
   });
 
 const SINE_ANSWER = "sin a = k·q²/(r²·m·g), угол 5,26°";
@@ -179,15 +185,13 @@ test("a right number from a wrong formula is refuted when two layers see it", as
   const problem = findSolutionProblem(factsWith(SINE_ANSWER), verdict);
   assert.ok(problem !== null);
   assert.match(buildSolutionFixRequest(problem), /формула «sin a .* неверна/);
-  const left = (answer: string, reading: string) =>
-    findFormulaLeft(
-      answer,
-      verdict,
-      LAYERS,
-      scriptLayers({ opus: reading }).ask,
-    );
-  assert.notEqual(await left(SINE_ANSWER, SINE_READING), null);
-  assert.equal(await left(TANGENT_ANSWER, TANGENT_READING), null);
+  const reviewFix = async (answer: string, reading: string) => {
+    const { ask } = scriptLayers({ opus: reading });
+    const review = await reviewFixedFormulas(answer, verdict, LAYERS, ask);
+    return review?.kind;
+  };
+  assert.equal(await reviewFix(SINE_ANSWER, SINE_READING), "different");
+  assert.equal(await reviewFix(TANGENT_ANSWER, TANGENT_READING), "same");
 });
 
 test("a stronger layer can clear a formula the first one doubted", async () => {
@@ -202,6 +206,28 @@ test("a stronger layer can clear a formula the first one doubted", async () => {
   assert.ok(verdict.kind === "confirmed");
   assert.equal(verdict.by.layer, "opus");
   assert.equal(verdict.formulas?.kind, "same");
+});
+
+test("a wrong conclusion in words does not refute a right solution, but is pointed out", async () => {
+  const quote = "вдвое больше заряд, вдвое больше угол";
+  const conclusion = {
+    quote,
+    changed: "q",
+    factor: "2",
+    left: "a",
+    relation: "равно",
+    right: "2",
+  };
+  const reading = readingJson(
+    "tg a = k·q²/(r²·m·g)",
+    "arctg(k*q^2/r^2/(m*g))",
+    [conclusion],
+  );
+  const { ask } = scriptLayers({ sonnet: { solution: RIGHT, reading } });
+  const { verdict } = await checkStrictly(`${TANGENT_ANSWER}; ${quote}`, ask);
+  assert.ok(verdict.kind === "confirmed");
+  const [wrong] = listWrongConclusions(verdict.formulas);
+  assert.match(wrong ?? "", /умножается на 3\.84/);
 });
 
 test("formulas that could not be read leave the answer confirmed, and the note says so", async () => {
@@ -367,8 +393,18 @@ async function askInChat(script: LayerScript): Promise<string> {
 test("in the chat the pendulum task ends with the right angle instead of «отлетит»", async () => {
   const stdout = await askInChat({
     solution: RIGHT,
-    reading: readingJson("По расчёту", "arctg(k*q^2/r^2/(m*g))"),
+    reading: readingJson("По расчёту", "arctg(k*q^2/r^2/(m*g))", [
+      {
+        quote: "По расчёту",
+        changed: "",
+        factor: "",
+        left: "k*q^2/r^2",
+        relation: "больше",
+        right: "m*g",
+      },
+    ]),
   });
+  assert.match(stdout, /вывод «По расчёту» неверен: на самом деле/);
   assert.match(stdout, /расчётная задача: сверяю формулы, счёт и итог/);
   assert.match(stdout, /ошибка в счёте: 9 · 10\^-7 \/ 0,01 = 9·10\^-5/);
   assert.match(stdout, /верный ответ \(openai:solver\): угол = 5\.242 °/);

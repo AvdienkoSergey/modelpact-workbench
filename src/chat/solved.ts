@@ -3,8 +3,8 @@
  *
  * Зачем: общие понятия для двух проверок — итога (chat/solution.ts) и формул (chat/formulas.ts).
  */
-import { formatNumber } from "../math/expression.js";
-import type { CountedFormula } from "../math/formula.js";
+import { formatNumber, type Operand, type Scope } from "../math/expression.js";
+import { toOperand, type CountedFormula } from "../math/formula.js";
 import { parseUnit, type Unit } from "../math/units.js";
 import { describeCalculation } from "../tools/calculate.js";
 import type { StatedNumber } from "./arithmetic.js";
@@ -62,6 +62,31 @@ export function isSameValue(expected: Measured, stated: Measured): boolean {
   return difference <= Math.max(size * VALUE_TOLERANCE, rounding);
 }
 
+// ── Другие данные ──────────────────────────────────────────────────────────
+
+/** Данные, которые меняются вместе, и во сколько раз. */
+export interface Variation {
+  readonly given: readonly GivenQuantity[];
+  readonly factor: number;
+}
+
+export const operandOf = (q: GivenQuantity): Operand =>
+  toOperand(q.value, q.unit);
+
+/** Буквы данных с их значениями; `variation` меняет часть из них. */
+export function buildScope(
+  solution: Solution,
+  variation: Variation | null,
+): Scope {
+  const entries = solution.given.map((q): [string, Operand] => {
+    const operand = operandOf(q);
+    const isVaried = variation?.given.includes(q) === true;
+    const factor = isVaried ? variation.factor : 1;
+    return [q.symbol, { ...operand, value: operand.value * factor }];
+  });
+  return new Map(entries);
+}
+
 // ── Текст для человека ─────────────────────────────────────────────────────
 
 /** В конспекте «*» — разметка Markdown, поэтому умножение пишется точкой. */
@@ -83,6 +108,9 @@ export const describeValue = (q: CountedFormula): string =>
 /** Данное с буквой: по ней читаются формулы решения. */
 export const describeGiven = (q: GivenQuantity): string =>
   `${q.symbol} = ${describeAmount(q.value, q.unit)}`;
+
+export const describeVariation = ({ given, factor }: Variation): string =>
+  given.map((q) => describeGiven({ ...q, value: q.value * factor })).join(", ");
 
 // ── Чтение JSON слоя ───────────────────────────────────────────────────────
 
@@ -106,3 +134,13 @@ export const parseRecords = (
   items: unknown,
 ): readonly Record<string, unknown>[] | null =>
   Array.isArray(items) ? items.filter(isRecord) : null;
+
+/** Буквы и цифры без разметки: слой передаёт LaTeX то с «\», то без. */
+const flatten = (text: string): string =>
+  text.replace(/\\[a-zA-Z]+/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Есть ли цитата в ответе: пересказ и выдумка слоя не считаются. */
+export function isQuoted(quote: string, answer: string): boolean {
+  const wanted = flatten(quote);
+  return wanted !== "" && flatten(answer).includes(wanted);
+}

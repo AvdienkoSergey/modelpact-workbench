@@ -31,6 +31,7 @@ interface Own {
   readonly quote?: string;
   readonly approximation?: string;
   readonly answer?: string;
+  readonly conclusions?: readonly Record<string, string>[];
 }
 
 const LINE = "x = формула решения";
@@ -70,6 +71,7 @@ function review(task: Task, own: Own): FormulaReview {
         },
       ],
       approximation: own.approximation ?? "",
+      conclusions: own.conclusions ?? [],
     }),
   );
   assert.ok(reading !== null);
@@ -145,7 +147,7 @@ test("the same formula written another way is the same", () => {
     [DILUTION, "c/(W/V)"],
   ];
   for (const [task, expression] of same)
-    assert.deepEqual(review(task, { expression }), { kind: "same" });
+    assert.equal(review(task, { expression }).kind, "same");
 });
 
 test("equal quantities may share one letter, and a number instead of a letter proves nothing", () => {
@@ -196,4 +198,43 @@ test("what cannot be read is not called an error", () => {
   ].map((r) => r.kind);
   assert.deepEqual(kinds, ["unread", "unread", "unread", "unread"]);
   assert.equal(parseReading("не JSON"), null);
+});
+
+/** Неверные выводы словами под верной формулой: [что меняется, во сколько раз, левая часть, отношение, правая]. */
+function findWrong(
+  task: Task,
+  [changed, factor, left, relation, right]: readonly [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ],
+  quote = LINE,
+): number {
+  const conclusions = [{ quote, changed, factor, left, relation, right }];
+  const result = review(task, { expression: task.right, conclusions });
+  assert.ok(result.kind === "same");
+  return result.wrongConclusions.length;
+}
+
+test("a conclusion in words is judged by counting, in any subject", () => {
+  // Время падения растёт как корень из высоты, а не вместе с ней.
+  assert.equal(findWrong(FALL, ["h", "4", "x", "равно", "4"]), 1);
+  assert.equal(findWrong(FALL, ["h", "4", "x", "равно", "2"]), 0);
+  assert.equal(findWrong(FALL, ["h", "2", "x", "больше", "1"]), 0);
+  assert.equal(findWrong(FALL, ["h", "2", "x", "меньше", "1"]), 1);
+  assert.equal(findWrong(DILUTION, ["W", "2", "x", "равно", "0.5"]), 0);
+  assert.equal(findWrong(DEPOSIT, ["", "", "x", "больше", "2*S"]), 1);
+  assert.equal(findWrong(PROJECTION, ["", "", "x", "меньше", "P"]), 0);
+  // «Примерно вдвое» про 1,9 раза — не ошибка.
+  assert.equal(findWrong(DEPOSIT, ["S", "2", "x", "равно", "1.9"]), 0);
+});
+
+test("a conclusion that cannot be counted is left alone", () => {
+  assert.equal(findWrong(FALL, ["Z", "2", "x", "равно", "9"]), 0);
+  assert.equal(findWrong(FALL, ["", "", "y", "больше", "x"]), 0);
+  assert.equal(findWrong(FALL, ["h", "много", "x", "равно", "9"]), 0);
+  const invented = ["h", "4", "x", "равно", "4"] as const;
+  assert.equal(findWrong(FALL, invented, "такой фразы нет"), 0);
 });
