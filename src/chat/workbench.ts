@@ -71,7 +71,12 @@ import {
   type Remark,
 } from "../notes.js";
 import { Conversation } from "./conversation.js";
-import type { Subject } from "../subject.js";
+import type {
+  Subject,
+  SubjectMessage,
+  SubjectReply,
+  SubjectTurn,
+} from "../subject.js";
 import { describeError } from "../errors.js";
 import { embed, withTemperature, type ChatPrefix } from "../ollama.js";
 import { trackOllama, withDefaultLayer, withLayer } from "../requests.js";
@@ -338,6 +343,15 @@ function buildInput(
     corrected
   );
 }
+
+const textsOf = (attachments: readonly Attachment[]): string[] =>
+  attachments.filter((a) => a.kind === "text").map((a) => a.text);
+
+/** Сообщение для предмета: слова человека и модели без дописанного ядром. */
+const toSubjectMessage = (message: AiMessage): SubjectMessage => ({
+  role: message.role === "assistant" ? "assistant" : "user",
+  text: plainText(message.content),
+});
 
 /** У ошибки modelpact есть `failure` — её описание понятнее, чем message. */
 function describeThrown(error: unknown): string {
@@ -951,9 +965,7 @@ export class Workbench {
         page: hit.page,
         text: hit.text,
       })),
-      attachments: turn.attachments
-        .filter((a) => a.kind === "text")
-        .map((a) => a.text),
+      attachments: textsOf(turn.attachments),
       // Только слова человека: число из прошлого ответа модели — не источник, а то, что мы проверяем.
       context: history
         .slice(Math.max(0, length - 10), length - 2)
@@ -1127,6 +1139,66 @@ export class Workbench {
         error: `${result.error}\nПохоже, модель не принимает картинки. Укажите другую через WB_MAIN_MODEL.`,
       };
     return result;
+  }
+
+  /**
+   * Предлагает реплику предмету. Его ответ становится обычным ходом разговора; null — предмет не
+   * отвечает, и реплика вместе с вложениями остаётся для ask. Картинки предмету не передаются.
+   */
+  async askSubject(
+    question: string,
+    showWaiting: SubjectTurn["showWaiting"],
+    signal: AbortSignal,
+  ): Promise<SubjectReply | null> {
+    const { respond } = this.#subject;
+    const attachments = this.#pending;
+    const hasImages = attachments.some((a) => a.kind === "image");
+    if (respond === undefined || hasImages) return null;
+
+    const askedAt = new Date().toISOString();
+    const reply = await respond({
+      question,
+      history: this.history().map(toSubjectMessage),
+      attachments: textsOf(attachments),
+      showWaiting,
+      signal,
+    });
+    if (reply === null || signal.aborted) return null;
+
+    this.#pending = [];
+    await this.#adoptTurn(
+      {
+        question,
+        input: question + inlineDocuments(attachments),
+        images: [],
+        attachments,
+        sources: [],
+        rules: [],
+        thought: false,
+        askedAt,
+      },
+      reply.text,
+    );
+    return reply;
+  }
+
+  /** Дописать в разговор ход, на который ответила не модель чата. */
+  async #adoptTurn(turn: PreparedTurn, answer: string): Promise<void> {
+    const history: readonly AiMessage[] = [
+      ...this.history(),
+      { role: "user", content: turn.input },
+      { role: "assistant", content: answer },
+    ];
+    this.#signals = [];
+    this.#turnTools = [];
+    this.#firedRules = [];
+    this.#lastGrading = null;
+    const problem = await this.#openWith(history, this.times());
+    if (problem !== null) {
+      this.#io.warn(`ответ не вошёл в память разговора: ${problem}`);
+      return;
+    }
+    this.#recordTurn(turn, false);
   }
 
   /** Сжимает разговор в пересказ и открывает с ним новую сессию. */

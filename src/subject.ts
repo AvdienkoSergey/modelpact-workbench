@@ -36,6 +36,31 @@ export interface DoctorSection {
   readonly lines: readonly DoctorLine[];
 }
 
+/** Сообщение разговора словами: без фрагментов книг и правил, которые ядро дописывает к вопросу. */
+export interface SubjectMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+/** Реплика человека, на которую предмет может ответить сам. */
+export interface SubjectTurn {
+  readonly question: string;
+  /** Весь открытый разговор до этой реплики, включая ответы обычной модели чата. */
+  readonly history: readonly SubjectMessage[];
+  /** Тексты файлов, приложенных к реплике. */
+  readonly attachments: readonly string[];
+  /** Показать, чего ждёт человек («sonnet читает ответ»): строка с секундами до ответа или следующего вызова. */
+  readonly showWaiting: (label: string) => void;
+  /** Срабатывает на Ctrl+C. */
+  readonly signal: AbortSignal;
+}
+
+/** Ответ предмета в Markdown; `by` — кто отвечал («sonnet»), показывается под ответом. */
+export interface SubjectReply {
+  readonly text: string;
+  readonly by: string;
+}
+
 /** Слэш-команда предмета: `/kicad аргументы` → run("аргументы"). */
 export type SubjectCommand = (arg: string) => Promise<void> | void;
 
@@ -98,6 +123,11 @@ export interface Subject {
   readonly commands?: (
     ctx: SubjectCommandContext,
   ) => Readonly<Record<string, SubjectCommand>>;
+  /**
+   * Ответить на реплику вместо модели чата (например, наставник открытого урока). Ответ входит в тот
+   * же разговор: его видят следующие реплики, /save и /review. null — отвечает модель чата.
+   */
+  readonly respond?: (turn: SubjectTurn) => Promise<SubjectReply | null>;
   /** Раздел /help про команды предмета. */
   readonly help?: HelpSection;
   /** Свои разделы `wb doctor`: программы, которые нужны предмету, и как их поставить на этой ОС. */
