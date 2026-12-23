@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.32.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.31.0...v1.32.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** ambiguous notation is not guessed, and conclusions in words are counted ([781ca48](https://github.com/AvdienkoSergey/modelpact-workbench/commit/781ca48e9913e005d759bf07690e4f55d1896764))
+* **chat:** ambiguous notation is not guessed, and conclusions in words are counted ([c66bd6e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c66bd6ee77ace91da8b4aeb8df5241a3fcce43fe))
+
 ## [1.31.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.30.0...v1.31.0) (2026-12-23)
 
 
