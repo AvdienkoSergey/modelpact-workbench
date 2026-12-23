@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.30.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.29.0...v1.30.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** calculation tasks have their formulas checked, not only the result ([195bb23](https://github.com/AvdienkoSergey/modelpact-workbench/commit/195bb2363900ef0c2fd272eca629b4ca98c29f8b))
+* **chat:** calculation tasks have their formulas checked, not only the result ([6844eed](https://github.com/AvdienkoSergey/modelpact-workbench/commit/6844eeddefeea552ab9a941e5afdd4b520e30b89))
+
 ## [1.29.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.28.0...v1.29.0) (2026-12-23)
 
 
