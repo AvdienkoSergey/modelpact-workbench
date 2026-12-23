@@ -27,7 +27,8 @@ Built on [modelpact](https://github.com/AvdienkoSergey/modelpact),
 - A knowledge base: PDF and text files → chunks → `bge-m3` embeddings → SQLite
   (`node:sqlite`) → cosine search. Tables of contents and a knowledge graph of the books.
 - Notes and projects: `/save`, `/squeeze`, `/del`, a project folder with a README template.
-- Answer checks: every number with a unit needs a source (layer 1, code); a second model
+- A `calculate` tool for any formula, so the model does not count in its head.
+- Answer checks: every number with a unit needs a source and every equality must add up (layer 1, code); a second model
   looks for errors in meaning (layer 2, local or cloud through `claude -p` or an
   OpenAI-compatible server).
 - A side panel in tmux, Ghostty, WezTerm, kitty or Windows Terminal, and a manual hint
@@ -156,6 +157,16 @@ confirm or refute with a named source; a number no layer confirms is marked "nee
 Only a local layer (`ollama:`) sees the turn's facts; for each number it cannot settle it writes
 a narrow request (what to check and a verbatim quote of up to 300 characters), and cloud layers
 get only these requests, without the books or the chat.
+
+A calculation task is checked as a whole as well. Code recounts every equality in the answer
+(`9·10^-7 / 0.01 = 0.09` is wrong in any subject, no units needed). Then each layer solves the
+task on its own, without seeing the answer: it writes expressions, the code counts them, and the
+answer must contain the resulting value. The first layer that gets the same value confirms it; two
+layers that agree with each other refute it, and so does a single one when no other layer answers.
+The chat model solves again once, with the `calculate` tool; if it fails, the layers' solution goes
+under the answer. The chat model is asked as a layer only when no other layer solved the task. A
+cloud layer gets the task (up to 2000 characters, attached text included) and the two previous
+questions, not the books or the answer.
 
 A number that does have a book reference is checked too: the number being in the cited fragment
 is not enough, the fragment must say it about the same thing (a capacitor value from a page about

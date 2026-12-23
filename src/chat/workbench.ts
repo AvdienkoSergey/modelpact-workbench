@@ -37,6 +37,7 @@ import {
   searchGraded,
 } from "./grade.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
+import { CALCULATE_TOOL } from "../tools/calculate.js";
 import { makeToolGroups, makeTools, type ToolContext } from "../tools/index.js";
 import {
   estimateTokens,
@@ -430,6 +431,8 @@ function readSubjectRules(subject: Subject): {
 export type AnsweredTurn = TurnFacts & {
   readonly index: number;
   readonly conversation: Conversation;
+  /** Признаки вопроса: по «нужен_расчёт» решение проверяют слои (chat/solution.ts). */
+  readonly signals: readonly QuestionSignal[];
 };
 
 /** Куда легли замечания проверки к ответу. */
@@ -789,7 +792,11 @@ export class Workbench {
       names = pickToolNames({
         groups,
         recent: this.#last?.tools.map((run) => run.name) ?? [],
-        required: isFileWriteRequest(question) ? FILE_TOOLS : [],
+        // calculate нужен в каждом ходе: без него модель считает в уме.
+        required: [
+          CALCULATE_TOOL,
+          ...(isFileWriteRequest(question) ? FILE_TOOLS : []),
+        ],
         order: this.#makeTools().map((tool) => tool.name),
       });
     } catch (error) {
@@ -956,6 +963,7 @@ export class Workbench {
       answer: plainText(history[index]?.content ?? ""),
       index,
       conversation: this.#conversation,
+      signals: this.#signals,
     };
     this.#facts.set(index, this.#last);
   }
@@ -1372,6 +1380,24 @@ export class Workbench {
     } finally {
       side.session.close();
     }
+  }
+
+  /**
+   * Служебный ход дал верный ответ на вопрос хода `original`: ответ и вызовы инструментов переходят
+   * в этот ход, а служебный убирается. В конспекте остаётся одно решение, а не неверное и верное подряд.
+   */
+  async mergeFixedTurn(
+    original: AnsweredTurn,
+    fixed: Pick<TurnFacts, "answer" | "tools">,
+  ): Promise<AnsweredTurn | null> {
+    const problem = await this.undoLastTurn(original);
+    if (problem !== null) this.#io.warn(problem);
+    const replaced = await this.replaceLastAnswer(fixed.answer);
+    if (replaced === null) return null;
+    const merged = { ...replaced, tools: fixed.tools };
+    this.#last = merged;
+    this.#facts.set(merged.index, merged);
+    return merged;
   }
 
   /**

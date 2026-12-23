@@ -88,6 +88,8 @@ export interface LayerRequest {
   readonly system: string;
   readonly prompt: string;
   readonly schema: JsonSchema;
+  /** Годится ли ответ по форме; негодный — как будто слой не ответил. */
+  readonly accept: (answer: string) => boolean;
 }
 
 export type LayerAnswer =
@@ -360,6 +362,7 @@ export async function escalateClaims(
         ? buildLayerPrompt(facts, open)
         : buildBriefPrompt(facts.question, open),
       schema: LAYER_SCHEMA,
+      accept: isLayerJson,
     };
     const answer = await ask(layer, request);
     const verdicts =
@@ -415,7 +418,6 @@ export function makeAskLayer(transport: LayerTransport): AskLayer {
     }
     return transport.cloud.askLink(layer, {
       ...request,
-      accept: isLayerJson,
       ...(transport.signal === undefined ? {} : { signal: transport.signal }),
     });
   };

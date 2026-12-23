@@ -127,8 +127,9 @@ test("the chat sends only the tools picked for the question", async () => {
   const body = fake.chats.at(-1) as unknown as ChatBody;
   const sent = (body.tools ?? []).map((tool) => tool.function.name);
   assert.ok(sent.includes("voltage_divider"), sent.join(", "));
-  // 3 инструмента предмета и 2 ядра вместо всех 17.
-  assert.equal(sent.length, 5);
+  // 3 инструмента предмета, 2 ядра и calculate, который есть всегда, вместо всех 18.
+  assert.ok(sent.includes("calculate"), sent.join(", "));
+  assert.equal(sent.length, 6);
   assert.deepEqual(bench.toolNames(), sent);
 
   // Продолжение без слов калькулятора: вызванный в прошлом ходе инструмент остаётся.

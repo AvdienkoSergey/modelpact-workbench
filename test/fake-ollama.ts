@@ -12,6 +12,15 @@ export interface FakeOllama {
   readonly close: () => Promise<void>;
 }
 
+/** Ход решения из ответа модели на задачу о маятнике: счёт в уме, sin вместо tg, ответа нет. */
+export const PENDULUM_ANSWER = [
+  "Заряд $q = 10^{-8}$ Кл, расстояние $r = 10$ см $= 0,1$ м, масса $m = 0,1$ г $= 0,0001$ кг.",
+  String.raw`Расчёт: $F_e = (9 \cdot 10^9) \cdot (10^{-8})^2 / (0,1)^2 = 9 \cdot 10^9 \cdot 10^{-16} / 0,01 = 9 \cdot 10^{-7} / 0,01 = 0,09$ Н.`,
+  String.raw`Расчёт: $F_g = 0,0001 \cdot 9,81 = 0,000981$ Н.`,
+  String.raw`$\sin(\alpha) = 0,09 / 0,000981 \approx 91,7$.`,
+  "Значение синуса не может быть больше 1: такой маятник просто отлетит в сторону.",
+].join("\n");
+
 const DIMS = 64;
 /** «Эмбеддинг» как мешок слов: похожие тексты дают похожие векторы. */
 export const fakeVector = (text: string): number[] => {
@@ -215,8 +224,27 @@ export async function startFakeOllama(): Promise<FakeOllama> {
               done: false,
             });
         };
+        const callTool = (name: string, args: Record<string, unknown>) =>
+          lines.push({
+            message: {
+              role: "assistant",
+              content: "",
+              tool_calls: [{ function: { name, arguments: args } }],
+            },
+            done: false,
+          });
         if (last.role === "tool") {
           say(`По расчёту: ${last.content.split("\n")[1] ?? last.content}`);
+        } else if (
+          last.content.startsWith("[автопроверка] Решение задачи неверно")
+        ) {
+          callTool("calculate", {
+            expression: "deg(arctg(9*10^9*(10^-8)^2/0.1^2/(0.0001*9.81)))",
+            unit: "°",
+          });
+        } else if (/маятник/i.test(last.content)) {
+          // Так ответила gemma4:12b 2026-12-23: ошибка в 1000 раз и «задача невозможна».
+          say(PENDULUM_ANSWER);
         } else if (
           Array.isArray(body.tools) &&
           last.content.startsWith("[автопроверка]")

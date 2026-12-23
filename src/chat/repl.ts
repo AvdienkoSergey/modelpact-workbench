@@ -44,6 +44,7 @@ import {
   openSplit,
   panelRunning,
 } from "../side.js";
+import { isCalculated } from "../tools/calculate.js";
 import { loadCurrentProject } from "../tools/workspace.js";
 import { MarkdownStream } from "../ui/markdown.js";
 import {
@@ -97,6 +98,18 @@ import {
   type AskLayer,
   type ClaimOutcome,
 } from "./layers.js";
+import {
+  buildSolutionFixRequest,
+  checkSolution,
+  describeFix,
+  describeVerdict,
+  findSolutionProblem,
+  isCalculationTask,
+  judgeSolutionFix,
+  listSolutionRuns,
+  type SolutionProblem,
+  type SolutionVerdict,
+} from "./solution.js";
 import {
   findReviewReasons,
   formatCorrection,
@@ -187,15 +200,19 @@ function mergeRecomputedTurn(
   };
 }
 
-/** Вернул ли калькулятор этого хода число. */
+/** Вернул ли калькулятор этого хода число: calculate может дать его и без единицы. */
 const hasCalculation = (turn: AnsweredTurn, rules: QuantityRules): boolean =>
-  turn.tools.some((t) => quantities(t.result, rules).length > 0);
+  turn.tools.some(
+    (t) => isCalculated(t) || quantities(t.result, rules).length > 0,
+  );
 
 /** Почему пересчитанный ответ не оставлен — для экрана. */
 function describeRejection(
   verdict: Exclude<RecomputeVerdict, { readonly kind: "keep" }>,
 ): string {
   if (verdict.kind === "no-calculator") return "модель не вызвала калькулятор";
+  if (verdict.kind === "answer-missing")
+    return `в нём нет верного ответа (${verdict.expected})`;
   return `сомнительных чисел было ${verdict.before}, осталось ${verdict.after}`;
 }
 
@@ -617,6 +634,83 @@ export async function chat(
       line("");
     }
     if (misplaced) await keepRemarks(facts, [{ kind: "note", text: summary }]);
+  };
+
+  /** Слои решают задачу сами (chat/solution.ts); null — это не задача или слои выключены. */
+  const solveByLayers = async (
+    facts: AnsweredTurn,
+    signal: AbortSignal,
+  ): Promise<SolutionVerdict | null> => {
+    if (!isCalculationTask(facts, facts.signals)) return null;
+    const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
+    if (quality.layers.length === 0) return null;
+    const route = quality.layers.map(describeLink).join(", ");
+    line(muted(`🧮 решаю задачу независимо от ответа (${route})…`));
+    const { verdict, skipped } = await checkSolution(
+      facts,
+      quality.layers,
+      config.models.main,
+      askLayerFor(signal),
+    );
+    for (const { layer, reason } of skipped)
+      line(muted(`  ${layer} пропущен: ${reason}`));
+    if (verdict.kind === "unsolved")
+      line(warn("! решение не проверено: ни один слой не решил задачу"));
+    return verdict;
+  };
+
+  /**
+   * Задача на расчёт: код сверяет счёт в равенствах, слои — ход решения и итог. Неверное решение
+   * модель один раз делает заново. Не вышло — верный ответ слоёв всё равно идёт человеку и в конспект.
+   */
+  const settleSolution = async (signal: AbortSignal): Promise<void> => {
+    const facts = bench.lastFacts();
+    if (facts === null) return;
+    const verdict = await solveByLayers(facts, signal);
+    if (signal.aborted) return;
+    const problem = findSolutionProblem(facts, verdict);
+    for (const error of problem?.errors ?? [])
+      line(warn(`! ошибка в счёте: ${error}`));
+    const remark = verdict === null ? null : describeVerdict(verdict);
+    if (remark !== null) {
+      const isFix = remark.kind === "fix";
+      line(isFix ? warn(`⚠ ${remark.text}`) : muted(`ℹ ${remark.text}`));
+    }
+
+    const fixed =
+      problem === null ? null : await fixSolution(facts, problem, signal);
+    if (fixed !== null) {
+      await keepRemarks(fixed, [{ kind: "note", text: describeFix(verdict) }]);
+      return;
+    }
+    const errors = (problem?.errors ?? []).map((error): Remark => ({
+      kind: "fix",
+      text: `ошибка в счёте: ${error}`,
+    }));
+    await keepRemarks(facts, remark === null ? errors : [...errors, remark]);
+  };
+
+  /** Новое решение вместо неверного; null — модель не справилась, в истории остаётся исходное. */
+  const fixSolution = async (
+    facts: AnsweredTurn,
+    problem: SolutionProblem,
+    signal: AbortSignal,
+  ): Promise<AnsweredTurn | null> => {
+    if (!config.checkRetry || signal.aborted) return null;
+    line(muted("↻ прошу модель решить задачу заново…"));
+    const merged = await askForFix(
+      facts,
+      buildSolutionFixRequest(problem),
+      (_second, candidate) => judgeSolutionFix(problem, candidate),
+      signal,
+    );
+    if (merged === null) return null;
+    const runs =
+      problem.solution === null ? [] : listSolutionRuns(problem.solution);
+    return bench.mergeFixedTurn(facts, {
+      answer: merged.answer,
+      tools: [...merged.tools, ...runs],
+    });
   };
 
   /**
@@ -1161,6 +1255,9 @@ export async function chat(
       const { signal } = busy;
       if (result.ok && !signal.aborted)
         await withLayer("запись файла", () => recheckFileClaim(signal));
+      // Решение — раньше чисел: исправленный ответ заменяет прежний, и сверять нужно уже его.
+      if (result.ok && !signal.aborted)
+        await withLayer("решение задачи", () => settleSolution(signal));
       if (result.ok && !signal.aborted)
         await withLayer("сверка чисел", () => settleBookNumbers(signal));
       if (result.ok && !signal.aborted)
