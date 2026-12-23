@@ -140,6 +140,7 @@ A full example is the electronics workshop the core was extracted from.
 | `library`                                  | Known books and their roles in the knowledge graph.                                                                                                                                                                                    |
 | `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                                                      |
 | `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                                                         |
+| `respond`                                  | Answer a message instead of the chat model, for example as the teacher of an open lesson: it gets the whole conversation, and the answer joins it (memory, `/save`, `/review`). Return `null` to leave the message to the chat model.  |
 | `benchSets`                                | More named task sets for `wb bench --set <name>`, such as a control set with questions no rule was written for. Each set is compared only with its own last run.                                                                       |
 
 ## Settings files

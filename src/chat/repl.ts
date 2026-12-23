@@ -63,6 +63,7 @@ import {
   warn,
   writeSnapshot,
   type ChatFacts,
+  type Line,
   type Session,
   type Snapshot,
 } from "../ui/index.js";
@@ -1263,8 +1264,61 @@ export async function chat(
     busy = null;
   };
 
+  /** Строка ожидания с секундами: новый `show` заканчивает прежнюю, `stop` — последнюю. */
+  const createWaiting = () => {
+    let finishCurrent = (): void => undefined;
+    const stop = (): void => {
+      finishCurrent();
+      finishCurrent = () => undefined;
+    };
+    const show = (label: string): void => {
+      stop();
+      const describeWait = (seconds: number): Line => [
+        muted(`${label} · ${seconds.toFixed(0)} с`),
+      ];
+      const progress = screen.progress(describeWait);
+      finishCurrent = () => progress.finish(describeWait);
+    };
+    return { show, stop };
+  };
+
+  /** Ответ предмета (наставник урока) на экран; false — предмет молчит, отвечает модель чата. */
+  const answerBySubject = async (text: string): Promise<boolean> => {
+    if (subject.respond === undefined) return false;
+    busy = new AbortController();
+    const { signal } = busy;
+    const waiting = createWaiting();
+    screen.startAnswering();
+    try {
+      const reply = await withLayer("ответ предмета", () =>
+        bench.askSubject(text, waiting.show, signal),
+      );
+      waiting.stop();
+      if (reply === null) return signal.aborted;
+      write("\n");
+      const answer = startAnswer(false);
+      answer.push(reply.text);
+      answer.end();
+      line("");
+      line(muted(`отвечает ${reply.by}`));
+    } catch (error) {
+      waiting.stop();
+      if (!signal.aborted) line(bad(`✗ ${describeError(error)}`));
+    } finally {
+      busy = null;
+      screen.finishAnswering();
+    }
+    await status();
+    return true;
+  };
+
   const turn = async (text: string): Promise<void> => {
     await finishAutoCheck();
+    const answered = await answerBySubject(text);
+    if (!answered) await answerByModel(text);
+  };
+
+  const answerByModel = async (text: string): Promise<void> => {
     busy = new AbortController();
     screen.startAnswering();
     void publish();

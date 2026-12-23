@@ -30,7 +30,10 @@ export type {
   Subject,
   SubjectCommand,
   SubjectCommandContext,
+  SubjectMessage,
   SubjectProject,
+  SubjectReply,
+  SubjectTurn,
 } from "./subject.js";
 export { defineSubject } from "./subject.js";
 
