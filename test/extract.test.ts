@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { extractPages } from "../src/kb/extract.js";
+import { extractPages, isReadable } from "../src/kb/extract.js";
 
 async function textOfHtml(html: string): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "wb-extract-"));
@@ -31,4 +31,18 @@ test("html: script and style are dropped however the closing tag is written", as
   assert.equal(await textOfHtml("<script>alert(1)</script>text"), "text");
   assert.equal(await textOfHtml("<script>alert(1)</script >text"), "text");
   assert.equal(await textOfHtml("<style>p{}</STYLE\n>text"), "text");
+});
+
+test("sql: a script is read as plain text", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "wb-extract-"));
+  try {
+    const file = join(folder, "schema.sql");
+    await writeFile(file, "CREATE TABLE orders (id int);");
+    assert.equal(isReadable(file), true);
+    assert.deepEqual(await extractPages(file), [
+      { text: "CREATE TABLE orders (id int);" },
+    ]);
+  } finally {
+    await rm(folder, { recursive: true });
+  }
 });

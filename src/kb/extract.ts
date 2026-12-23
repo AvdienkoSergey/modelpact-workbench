@@ -39,6 +39,7 @@ const TEXT_EXTENSIONS = new Set([
   ".ini",
   ".cfg",
   ".toml",
+  ".sql",
   ".log",
   ".kicad_sch",
   ".net",
