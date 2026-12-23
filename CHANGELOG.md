@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.29.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.28.0...v1.29.0) (2026-12-23)
+
+
+### Features
+
+* **chat:** calculation tasks are recounted by code and solved again by the layers ([5888ed7](https://github.com/AvdienkoSergey/modelpact-workbench/commit/5888ed749936a96c815bb3ca28ff78c52d8490e2))
+* **chat:** calculation tasks are recounted by code and solved again by the layers ([028f7b7](https://github.com/AvdienkoSergey/modelpact-workbench/commit/028f7b7f90ad3b8dbcc4e204e91577ba5d97322d))
+
 ## [1.28.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.27.0...v1.28.0) (2026-12-22)
 
 
