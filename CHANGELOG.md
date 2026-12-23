@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.33.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.32.0...v1.33.0) (2026-12-23)
+
+
+### Features
+
+* **subject:** let the subject answer a message inside the same conversation ([39956c4](https://github.com/AvdienkoSergey/modelpact-workbench/commit/39956c47507a702ffed6ed16b2565ea5f9b48473))
+* **subject:** let the subject answer a message inside the same conversation ([dbfa9f1](https://github.com/AvdienkoSergey/modelpact-workbench/commit/dbfa9f1f94861dc7a2ecf6bca11f0c93435ebcff))
+
 ## [1.32.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.31.0...v1.32.0) (2026-12-23)
 
 
