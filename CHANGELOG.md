@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.31.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.30.0...v1.31.0) (2026-12-23)
+
+
+### Features
+
+* **library:** read .sql files ([a47ce15](https://github.com/AvdienkoSergey/modelpact-workbench/commit/a47ce15e47c6a1874173ffdea2d980e6fefc5eec))
+* **library:** read .sql files ([df063a5](https://github.com/AvdienkoSergey/modelpact-workbench/commit/df063a51cdbdfb9f7c3eb565ffb1b0e5397159f1))
+
 ## [1.30.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.29.0...v1.30.0) (2026-12-23)
 
 
