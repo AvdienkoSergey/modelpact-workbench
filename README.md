@@ -163,10 +163,21 @@ A calculation task is checked as a whole as well. Code recounts every equality i
 task on its own, without seeing the answer: it writes expressions, the code counts them, and the
 answer must contain the resulting value. The first layer that gets the same value confirms it; two
 layers that agree with each other refute it, and so does a single one when no other layer answers.
-The chat model solves again once, with the `calculate` tool; if it fails, the layers' solution goes
-under the answer. The chat model is asked as a layer only when no other layer solved the task. A
-cloud layer gets the task (up to 2000 characters, attached text included) and the two previous
-questions, not the books or the answer.
+
+When the question is a calculation task (the `расчётная_задача` signal: quantities are given and
+another one must be found by a formula), the check is stricter: the formulas, the counting and the
+result must all be right. Once the result agrees, the same layer rewrites the answer's formulas in
+the letters of the task, with verbatim quotes, and the code compares them: it counts the answer's
+formula and the independent one with other data (ten times smaller, twice as large and so on). This
+finds a wrong formula whose number fits by chance. The code also checks that every result the answer
+states follows from its own formula. An approximate formula is accepted when the answer itself calls
+it approximate. If the formulas could not be read, the note under the answer says so.
+
+The chat model solves a wrong task again once, with the `calculate` tool; if it fails, the layers'
+solution goes under the answer. The chat model is asked as a layer only when no other layer solved
+the task. A cloud layer gets the task (up to 2000 characters, attached text included) and the two
+previous questions, not the books or the answer; to compare the formulas of a calculation task it
+also gets the answer (up to 6000 characters).
 
 A number that does have a book reference is checked too: the number being in the cited fragment
 is not enough, the fragment must say it about the same thing (a capacitor value from a page about

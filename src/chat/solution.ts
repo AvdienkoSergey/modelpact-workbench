@@ -6,53 +6,68 @@
  * вместо угла 5°, и ни один слой этого не заметил.
  *
  * Как: слой получает только условие, без ответа чата, — иначе он соглашается с готовым. Он пишет
- * не числа, а числовые выражения, их считает math/expression.ts: ошибиться в степени десяти не
- * может ни один слой. Дальше сравнивает код: есть ли в ответе чата величина, которую получил слой.
- *   - Есть — решение подтверждено, следующие слои не нужны.
- *   - Нет — спрашивается следующий слой; двое сошлись между собой — ответ чата неверен.
+ * не числа, а формулы, их считает math/formula.ts: ошибиться в степени десяти не может ни один
+ * слой. Дальше сравнивает код: есть ли в ответе чата величина, которую получил слой. Если вопрос —
+ * расчётная задача (признак вопроса), сверяется строже: верны ли и формулы ответа (chat/formulas.ts).
+ *   - Сошлось — решение подтверждено, следующие слои не нужны.
+ *   - Нет — спрашивается следующий слой; двое сошлись между собой — решение чата неверно.
  * Модель чата себя не подтверждает и не опровергает: её спрашивают, только если больше некого.
  */
 import { jsonSchema, type JsonSchema } from "modelpact";
 
 import { describeLink, type CloudLink } from "../cloud.js";
+import { FUNCTION_HELP } from "../math/expression.js";
 import {
-  evaluateExpression,
-  formatNumber,
-  FUNCTION_HELP,
-} from "../math/expression.js";
-import { parseUnit, type Unit } from "../math/units.js";
+  countFormulas,
+  evaluateInUnit,
+  toOperand,
+  type CountedFormula,
+  type Formula,
+} from "../math/formula.js";
 import type { Remark } from "../notes.js";
 import { CALCULATE_TOOL, describeCalculation } from "../tools/calculate.js";
 import {
   describeArithmeticError,
   findArithmeticErrors,
   readStatedNumbers,
-  type StatedNumber,
 } from "./arithmetic.js";
 import type { RecomputeVerdict, ToolRun, TurnFacts } from "./check.js";
+import {
+  buildReadingRequest,
+  describeFormulaIssue,
+  parseReading,
+  reviewFormulas,
+  type FormulaIssue,
+  type FormulaReview,
+} from "./formulas.js";
 import type { AskLayer, LayerRequest, SkippedLayer } from "./layers.js";
 import type { QuestionSignal } from "./signals.js";
+import {
+  describeFormula,
+  describeGiven,
+  describeValue,
+  isSameValue,
+  measure,
+  parseRecord,
+  parseRecords,
+  textOf,
+  type GivenOrigin,
+  type GivenQuantity,
+  type Solution,
+} from "./solved.js";
 
-/** Величина решения: формулу с числами дал слой, `value` посчитал код. */
-export interface SolvedQuantity {
-  readonly name: string;
-  readonly expression: string;
-  readonly unit: string;
-  readonly value: number;
-}
-
-export interface Solution {
-  /** Каким законом решено, одной-двумя фразами. */
-  readonly method: string;
-  readonly steps: readonly SolvedQuantity[];
-  /** То, что спросили в задаче; хотя бы одна величина. */
-  readonly answers: readonly [SolvedQuantity, ...SolvedQuantity[]];
-}
+/** Исход сверки формул, при котором ответ остаётся подтверждённым. */
+type AcceptedFormulas = Exclude<FormulaReview, { readonly kind: "different" }>;
 
 /** Решение одного слоя. */
 export interface LayerSolution {
   readonly layer: string;
   readonly solution: Solution;
+}
+
+/** Решение слоя, с которым ответ чата не сошёлся; `issues` пусто — не сошёлся сам итог, а не формулы. */
+export interface Opinion extends LayerSolution {
+  readonly issues: readonly FormulaIssue[];
 }
 
 /** Что слои сказали об ответе чата. */
@@ -62,15 +77,19 @@ export type SolutionVerdict =
       readonly kind: "confirmed";
       readonly by: LayerSolution;
       readonly independent: boolean;
+      /** Что показала сверка формул; null — её не было: строгая проверка не нужна или нет независимого слоя. */
+      readonly formulas: AcceptedFormulas | null;
     }
   /** Ответ чата не сошёлся с решением слоёв; `layers` — кто его получил. */
   | {
       readonly kind: "refuted";
       readonly layers: readonly string[];
       readonly solution: Solution;
+      /** Ошибки в формулах при верном итоге; пусто — неверен сам итог. */
+      readonly issues: readonly FormulaIssue[];
     }
   /** Слои не сошлись между собой, или решала только сама модель чата. */
-  | { readonly kind: "disputed"; readonly opinions: readonly LayerSolution[] }
+  | { readonly kind: "disputed"; readonly opinions: readonly Opinion[] }
   /** Слой прочитал условие и сказал, что считать тут нечего. */
   | { readonly kind: "not-a-task" }
   | { readonly kind: "unsolved" };
@@ -83,27 +102,68 @@ export interface SolutionCheck {
 /** Чисел в условии меньше — это не задача, а вопрос со справочным числом. */
 const MIN_TASK_NUMBERS = 2;
 
-/** Стоит ли решать вопрос заново: нужен расчёт, и в условии есть что подставить. */
-export const isCalculationTask = (
+/**
+ * Насколько строго проверять решение: `none` — считать нечего, `value` — нужен один итог,
+ * `strict` — это задача, и верны должны быть формулы, счёт и итог.
+ */
+export type SolutionStrictness = "none" | "value" | "strict";
+
+const countNumbers = (texts: readonly string[]): number =>
+  readStatedNumbers(texts.join("\n")).length;
+
+export function chooseStrictness(
   facts: TurnFacts,
   signals: readonly QuestionSignal[],
-): boolean =>
-  signals.includes("нужен_расчёт") &&
-  readStatedNumbers([facts.question, ...facts.attachments].join("\n")).length >=
-    MIN_TASK_NUMBERS;
+): SolutionStrictness {
+  const question = [facts.question, ...facts.attachments];
+  // «А если заряд втрое больше?» — продолжение задачи: её данные в прошлом вопросе.
+  const task = [...question, ...facts.context.slice(-PREVIOUS_QUESTIONS)];
+  if (
+    signals.includes("расчётная_задача") &&
+    countNumbers(task) >= MIN_TASK_NUMBERS
+  )
+    return "strict";
+  const needsValue =
+    signals.includes("нужен_расчёт") &&
+    countNumbers(question) >= MIN_TASK_NUMBERS;
+  return needsValue ? "value" : "none";
+}
 
 // ── Запрос слою ────────────────────────────────────────────────────────────
 
-const QUANTITY_SHAPE = {
+const TEXT = { type: "string" };
+
+const FORMULA_FIELDS = {
+  symbol: TEXT,
+  name: TEXT,
+  expression: TEXT,
+  unit: TEXT,
+};
+
+const FORMULA_SHAPE = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: FORMULA_FIELDS,
+    required: Object.keys(FORMULA_FIELDS),
+  },
+};
+
+const ORIGINS: Readonly<Record<string, GivenOrigin>> = {
+  условие: "task",
+  постоянная: "constant",
+  следует_из_других: "derived",
+};
+
+const GIVEN_SHAPE = {
   type: "array",
   items: {
     type: "object",
     properties: {
-      name: { type: "string" },
-      expression: { type: "string" },
-      unit: { type: "string" },
+      ...FORMULA_FIELDS,
+      origin: { type: "string", enum: Object.keys(ORIGINS) },
     },
-    required: ["name", "expression", "unit"],
+    required: [...Object.keys(FORMULA_FIELDS), "origin"],
   },
 };
 
@@ -113,10 +173,11 @@ const SOLUTION_SCHEMA: JsonSchema = (() => {
     properties: {
       solvable: { type: "string", enum: ["да", "нет"] },
       method: { type: "string" },
-      steps: QUANTITY_SHAPE,
-      answers: QUANTITY_SHAPE,
+      given: GIVEN_SHAPE,
+      steps: FORMULA_SHAPE,
+      answers: FORMULA_SHAPE,
     },
-    required: ["solvable", "method", "steps", "answers"],
+    required: ["solvable", "method", "given", "steps", "answers"],
   });
   if (schema === null) throw new Error("схема решения не собралась");
   return schema;
@@ -124,13 +185,14 @@ const SOLUTION_SCHEMA: JsonSchema = (() => {
 
 const SOLVER_SYSTEM = [
   "Ты решаешь учебную задачу. Отвечай по-русски, строго по схеме.",
-  "method — каким законом решаешь и почему, одной-двумя фразами. Выведи формулу из законов: нарисуй в уме силы и их направления, не бери похожую по памяти.",
-  "steps — промежуточные величины по порядку, answers — то, что спросили в задаче, и только это.",
-  "Сам ничего не вычисляй: в expression пиши выражение, где вместо букв и результатов прошлых шагов подставлены числа, — его посчитает программа. " +
+  "method — каким законом решаешь и почему он здесь применим, одной-двумя фразами. Выведи формулу из законов предмета, не бери похожую по памяти; приближённую не бери, если есть точная.",
+  "given — каждое данное условия и каждая постоянная: symbol — буква, name — величина словами, expression — число. origin: «условие», «постоянная» или «следует_из_других», если данное можно вычислить из остальных.",
+  "steps — промежуточные величины по порядку, answers — то, что спросили в задаче, и только это; symbol нужен каждой, буквы не повторяются.",
+  "Сам ничего не вычисляй и в steps и answers чисел из условия не подставляй: в expression пиши формулу из букв given и букв прошлых шагов — её посчитает программа. " +
     `Можно: числа, + - * / ^, скобки, ${FUNCTION_HELP}. Знак умножения пиши всегда.`,
-  "unit — единица, в которой получится значение выражения. Подставляй величины в СИ, если задача не дана в другой системе; угол давай в градусах.",
-  "Условие могло быть распознано с бумаги: «10-8 к» — это 10^-8 Кл, странный знак рядом со словом «угол» — буква.",
-  "Если в вопросе нечего считать или данных не хватает — solvable «нет» и пустые steps и answers.",
+  "unit — единица, в которой получится значение выражения. Переводи данные в СИ, если задача не дана в другой системе. Угол давай в градусах (unit «°»); как буква в формуле он уже в радианах: sin(a), а не sin(rad(a)).",
+  "Условие могло быть распознано с бумаги: степени теряются («10-3» — это 10^-3), буквы подменяются похожими знаками. Восстанови их по смыслу.",
+  "Если в вопросе нечего считать или данных не хватает — solvable «нет» и пустые given, steps и answers.",
 ].join("\n");
 
 const MAX_TASK_CHARS = 2_000;
@@ -162,64 +224,66 @@ type ParsedSolution =
   | { readonly kind: "not-a-task" }
   | { readonly kind: "invalid"; readonly reason: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const parseFormula = (item: Record<string, unknown>): Formula => ({
+  symbol: textOf(item.symbol),
+  name: textOf(item.name),
+  expression: textOf(item.expression),
+  unit: textOf(item.unit),
+});
 
-const textOf = (value: unknown): string =>
-  typeof value === "string" ? value.trim() : "";
-
-function parseRecord(answer: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(answer);
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-type ParsedQuantities =
-  | { readonly kind: "ok"; readonly quantities: readonly SolvedQuantity[] }
+type ParsedGiven =
+  | { readonly kind: "ok"; readonly given: readonly GivenQuantity[] }
   | { readonly kind: "invalid"; readonly reason: string };
 
-/** Величины слоя с посчитанными значениями; одно негодное выражение портит всё решение. */
-function parseQuantities(items: unknown): ParsedQuantities {
-  if (!Array.isArray(items))
-    return { kind: "invalid", reason: "ответ не по схеме" };
-  const quantities: SolvedQuantity[] = [];
-  for (const item of items.filter(isRecord)) {
-    const expression = textOf(item.expression);
-    const result = evaluateExpression(expression);
+/** Данные — числа без букв; неизвестное происхождение считается условием. */
+function parseGiven(items: readonly Record<string, unknown>[]): ParsedGiven {
+  const given: GivenQuantity[] = [];
+  for (const item of items) {
+    const formula = parseFormula(item);
+    const result = evaluateInUnit(formula.expression, formula.unit);
     if (result.kind === "invalid")
       return {
         kind: "invalid",
-        reason: `выражение «${expression}» не считается: ${result.reason}`,
+        reason: `данное «${formula.symbol} = ${formula.expression}» не считается: ${result.reason}`,
       };
-    quantities.push({
-      name: textOf(item.name),
-      expression,
-      unit: textOf(item.unit),
-      value: result.value,
-    });
+    const origin = ORIGINS[textOf(item.origin)] ?? "task";
+    given.push({ ...formula, value: result.value, origin });
   }
-  return { kind: "ok", quantities };
+  return { kind: "ok", given };
 }
 
 export function parseSolution(answer: string): ParsedSolution {
   const record = parseRecord(answer);
-  if (record === null) return { kind: "invalid", reason: "ответ не по схеме" };
-  if (record.solvable === "нет") return { kind: "not-a-task" };
-  const steps = parseQuantities(record.steps);
-  if (steps.kind === "invalid") return steps;
-  const answers = parseQuantities(record.answers);
-  if (answers.kind === "invalid") return answers;
-  const [first, ...rest] = answers.quantities;
+  if (record?.solvable === "нет") return { kind: "not-a-task" };
+  const givenItems = parseRecords(record?.given);
+  const steps = parseRecords(record?.steps)?.map(parseFormula);
+  const answers = parseRecords(record?.answers)?.map(parseFormula);
+  if (
+    record === null ||
+    givenItems === null ||
+    steps === undefined ||
+    answers === undefined
+  )
+    return { kind: "invalid", reason: "ответ не по схеме" };
+
+  const parsedGiven = parseGiven(givenItems);
+  if (parsedGiven.kind === "invalid") return parsedGiven;
+  const { given } = parsedGiven;
+  const scope = new Map(
+    given.map((q) => [q.symbol, toOperand(q.value, q.unit)] as const),
+  );
+  const counted = countFormulas([...steps, ...answers], scope);
+  if (counted.kind === "invalid") return counted;
+
+  const [first, ...rest] = counted.formulas.slice(steps.length);
   if (first === undefined)
     return { kind: "invalid", reason: "в решении нет ответа" };
   return {
     kind: "solved",
     solution: {
       method: textOf(record.method),
-      steps: steps.quantities,
+      given,
+      steps: counted.formulas.slice(0, steps.length),
       answers: [first, ...rest],
     },
   };
@@ -232,42 +296,11 @@ const isSolutionJson = (answer: string): boolean => {
 
 // ── Сравнение ──────────────────────────────────────────────────────────────
 
-/** Округление g и k: 9,8 или 10 м/с² дают разницу 2%. */
-const VALUE_TOLERANCE = 0.03;
-/** «Примерно 5°» вместо 5,24° — тот же ответ, а «0» вместо 0,4 — уже нет. */
-const ROUNDED_TOLERANCE = 0.1;
-
-type Measured = Pick<StatedNumber, "value" | "rounding" | "unit">;
-
-const measure = (quantity: SolvedQuantity): Measured => ({
-  value: quantity.value,
-  rounding: 0,
-  unit: parseUnit(quantity.unit),
-});
-
-const factorOf = (unit: Unit): number =>
-  unit.kind === "known" ? unit.factor : 1;
-
-const isDifferentKind = (a: Unit, b: Unit): boolean =>
-  a.kind === "known" && b.kind === "known" && a.base !== b.base;
-
-/** Одно ли это значение: в пределах 3% или написанного округления, с учётом приставок (30 мА и 0,03 А). */
-function isSameValue(expected: Measured, stated: Measured): boolean {
-  if (isDifferentKind(expected.unit, stated.unit)) return false;
-  const bothKnown =
-    expected.unit.kind === "known" && stated.unit.kind === "known";
-  const scale = bothKnown ? factorOf(stated.unit) / factorOf(expected.unit) : 1;
-  const difference = Math.abs(expected.value - stated.value * scale);
-  const size = Math.abs(expected.value);
-  const rounding = Math.min(stated.rounding * scale, size * ROUNDED_TOLERANCE);
-  return difference <= Math.max(size * VALUE_TOLERANCE, rounding);
-}
-
 /** Ответы решения, которых нет в тексте чата; пусто — ответ чата верен. */
 export function findMissingAnswers(
   answer: string,
   solution: Solution,
-): SolvedQuantity[] {
+): CountedFormula[] {
   const stated = readStatedNumbers(answer);
   return solution.answers.filter(
     (quantity) => !stated.some((s) => isSameValue(measure(quantity), s)),
@@ -301,13 +334,35 @@ async function askForSolution(
     : { kind: "invalid", reason: answer.reason };
 }
 
+/** Верны ли формулы ответа чата: слой их переписывает, сравнивает код. */
+async function askForFormulas(
+  layer: CloudLink,
+  answer: string,
+  solution: Solution,
+  ask: AskLayer,
+): Promise<FormulaReview> {
+  const reply = await ask(layer, buildReadingRequest(answer, solution));
+  if (reply.kind === "unavailable")
+    return { kind: "unread", reason: reply.reason };
+  const reading = parseReading(reply.text);
+  return reading === null
+    ? { kind: "unread", reason: "ответ не по схеме" }
+    : reviewFormulas(reading, solution, answer);
+}
+
 /** Независимые слои так и не подтвердили ответ: чему верить. */
-function judgeOpinions(opinions: readonly LayerSolution[]): SolutionVerdict {
+function judgeOpinions(opinions: readonly Opinion[]): SolutionVerdict {
   const [only] = opinions;
   if (only === undefined) return { kind: "unsolved" };
   if (opinions.length > 1) return { kind: "disputed", opinions };
-  return { kind: "refuted", layers: [only.layer], solution: only.solution };
+  const { layer, solution, issues } = only;
+  return { kind: "refuted", layers: [layer], solution, issues };
 }
+
+/** Одно и то же ли слои сказали: получили один итог и оба нашли ошибку там же — в итоге или в формулах. */
+const isSameOpinion = (a: Opinion, b: Opinion): boolean =>
+  isSameSolution(a.solution, b.solution) &&
+  a.issues.length > 0 === b.issues.length > 0;
 
 /** Последняя надежда, когда независимых слоёв нет: модель чата решает заново, без своего ответа. */
 async function solveWithChatModel(
@@ -323,23 +378,24 @@ async function solveWithChatModel(
       skipped: [{ layer: name, reason: parsed.reason }],
     };
   if (parsed.kind === "not-a-task") return { verdict: parsed, skipped: [] };
-  const own: LayerSolution = { layer: name, solution: parsed.solution };
+  const own: Opinion = { layer: name, solution: parsed.solution, issues: [] };
   const isStated = findMissingAnswers(facts.answer, own.solution).length === 0;
   const verdict: SolutionVerdict = isStated
-    ? { kind: "confirmed", by: own, independent: false }
+    ? { kind: "confirmed", by: own, independent: false, formulas: null }
     : { kind: "disputed", opinions: [own] };
   return { verdict, skipped: [] };
 }
 
 export async function checkSolution(
   facts: TurnFacts,
+  strictness: Exclude<SolutionStrictness, "none">,
   layers: readonly CloudLink[],
   chatModel: string,
   ask: AskLayer,
 ): Promise<SolutionCheck> {
   const independent = layers.filter((l) => !isChatModel(l, chatModel));
   const own = layers.find((l) => isChatModel(l, chatModel));
-  const opinions: LayerSolution[] = [];
+  const opinions: Opinion[] = [];
   const skipped: SkippedLayer[] = [];
 
   for (const layer of independent) {
@@ -351,21 +407,30 @@ export async function checkSolution(
     }
     if (parsed.kind === "not-a-task") return { verdict: parsed, skipped };
     const { solution } = parsed;
-    const by: LayerSolution = { layer: name, solution };
-    if (findMissingAnswers(facts.answer, solution).length === 0)
+    const isStated = findMissingAnswers(facts.answer, solution).length === 0;
+    const formulas =
+      isStated && strictness === "strict"
+        ? await askForFormulas(layer, facts.answer, solution, ask)
+        : null;
+    if (isStated && formulas?.kind !== "different") {
+      const by: LayerSolution = { layer: name, solution };
       return {
-        verdict: { kind: "confirmed", by, independent: true },
-        skipped,
-      };
-    const ally = opinions.find((o) => isSameSolution(o.solution, solution));
-    if (ally !== undefined) {
-      const agreed = [ally.layer, name];
-      return {
-        verdict: { kind: "refuted", layers: agreed, solution },
+        verdict: { kind: "confirmed", by, independent: true, formulas },
         skipped,
       };
     }
-    opinions.push(by);
+
+    const issues = formulas?.kind === "different" ? formulas.issues : [];
+    const opinion: Opinion = { layer: name, solution, issues };
+    const ally = opinions.find((o) => isSameOpinion(o, opinion));
+    if (ally !== undefined) {
+      const layers = [ally.layer, name];
+      return {
+        verdict: { kind: "refuted", layers, solution, issues },
+        skipped,
+      };
+    }
+    opinions.push(opinion);
   }
 
   if (opinions.length > 0 || own === undefined)
@@ -376,27 +441,19 @@ export async function checkSolution(
 
 // ── Исправление ответа ─────────────────────────────────────────────────────
 
-/** В конспекте «*» — разметка Markdown, поэтому умножение пишется точкой. */
-const describeQuantity = (q: SolvedQuantity): string => {
-  const expression = q.expression.replaceAll("*", "·");
-  return `${q.name}: ${describeCalculation(expression, q.value, q.unit)}`;
-};
-
-const describeValue = (q: SolvedQuantity): string =>
-  `${q.name} = ${formatNumber(q.value)}${q.unit === "" ? "" : ` ${q.unit}`}`;
-
 export const describeAnswers = (solution: Solution): string =>
   solution.answers.map(describeValue).join("; ");
 
 /** Решение в одну строку для экрана и конспекта. */
 export function describeSolution(solution: Solution): string {
-  const lines = [...solution.steps, ...solution.answers].map(describeQuantity);
-  return [solution.method, ...lines].filter(Boolean).join(" → ");
+  const given = solution.given.map(describeGiven).join(", ");
+  const lines = [...solution.steps, ...solution.answers].map(describeFormula);
+  return [solution.method, given, ...lines].filter(Boolean).join(" → ");
 }
 
-/** Шаги решения как вызовы calculate: их числа — источник для проверки исправленного ответа. */
+/** Решение как вызовы calculate: его числа — источник для проверки исправленного ответа. */
 export const listSolutionRuns = (solution: Solution): ToolRun[] =>
-  [...solution.steps, ...solution.answers].map((q) => ({
+  [...solution.given, ...solution.steps, ...solution.answers].map((q) => ({
     name: CALCULATE_TOOL,
     args: { expression: q.expression, unit: q.unit },
     result: describeCalculation(q.expression, q.value, q.unit),
@@ -405,14 +462,21 @@ export const listSolutionRuns = (solution: Solution): ToolRun[] =>
 /** Что не так с решением: ошибки счёта нашёл код, верное решение — слои (null — не получили). */
 export interface SolutionProblem {
   readonly errors: readonly string[];
+  /** Неверные формулы при верном итоге. */
+  readonly formulas: readonly string[];
   readonly solution: Solution | null;
 }
 
-/** Решение независимых слоёв. Подтверждённое тоже нужно: исправляя счёт, модель не должна потерять верный итог. */
-function findTrustedSolution(verdict: SolutionVerdict | null): Solution | null {
-  if (verdict?.kind === "refuted") return verdict.solution;
-  const isConfirmed = verdict?.kind === "confirmed" && verdict.independent;
-  return isConfirmed ? verdict.by.solution : null;
+/**
+ * Решение независимого слоя, которому верим. Подтверждённое тоже нужно: исправляя счёт, модель не
+ * должна потерять верный итог.
+ */
+function findTrusted(verdict: SolutionVerdict | null): LayerSolution | null {
+  if (verdict?.kind === "confirmed" && verdict.independent) return verdict.by;
+  if (verdict?.kind !== "refuted") return null;
+  // Сошлись несколько слоёв — берётся последний: слои идут от дешёвого к сильному.
+  const layer = verdict.layers.at(-1);
+  return layer === undefined ? null : { layer, solution: verdict.solution };
 }
 
 /** null — исправлять нечего: счёт сходится, и слои ответ не опровергли. */
@@ -424,7 +488,12 @@ export function findSolutionProblem(
     describeArithmeticError,
   );
   if (errors.length === 0 && verdict?.kind !== "refuted") return null;
-  return { errors, solution: findTrustedSolution(verdict) };
+  const issues = verdict?.kind === "refuted" ? verdict.issues : [];
+  return {
+    errors,
+    formulas: issues.map(describeFormulaIssue),
+    solution: findTrusted(verdict)?.solution ?? null,
+  };
 }
 
 /** Просьба к модели чата решить заново: ошибки и верный ход, чтобы объяснить его человеку. */
@@ -433,13 +502,17 @@ export function buildSolutionFixRequest(problem: SolutionProblem): string {
     problem.errors.length === 0
       ? ""
       : ` Ошибки в счёте: ${problem.errors.join("; ")}.`;
+  const formulas =
+    problem.formulas.length === 0
+      ? ""
+      : ` Ошибки в формулах: ${problem.formulas.join("; ")}.`;
   const solution =
     problem.solution === null
       ? ""
       : ` Верное решение, числа посчитаны программой: ${describeSolution(problem.solution)}.`;
   return (
-    `[автопроверка] Решение задачи неверно.${errors}${solution} ` +
-    "Реши задачу заново с начала: каждое число посчитай инструментом calculate, доведи до того, что спросили, и назови ответ с единицей. " +
+    `[автопроверка] Решение задачи неверно.${errors}${formulas}${solution} ` +
+    "Реши задачу заново с начала: сначала запиши формулы буквами, потом подставь числа; каждое число посчитай инструментом calculate, доведи до того, что спросили, и назови ответ с единицей. " +
     "Дай полное решение целиком, без извинений и без разбора прошлой ошибки."
   );
 }
@@ -464,6 +537,25 @@ export function judgeSolutionFix(
   return isBetter ? { kind: "keep" } : { kind: "not-better", before, after };
 }
 
+/**
+ * Формулы исправленного ответа читает тот же слой, чьему решению верим: верный итог с прежней
+ * формулой — не исправление. null — ошибок нет или сверить не вышло.
+ */
+export async function findFormulaLeft(
+  answer: string,
+  verdict: SolutionVerdict | null,
+  layers: readonly CloudLink[],
+  ask: AskLayer,
+): Promise<string | null> {
+  const trusted = findTrusted(verdict);
+  const reader = layers.find((l) => describeLink(l) === trusted?.layer);
+  if (trusted === null || reader === undefined) return null;
+  const review = await askForFormulas(reader, answer, trusted.solution, ask);
+  return review.kind === "different"
+    ? describeFormulaIssue(review.issues[0])
+    : null;
+}
+
 // ── Итог для человека ──────────────────────────────────────────────────────
 
 /** Замечание под исправленным ответом: что он не первый и кто решил так же. */
@@ -474,27 +566,49 @@ export function describeFix(verdict: SolutionVerdict | null): string {
     : `${text}: в нём сходится счёт`;
 }
 
+/** Что сказать о формулах подтверждённого ответа; о том, чего не сверяли, — прямо. */
+function describeFormulaReview(review: AcceptedFormulas | null): string {
+  if (review === null || review.kind === "same") return "";
+  if (review.kind === "unread")
+    return `; формулы сверить не удалось: ${review.reason}`;
+  const issues = review.issues.map(describeFormulaIssue).join("; ");
+  return `; формула приближённая, как и сказано в ответе: ${issues}`;
+}
+
 /** Замечание под ответом; null — сказать нечего: считать было нечего или никто не решил. */
 export function describeVerdict(
   verdict: SolutionVerdict,
 ): Exclude<Remark, { readonly kind: "checked" }> | null {
   if (verdict.kind === "confirmed") {
-    const answers = describeAnswers(verdict.by.solution);
-    const text = verdict.independent
-      ? `решение подтвердил ${verdict.by.layer}: ${answers}`
-      : `решение сошлось с повторным решением той же модели: ${answers}; независимый слой не ответил`;
-    return { kind: "note", text };
+    const { by, independent, formulas } = verdict;
+    const answers = describeAnswers(by.solution);
+    if (!independent)
+      return {
+        kind: "note",
+        text: `решение сошлось с повторным решением той же модели: ${answers}; независимый слой не ответил`,
+      };
+    const what = formulas?.kind === "same" ? "формулы, счёт и итог" : "ответ";
+    return {
+      kind: "note",
+      text: `${what} подтвердил ${by.layer}: ${answers}${describeFormulaReview(formulas)}`,
+    };
   }
   if (verdict.kind === "refuted") {
-    const { layers, solution } = verdict;
+    const { layers, solution, issues } = verdict;
+    const by = layers.join(", ");
+    const text =
+      issues.length === 0
+        ? `верный ответ (${by}): ${describeAnswers(solution)}`
+        : `итог верный, но решение нет (${by}): ${issues.map(describeFormulaIssue).join("; ")}`;
     return {
       kind: "fix",
-      text: `верный ответ (${layers.join(", ")}): ${describeAnswers(solution)}. Решение: ${describeSolution(solution)}`,
+      text: `${text}. Решение: ${describeSolution(solution)}`,
     };
   }
   if (verdict.kind === "disputed") {
     const opinions = verdict.opinions.map(
-      (o) => `${o.layer}: ${describeAnswers(o.solution)}`,
+      (o) =>
+        `${o.layer}: ${[describeAnswers(o.solution), ...o.issues.map(describeFormulaIssue)].join("; ")}`,
     );
     return {
       kind: "fix",

@@ -12,7 +12,7 @@ export type Unit =
   /** Слово или составная единица (Н·м²/Кл²): о множителе ничего сказать нельзя. */
   | { readonly kind: "unknown" };
 
-/** Русские и латинские написания → одно имя: «В» и «V» — одна единица. */
+/** Русские и латинские написания → одно имя: «В» и «V» — одна единица; радианы и градусы — один угол. */
 const BASES: Readonly<Record<string, string>> = {
   Н: "N",
   N: "N",
@@ -50,6 +50,8 @@ const BASES: Readonly<Record<string, string>> = {
   s: "s",
   г: "g",
   g: "g",
+  рад: "°",
+  rad: "°",
 };
 
 const PREFIXES: Readonly<Record<string, number>> = {
@@ -80,6 +82,12 @@ const UNKNOWN_UNIT: Unit = { kind: "unknown" };
 const NO_UNIT_WORDS = new Set(["", "раз", "раза", "и", "а", "то", "при"]);
 
 const isDegreeWord = (word: string): boolean => /^(°|градус)/.test(word);
+
+/** Угол: множитель такой единицы переводит её в радианы. */
+export const isAngleUnit = (
+  unit: Unit,
+): unit is Extract<Unit, { readonly kind: "known" }> =>
+  unit.kind === "known" && unit.base === "°";
 
 /** Единица по её написанию рядом с числом. */
 export function parseUnit(written: string): Unit {

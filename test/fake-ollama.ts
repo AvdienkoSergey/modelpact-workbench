@@ -110,6 +110,7 @@ export async function startFakeOllama(): Promise<FakeOllama> {
           const yes = (hit: boolean) => (hit ? "да" : "нет");
           const signals = {
             нужен_расчёт: yes(/\d/.test(question)),
+            расчётная_задача: yes(/маятник/i.test(question)),
             нужен_факт_из_книги: yes(/книг/i.test(question)),
             человек_утверждает: yes(/я думаю|по-моему/i.test(question)),
             опасность: yes(/реле|220|литий/i.test(question)),

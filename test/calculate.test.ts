@@ -75,6 +75,30 @@ test("calculate returns the number with its unit, and the answer check can read 
   assert.throws(() => calculateTool.run({ expression: "U/R" }, signal));
 });
 
+test("an angle comes out in the unit it was asked in, not in radians labelled as degrees", async () => {
+  const signal = new AbortController().signal;
+  const angles: readonly (readonly [string, string, string])[] = [
+    ["arctg(1)", "°", "45 °"],
+    ["2*arcsin(0.5)", "градусов", "60 градусов"],
+    ["2*30°", "°", "60 °"],
+    ["180° - arctg(1)", "°", "135 °"],
+    // Переведено самим выражением: второй раз переводить нельзя.
+    ["deg(arctg(1))", "°", "45 °"],
+    ["arctg(1)*180/pi", "°", "45 °"],
+    ["arctg(1)*(180/pi)", "°", "45 °"],
+    ["180 - 40 - 60", "°", "80 °"],
+    ["arctg(1)", "рад", "0.7854 рад"],
+  ];
+  for (const [expression, unit, expected] of angles) {
+    const result = await calculateTool.run({ expression, unit }, signal);
+    assert.equal(result, `${expression} = ${expected}`);
+  }
+  assert.throws(
+    () => calculateTool.run({ expression: "90 - arctg(1)", unit: "°" }, signal),
+    /90°/,
+  );
+});
+
 test("a unit is its base and prefix; a word is not a unit", () => {
   assert.deepEqual(parseUnit("мА"), { kind: "known", base: "A", factor: 1e-3 });
   assert.deepEqual(parseUnit("м"), { kind: "known", base: "m", factor: 1 });
