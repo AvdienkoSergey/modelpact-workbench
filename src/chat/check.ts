@@ -8,10 +8,13 @@
  * пересчитать его инструментом. Ещё модуль сверяет ссылки «[N, стр. M]» с фрагментами библиотеки.
  *
  * Как: предметных правил здесь нет. Ошибки по смыслу ищет проверка моделью (слой 2, review.ts).
+ * Счёт в равенствах ответа сверяется в любой теме (arithmetic.ts).
  * Единицы, параметры калькуляторов, величины-определения и числа, которые все знают, даёт
- * предмет (QuantityRules; для электроники — packages/electronics/units.ts). Без них числа
- * в ответе не проверяются.
+ * предмет (QuantityRules; для электроники — packages/electronics/units.ts). Без них источник
+ * у чисел не ищется.
  */
+
+import { describeArithmeticError, findArithmeticErrors } from "./arithmetic.js";
 
 /** Род величины: «V», «Ω», «%»… Набор задаёт предмет. */
 export type Dim = string;
@@ -67,13 +70,19 @@ export type Finding =
       readonly level: "danger" | "error";
       readonly text: string;
       readonly raw: string;
+    }
+  /** Равенство чисел в ответе не сходится (chat/arithmetic.ts). */
+  | {
+      readonly kind: "arithmetic";
+      readonly level: "error";
+      readonly text: string;
     };
 
 /** Замечание о числе без источника: посчитано в уме, выдумано или его нет в цитируемой книге. */
 export type NumberFinding = Extract<Finding, { readonly raw: string }>;
 
 export const isNumberFinding = (f: Finding): f is NumberFinding =>
-  f.kind !== "link";
+  f.kind === "unsourced" || f.kind === "misquoted";
 
 /** Написание единицы в тексте → род и множитель до СИ: ["кОм", "Ω", 1e3]. */
 export type UnitSpelling = readonly [
@@ -118,6 +127,11 @@ interface CompiledUnits {
 
 const compiled = new WeakMap<readonly UnitSpelling[], CompiledUnits>();
 
+/** Группы цифр через пробел («10 700 Ом») — одно число; иначе прочитали бы «700 Ом». */
+const DIGITS = String.raw`\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?`;
+/** «9·10^-5», «10^-8»; на месте `\cdot` после hideCodeAndLatex остаются пробелы. */
+const POWER_OF_TEN = String.raw`(?:(${DIGITS}) {0,8}[·⋅×*]? {0,8})?10 {0,2}\^ {0,2}([-−–+]?\d+)`;
+
 /** Регулярка чисел с единицами предмета; собирается один раз на набор единиц. */
 function compileUnits(units: readonly UnitSpelling[]): CompiledUnits {
   const cached = compiled.get(units);
@@ -128,12 +142,12 @@ function compileUnits(units: readonly UnitSpelling[]): CompiledUnits {
   const alternatives = units
     .map(([u]) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
-  // Группы цифр через пробел («10 700 Ом», «19 000 Ом») — одно число; иначе прочитали бы «000 Ом».
+  // Степень десяти — часть числа: из «9·10^-5 А» иначе вышло бы «5 А».
   const pattern =
     units.length === 0
       ? null
       : new RegExp(
-          `(?<![\\p{L}\\d.,])(\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?)[ \\u00a0]{0,4}(${alternatives})(?![\\p{L}\\d])`,
+          `(?<![\\p{L}\\d.,]|\\^ {0,2}[-−–+]?)(?:${POWER_OF_TEN}|(${DIGITS}))[ \\u00a0]{0,4}(${alternatives})(?![\\p{L}\\d])`,
           "gu",
         );
   const result = { pattern, bySpelling };
@@ -147,15 +161,22 @@ const blank = (text: string): string => " ".repeat(text.length);
 const hideCodeAndLatex = (text: string): string =>
   text.replace(/```[\s\S]*?```/g, blank).replace(/\\[a-zA-Z]+|[{}$]/g, blank);
 
+const toNumber = (digits: string): number =>
+  Number(digits.replace(/[ \u00a0\u202f]/g, "").replace(",", "."));
+
 function toQuantity(
   match: RegExpMatchArray & { index: number },
   units: CompiledUnits,
 ): Quantity {
-  const [, digits, unitText] = match;
+  const [, mantissa, exponent, digits, unitText] = match;
   const [dim, factor] = units.bySpelling.get(unitText!)!;
-  const number = Number(digits!.replace(/[   ]/g, "").replace(",", "."));
-  const raw = match[0].replace(/[  ]+(?=\D*$)/, " ");
-  return { value: number * factor, dim, raw, index: match.index };
+  const base = toNumber(mantissa ?? digits ?? "1");
+  const power = Number((exponent ?? "0").replace(/[−–]/, "-"));
+  const raw =
+    exponent === undefined
+      ? match[0].replace(/[ \u00a0]+(?=\D*$)/, " ")
+      : `${mantissa === undefined ? "" : `${mantissa}·`}10^${power} ${unitText!}`;
+  return { value: base * 10 ** power * factor, dim, raw, index: match.index };
 }
 
 /** Все числа с единицами предмета в тексте, в единицах СИ. Блоки кода пропускаются. */
@@ -570,11 +591,19 @@ function checkUnsourced(
   }));
 }
 
+/** Равенства ответа, которые не сходятся: им не нужны ни единицы предмета, ни источник. */
+const checkArithmetic = (facts: TurnFacts): Finding[] =>
+  findArithmeticErrors(facts.answer, facts.question).map((error) => ({
+    kind: "arithmetic",
+    level: "error",
+    text: `ошибка в счёте: ${describeArithmeticError(error)}`,
+  }));
+
 /** Одно и то же число дважды в ответе даёт одно замечание. */
 const dropRepeated = (findings: readonly Finding[]): Finding[] =>
   findings.filter((f, i) => findings.findIndex((g) => g.text === f.text) === i);
 
-/** Слой 1: числа против источников, ссылки на страницы, правила. */
+/** Слой 1: числа против источников, ссылки на страницы, счёт в равенствах. */
 export function checkAnswer(
   facts: TurnFacts,
   rules: QuantityRules = NO_QUANTITIES,
@@ -589,7 +618,8 @@ export function checkAnswer(
     sources,
     rules,
   );
-  return dropRepeated([...citations.findings, ...unsourced]);
+  const arithmetic = checkArithmetic(facts);
+  return dropRepeated([...citations.findings, ...unsourced, ...arithmetic]);
 }
 
 /**
@@ -616,7 +646,9 @@ export type RecomputeVerdict =
       readonly kind: "not-better";
       readonly before: number;
       readonly after: number;
-    };
+    }
+  /** В исправленном решении нет ответа, который получили слои (chat/solution.ts). */
+  | { readonly kind: "answer-missing"; readonly expected: string };
 
 /**
  * Лучше ли ответ после просьбы исправить опровергнутые числа: опровергнутых в нём стало меньше.

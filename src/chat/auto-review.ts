@@ -44,7 +44,10 @@ export function findReviewReasons(
   quantityRules: QuantityRules,
 ): readonly string[] {
   const reasons: string[] = [];
-  if (findings.length > 0) reasons.push("числа без источника");
+  if (findings.some((f) => f.kind === "arithmetic"))
+    reasons.push("ошибка в счёте");
+  if (findings.some((f) => f.kind !== "arithmetic"))
+    reasons.push("числа без источника");
   if (findUnbackedFileClaim(turn.answer, turn.tools) !== null)
     reasons.push("«записал» без инструмента");
   if (rules.objections && OBJECTION_RE.test(turn.question))

@@ -34,6 +34,7 @@ import {
   type ToolContext,
   type ToolSpec,
 } from "./define.js";
+import { calculateTool } from "./calculate.js";
 import { createProject, listProjects, resolveWithin } from "./workspace.js";
 
 export type { ToolContext } from "./define.js";
@@ -114,7 +115,11 @@ export interface ToolGroups {
 /** Инструменты ядра и предмета порознь, в одной обёртке: подбор под вопрос берёт из каждой группы. */
 export function makeToolGroups(ctx: ToolContext, subject: Subject): ToolGroups {
   const wrap = (spec: ToolSpec): Tool => wrapTool(spec, ctx);
-  const core = [...libraryTools(ctx), ...projectTools(ctx, subject)];
+  const core = [
+    calculateTool,
+    ...libraryTools(ctx),
+    ...projectTools(ctx, subject),
+  ];
   return {
     core: core.map(wrap),
     subject: subject.tools(ctx).map(wrap),
@@ -124,6 +129,7 @@ export function makeToolGroups(ctx: ToolContext, subject: Subject): ToolGroups {
 /** Общие инструменты и инструменты предмета, все в одной обёртке. Инструменты предмета идут после list_library. */
 export function makeTools(ctx: ToolContext, subject: Subject): Tool[] {
   const specs = [
+    calculateTool,
     ...libraryTools(ctx),
     ...subject.tools(ctx),
     ...projectTools(ctx, subject),
