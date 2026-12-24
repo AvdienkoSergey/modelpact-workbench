@@ -56,7 +56,6 @@ export interface ChatScreen {
    * приглашением, и приглашение с уже набранным текстом рисуется заново.
    */
   readonly aside: (...parts: Part[]) => void;
-  /** Отчёт для модулей (review-note, граф): свои строки идут через тему, чужой вывод — как есть. */
   /** Долгий шаг: `running` рисует строку по прошедшим секундам; без терминала строка не крутится. */
   readonly progress: (running: (seconds: number) => Line) => Progress;
   readonly isAnswering: () => boolean;

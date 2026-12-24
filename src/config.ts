@@ -70,8 +70,7 @@ function parseReviewMode(value: string | undefined): ReviewMode {
 
 /**
  * Нужна ли автопроверка ответов. Она есть, потому что 12B-модель ошибается по смыслу; большая
- * облачная модель ошибается реже, и платить второй раз
- * за каждый ответ незачем.
+ * облачная модель ошибается реже, и платить второй раз за каждый ответ незачем.
  */
 export function decideAnswerReview(
   mode: ReviewMode,
@@ -137,7 +136,7 @@ export const config = {
   contextSource: detectContextSource(),
   /** Рассуждения модели (WB_THINK): всё, что не "on" и не "auto", — "off". */
   think: parseThinkMode(env.WB_THINK),
-  /** Температура чата (WB_TEMPERATURE); null — своя у модели. Проверка берёт 0.2. */
+  /** Температура чата (WB_TEMPERATURE); null — своя у модели. */
   temperature: parseTemperature(env.WB_TEMPERATURE),
   /** Потолок длины одного ответа в токенах (num_predict, рассуждения включены): WB_MAX_TOKENS, 0 — без потолка. */
   maxTokens:

@@ -63,8 +63,6 @@ export interface Cloud {
     link: CloudLink,
     request: CloudRequest,
   ) => Promise<CloudAnswer>;
-  /** Сколько долларов потрачено в этой сессии. */
-  readonly spent: () => number;
 }
 
 const CLAUDE_ALIASES = new Set(["haiku", "sonnet", "opus"]);
@@ -348,5 +346,5 @@ export function createCloud(
     return askChain([link], request);
   };
 
-  return { ask, askLink, spent: () => spentUsd };
+  return { ask, askLink };
 }

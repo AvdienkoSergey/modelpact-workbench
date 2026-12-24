@@ -291,6 +291,41 @@ const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
     ? { kind: "turn", n: block.n }
     : { kind: "summary", id: block.id };
 
+/** Метка проверки ответа на вопрос этого хода; null — ответа нет или его не проверяли. */
+function findVerdictMark(note: Note, block: NoteBlock): string | null {
+  if (block.kind !== "turn") return null;
+  const answer = note.blocks.find(
+    (other) =>
+      other.kind === "turn" &&
+      other.role === "assistant" &&
+      other.n === block.n,
+  );
+  const mark = answer === undefined ? "" : verdictMark(answer.text);
+  return mark === "" ? null : mark;
+}
+
+/** /del без номеров: ходы и выжимки конспекта с номерами и как их назвать в /del и /squeeze. */
+function describeTurns(note: Note, path: string): readonly Line[] {
+  const isAnswer = (block: NoteBlock): boolean =>
+    block.kind === "turn" && block.role === "assistant";
+  const listed = note.blocks.filter((block) => !isAnswer(block));
+  const rows = listed.map((block): Line => {
+    const mark = findVerdictMark(note, block);
+    return [
+      plain("  "),
+      ...noteBlockLabel(block),
+      plain(`  ${preview(previewText(block.text), 70)}`),
+      ...(mark === null ? [] : [muted(`  ${mark}`)]),
+    ];
+  });
+  return [
+    [strong(noteTitle(note, path))],
+    ...rows,
+    [muted("удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку)")],
+    [muted("сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7)")],
+  ];
+}
+
 export function createChatCommands(
   ctx: ChatContext,
 ): Readonly<Record<string, ChatCommand>> {
@@ -620,37 +655,6 @@ export function createChatCommands(
   const reportNoSuchTurns = (): void =>
     line(bad("✗ таких ходов в конспекте нет"), muted(" — номера покажет /del"));
 
-  /** Метка проверки ответа на вопрос этого хода; пусто — ответ не проверялся. */
-  const findVerdictMark = (note: Note, block: NoteBlock): string => {
-    if (block.kind !== "turn") return "";
-    const answer = note.blocks.find(
-      (other) =>
-        other.kind === "turn" &&
-        other.role === "assistant" &&
-        other.n === block.n,
-    );
-    return answer === undefined ? "" : verdictMark(answer.text);
-  };
-
-  /** /del без номеров: ходы и выжимки конспекта с номерами и как их назвать в /del и /squeeze. */
-  const showTurns = (path: string, note: Note): void => {
-    line(strong(noteTitle(note, path)));
-    const isAnswer = (block: NoteBlock): boolean =>
-      block.kind === "turn" && block.role === "assistant";
-    const listed = note.blocks.filter((block) => !isAnswer(block));
-    for (const block of listed) {
-      const mark = findVerdictMark(note, block);
-      line(
-        "  ",
-        noteBlockLabel(block),
-        `  ${preview(previewText(block.text), 70)}`,
-        ...(mark === "" ? [] : [muted(`  ${mark}`)]),
-      );
-    }
-    line(muted("удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку)"));
-    line(muted("сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7)"));
-  };
-
   /** План /del: ходы, которые отдельно не удалить, и то, что будет удалено. */
   const showDeletionPlan = ({ targets, merged }: DeletionPlan): void => {
     for (const turn of merged) line(...describeMerged(turn));
@@ -872,7 +876,7 @@ export function createChatCommands(
       const note = await readNote(path);
       const selection = parseDeletion(arg, note);
       if (selection === null) {
-        showTurns(path, note);
+        screen.show(describeTurns(note, path));
         return;
       }
 
