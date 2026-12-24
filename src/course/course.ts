@@ -38,6 +38,7 @@ import {
   type JournalEntry,
 } from "./journal.js";
 import type { Work } from "./expert.js";
+import type { LabAuthoring } from "./lab-author.js";
 import type { WriteLesson } from "./lesson-author.js";
 import { sortTalk, type AskOwn } from "./local-first.js";
 import { readLesson, type Lesson } from "./lesson.js";
@@ -99,6 +100,8 @@ export interface CourseLab {
   readonly runCheck: RunCheck;
   /** null — программа не может поставить опыт сама: предмет из рук и приборов. */
   readonly runTrial: RunTrial | null;
+  /** Без него уроки с опытами пишут заранее, руками; с ним — Claude, а программа проверяет каждый. */
+  readonly authoring?: LabAuthoring;
 }
 
 /** Что курсу нужно от предмета и мастерской. */

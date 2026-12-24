@@ -5,11 +5,12 @@
  * чате без программы курс начнёт отвечать вместо обычной модели.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import type { AuthoringLab } from "../src/course/lab-author.js";
 import type { AttachedCourse } from "../src/course/attach.js";
 import type { AskExpert } from "../src/course/expert.js";
 import type { KnowledgeStore } from "../src/kb/store.js";
@@ -301,4 +302,161 @@ test("the subject's own commands and answers come first", async () => {
   });
   assert.equal(await command("sql", "SELECT 1"), "SELECT 1: null");
   assert.equal((await say("привет"))!.text, "СВОЙ");
+});
+
+/** Урок с опытами: язык `set` записывает «имя=значение», проверка спрашивает, есть ли такая запись. */
+const labLesson = (
+  changes: { experiment?: string; solution?: string } = {},
+) => {
+  const { experiment = "set\n# не заголовок\nток=20", solution = "лампа=да" } =
+    changes;
+  const base = lesson("Платт, стр. 10–12");
+  return {
+    ...base,
+    setup: "цепь=есть",
+    steps: [
+      {
+        ...step("Платт, стр. 10–12"),
+        explanation: `Смотрите.\n\n\`\`\`${experiment}\n\`\`\`\n\nТок виден.`,
+        practice: {
+          text: "Зажгите лампу.",
+          accept: "",
+          check: "лампа=да",
+          solution,
+        },
+        pitfalls: [
+          {
+            belief: "Цепи нет.",
+            fact: "Есть.",
+            experiment: "show",
+            shows: "цепь=есть",
+          },
+        ],
+      },
+    ],
+    tasks: [
+      {
+        text: "Погасите.",
+        accept: "",
+        check: "лампа=нет",
+        solution: "лампа=нет",
+      },
+      {
+        text: "Расскажите.",
+        accept: "Оценить: есть почему.",
+        check: "",
+        solution: "",
+      },
+    ],
+  };
+};
+
+/** Лаборатория в памяти: `records` — то, что лежало бы в базе. */
+function makeLab(mustBeReady = (): Promise<void> => Promise.resolve()) {
+  let records: readonly string[] = [];
+  const write = (code: string): Promise<string> => {
+    const lines = code.split("\n").filter((line) => !line.startsWith("#"));
+    if (lines.some((line) => !line.includes("=")))
+      return Promise.reject(new Error(`не понимаю: ${code}`));
+    records = [...records, ...lines];
+    return Promise.resolve(`записано: ${lines.join()}`);
+  };
+  const lab: AuthoringLab = {
+    prepare: async ({ dir }) => {
+      records = [];
+      await write((await readFile(join(dir, "setup.txt"), "utf8")).trim());
+    },
+    enter: () => undefined,
+    runExperiment: async ({ code }) =>
+      write(code).then(
+        (text) => ({ errorCode: null, text }),
+        (error: unknown) => ({ errorCode: "BAD", text: String(error) }),
+      ),
+    runCheck: (code) =>
+      Promise.resolve(
+        records.includes(code)
+          ? { kind: "done" }
+          : { kind: "not-done", reason: null },
+      ),
+    runTrial: () => Promise.resolve(records.join("  ")),
+    authoring: {
+      rules: "ПРАВИЛА ОПЫТОВ",
+      setupFile: "setup.txt",
+      mustBeReady,
+      runSolution: write,
+    },
+  };
+  return { lab, listRecords: () => records };
+}
+
+/** Программа из одной темы: составлена и сверена со страницами. */
+const SETTLED_PLAN = [1, 2].map(() => plan("Вот.", [TWO_TOPICS[0]!]));
+
+/** Прогресс у всех проб общий: открытый урок прошлой здесь не нужен. */
+const forgetProgress = (): Promise<void> =>
+  rm(join(HOME, "progress.json"), { force: true });
+
+const openLabWorkshop = async (
+  answers: readonly object[],
+  lab: AuthoringLab,
+): Promise<Workshop> => {
+  await forgetProgress();
+  const workshop = await openWorkshop([...SETTLED_PLAN, ...answers], {
+    course: { lab },
+  });
+  await workshop.command("course", "new ток");
+  await workshop.say("да");
+  return workshop;
+};
+
+test("a lesson with experiments: the program runs it, the author fixes what failed, the learner starts clean", async () => {
+  const { lab, listRecords } = makeLab();
+  const { prompts, command } = await openLabWorkshop(
+    [
+      labLesson({ experiment: "set\nсломано", solution: "лампа=нет" }),
+      labLesson(),
+      { problems: [] },
+    ],
+    lab,
+  );
+  const opened = await command("lesson");
+  const [fix, review] = prompts.slice(-2);
+  assert.match(fix!, /шаг 1: опыт должен закончиться иначе[\s\S]*сломано/);
+  assert.match(fix!, /шаг 1, практика: с решением проверка .* не засчитывает/);
+  assert.match(fix!, /задание 1: проверка засчитывает задание ещё до решения/);
+  assert.match(review!, /<результаты опытов>[\s\S]*записано: ток=20/);
+  assert.match(opened, /Урок 1\. Что такое ток/);
+  // Записи пробы стёрты: у ученика только подготовка урока.
+  assert.deepEqual(listRecords(), ["цепь=есть"]);
+  assert.match(
+    await command("next"),
+    /# не заголовок\nток=20[\s\S]*записано: ток=20/,
+  );
+});
+
+test("a lesson that never works is not saved, and an unready lab costs no request", async () => {
+  const broken = labLesson({ experiment: "set\nсломано" });
+  const failing = await openLabWorkshop(
+    [broken, broken, broken],
+    makeLab().lab,
+  );
+  await assert.rejects(failing.command("lesson"), /урок не получился: шаг 1/);
+
+  const { lab } = makeLab(() => Promise.reject(new Error("сервер выключен")));
+  const { prompts, command } = await openLabWorkshop([], lab);
+  const asked = prompts.length;
+  await assert.rejects(command("lesson"), /сервер выключен/);
+  assert.equal(prompts.length, asked);
+});
+
+test("a lab that does not say how to write experiments keeps its lessons handwritten", async () => {
+  const { authoring, ...lab } = makeLab().lab;
+  assert.ok(authoring);
+  await forgetProgress();
+  const { command, say } = await openWorkshop(SETTLED_PLAN, {
+    course: { lab },
+  });
+  await command("course", "new ток");
+  await say("да");
+  await assert.rejects(command("lesson"), /ещё не написан/);
 });

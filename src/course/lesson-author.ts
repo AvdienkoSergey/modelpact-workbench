@@ -4,25 +4,32 @@
  * Зачем: уроки, написанные заранее на весь курс, не знают, что ученику трудно. Этот видит страницы
  * книги, пройденные темы и прежние ошибки.
  *
- * Как: Claude пишет урок по тексту страниц, код проверяет форму и страницы, затем Claude в новом
- * разговоре ищет ошибки, как рецензент, и урок исправляется один раз. На место урок попадает целиком:
+ * Как: Claude пишет урок по тексту страниц, код проверяет форму и страницы, а где предмет ставит опыты
+ * программой, выполняет их все. Затем Claude в новом разговоре ищет ошибки, как рецензент: он видит
+ * настоящие результаты опытов. Урок исправляется один раз. На место урок попадает целиком:
  * прерванная работа не оставит половину.
  */
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { objectSchema } from "../tools/define.js";
 import type { AskExpert, Work } from "./expert.js";
 import { parseObject, parseText } from "./json.js";
 import {
+  tryLesson,
+  type AuthoringLab,
+  type LessonTrial,
+} from "./lab-author.js";
+import {
   formatLessonTest,
   formatLessonText,
+  LAB_LESSON_SCHEMA,
   LESSON_SCHEMA,
   parseLessonDraft,
   type LessonDraft,
 } from "./lesson-draft.js";
 import { parseLessonText } from "./lesson-text.js";
-import { parseLessonTest } from "./lesson.js";
+import { parseLessonTest, readLesson } from "./lesson.js";
 import type { Program, Topic } from "./program.js";
 import { parseReading, type Reading } from "./reading.js";
 
@@ -39,13 +46,29 @@ export interface LessonDesk {
   /** Текст страниц, не длиннее `maxChars`. */
   readonly readPages: (reading: Reading, maxChars: number) => string;
   readonly ask: AskExpert;
+  /** Кто выполняет опыты и проверки; null — ученик, руками. */
+  readonly lab: AuthoringLab | null;
 }
 
 /** Пишет урок в папку уроков программы. */
 export type WriteLesson = (order: LessonOrder, work: Work) => Promise<void>;
 
+const buildLabRules = (labRules: string): string => `
+
+Опыты и проверки выполняет программа
+- setup: код, который до урока создаёт всё, на чём стоят опыты и задания, включая данные для лабораторной. Программа начинает с пустого места, от прошлых уроков ничего не осталось.
+- Опыты стоят прямо в explanation, 1–3 на шаг: блок \`\`\`язык, код, \`\`\`, каждая ограда на своей строке. Программа выполнит опыт и покажет под ним настоящий результат, поэтому сам результат не пиши. Объясни, на что в нём смотреть. Чисел, которых ты не можешь знать до запуска, не называй: результаты тебе пришлют, тогда и сверишь.
+- Опыт, который должен закончиться ошибкой, называет её код: \`\`\`язык error=КОД.
+- check: код проверки задания. До решения он не должен засчитывать, с любым верным решением должен. Проверяй результат, а не то, какими словами он получен, и назови в text все имена, которые проверяешь. solution — одно верное решение, его ученик не видит.
+- Проверяй программой всё, что она может проверить: тогда accept пустой. Иначе check пустой, а accept заполнен; если к такому заданию есть код, дай его в solution, программа покажет тебе результат.
+- В pitfalls поле experiment — короткий опыт одной строкой, который доказывает fact, а shows — кусочек его результата, буква в букву. Не доказать опытом — оба поля пустые.
+- Программа пройдёт урок по порядку: setup, затем в каждом шаге опыты, подводные камни, практика с решением, в конце лабораторная. Изменения опытов остаются до конца урока. Ученик решит практику по-своему или пропустит её, поэтому следующие шаги на его решение не опираются.
+
+${labRules}`;
+
 const buildSystem = (
   subjectRules: string,
+  lab: AuthoringLab | null,
 ): string => `Ты пишешь урок для одного ученика по страницам книг, которые у него открыты. Потом по этому уроку его поведёт наставник, поэтому текст должен быть понятен сам по себе, а факты точны.
 
 О предмете
@@ -69,7 +92,7 @@ ${subjectRules}
 
 Как проверяется задание (accept, одна строка)
 - «Сверить: 3.3 ± 0.1 В» — ученик пришлёт число, сверит программа. Только если верное число следует из условия: пересчитай его сам. Единица одним словом, без единицы: «Сверить: 0.5 ± 0.001». Число без степеней.
-- «Оценить: …» — наставник решает по рассказу ученика. Напиши, что именно должно в нём быть, чтобы засчитать.
+- «Оценить: …» — наставник решает по рассказу ученика. Напиши, что именно должно в нём быть, чтобы засчитать.${lab === null ? "" : buildLabRules(lab.authoring.rules)}
 
 По-русски, на «вы», простыми полными предложениями.`;
 
@@ -149,7 +172,11 @@ function findPageProblem(pages: string, topic: Topic): readonly string[] {
 }
 
 /** Что в уроке не читается программой или ссылается не туда; пусто — годится. */
-function findFormProblems(draft: LessonDraft, topic: Topic): readonly string[] {
+function findFormProblems(
+  draft: LessonDraft,
+  topic: Topic,
+  hasLab: boolean,
+): readonly string[] {
   const pages = draft.steps.flatMap((step) =>
     findPageProblem(step.pages, topic),
   );
@@ -157,7 +184,7 @@ function findFormProblems(draft: LessonDraft, topic: Topic): readonly string[] {
     const { steps } = parseLessonText(formatLessonText(draft));
     parseLessonTest(formatLessonTest(draft), steps.length);
     const experiments = steps.flatMap(({ title, parts }) =>
-      parts.some(({ kind }) => kind === "experiment")
+      !hasLab && parts.some(({ kind }) => kind === "experiment")
         ? [`шаг «${title}»: блоки \`\`\` в объяснении не нужны`]
         : [],
     );
@@ -178,8 +205,13 @@ function parseReview(value: unknown): readonly string[] {
   return problems.map((problem) => parseText(problem, "problems"));
 }
 
+const LAB_REVIEW = `
+- Опыты: программа уже выполнила их, настоящие результаты даны. Сходятся ли с ними объяснение, ответы, практика и подводные камни, видно ли в результате то, о чём говорит текст.
+- Проверки: не откажет ли check верному решению, записанному иначе, и названо ли в задании всё, что он требует.`;
+
 const buildReviewSystem = (
   subjectRules: string,
+  hasLab: boolean,
 ): string => `Ты рецензируешь урок до того, как его увидит ученик. Ты его не писал и ищешь только настоящие ошибки.
 
 О предмете
@@ -191,62 +223,110 @@ ${subjectRules}
 - Безопасность: нет ли в практике опасного без предупреждения.
 - Вопросы проверки: верен ли вариант correct и нет ли второго верного.
 - Противоречия: не запрещает ли один шаг то, что разрешает другой, и нельзя ли понять совет неверно.
-- Выполнимость: хватит ли ученику того, что он прочитал и что у него есть.
+- Выполнимость: хватит ли ученику того, что он прочитал и что у него есть.${hasLab ? LAB_REVIEW : ""}
 
 В problems по одной ошибке в строке: где она, что не так и как правильно. Стиль и вкус не трогай. Ошибок нет — пустой список.`;
 
 const MAX_ATTEMPTS = 3;
 
+/** Урок, который читается и проходится, и что вышло в его опытах. */
+interface WorkingLesson {
+  readonly draft: LessonDraft;
+  readonly outputs: LessonTrial["outputs"];
+}
+
+const formatOutputs = (outputs: LessonTrial["outputs"]): string =>
+  outputs.length === 0
+    ? ""
+    : `\n\n<результаты опытов>\n${outputs.join("\n\n")}\n</результаты опытов>`;
+
 export function createLessonAuthor(desk: LessonDesk): WriteLesson {
+  const { subjectRules, lab } = desk;
+  const hasLab = lab !== null;
+  const system = buildSystem(subjectRules, lab);
+  const reviewSystem = buildReviewSystem(subjectRules, hasLab);
+
   const askDraft = (
     prompt: string,
     signal: Work["signal"],
   ): Promise<LessonDraft> =>
     desk.ask(
       {
-        system: buildSystem(desk.subjectRules),
+        system,
         prompt,
-        schema: LESSON_SCHEMA,
+        schema: hasLab ? LAB_LESSON_SCHEMA : LESSON_SCHEMA,
         parse: parseLessonDraft,
       },
       signal,
     );
 
-  /** Доводит черновик до вида, который читает программа. */
-  const fixUntilReadable = async (
+  /** Сначала форма, она ничего не стоит; опыты — только в уроке, который читается. */
+  const tryDraft = async (
+    draft: LessonDraft,
+    { program, topic }: LessonOrder,
+    { say, signal }: Work,
+  ): Promise<LessonTrial> => {
+    const problems = findFormProblems(draft, topic, hasLab);
+    if (problems.length > 0 || lab === null) return { problems, outputs: [] };
+    say("Программа выполняет опыты и задания урока");
+    return withDraftFolder(program.lessonsDir, topic.id, async (folder) => {
+      await saveDraft(folder, draft, lab);
+      const lesson = await readLesson(dirname(folder), basename(folder));
+      return tryLesson(lab, lesson, signal);
+    });
+  };
+
+  /** Доводит черновик до урока, который читается и проходится целиком. */
+  const fixUntilWorks = async (
     prompt: string,
     first: LessonDraft,
-    topic: Topic,
-    signal: Work["signal"],
-  ): Promise<LessonDraft> => {
+    order: LessonOrder,
+    work: Work,
+  ): Promise<WorkingLesson> => {
     let draft = first;
+    let trial = await tryDraft(draft, order, work);
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
-      const problems = findFormProblems(draft, topic);
-      if (problems.length === 0) return draft;
-      draft = await askDraft(buildFixPrompt(prompt, draft, problems), signal);
+      if (trial.problems.length === 0) break;
+      work.say(`Claude чинит урок, не сработало: ${trial.problems.length}`);
+      const fixPrompt = buildFixPrompt(prompt, draft, trial.problems);
+      draft = await askDraft(fixPrompt, work.signal);
+      trial = await tryDraft(draft, order, work);
     }
-    const [problem] = findFormProblems(draft, topic);
-    if (problem === undefined) return draft;
+    const [problem] = trial.problems;
+    if (problem === undefined) return { draft, outputs: trial.outputs };
     throw new Error(`урок не получился: ${problem}. Повторите: /lesson`);
   };
 
   const review = (
     prompt: string,
-    draft: LessonDraft,
+    { draft, outputs }: WorkingLesson,
     signal: Work["signal"],
   ): Promise<readonly string[]> =>
     desk.ask(
       {
-        system: buildReviewSystem(desk.subjectRules),
-        prompt: `${prompt}\n\nУрок уже написан, проверь его:\n<урок>\n${JSON.stringify(draft)}\n</урок>`,
+        system: reviewSystem,
+        prompt: `${prompt}\n\nУрок уже написан, проверь его:\n<урок>\n${JSON.stringify(draft)}\n</урок>${formatOutputs(outputs)}`,
         schema: REVIEW_SCHEMA,
         parse: parseReview,
       },
       signal,
     );
 
-  return async (order, { say, signal }) => {
-    const { program, topic } = order;
+  const saveLesson = (
+    { program, topic }: LessonOrder,
+    { draft }: WorkingLesson,
+  ): Promise<void> =>
+    withDraftFolder(program.lessonsDir, topic.id, async (folder) => {
+      await saveDraft(folder, draft, lab);
+      await mkdir(program.lessonsDir, { recursive: true });
+      await rename(folder, join(program.lessonsDir, topic.id));
+    });
+
+  return async (order, work) => {
+    const { topic } = order;
+    const { say, signal } = work;
+    // До первого запроса: без сервера урок не проверить, а Claude уже стоил бы денег.
+    await lab?.authoring.mustBeReady();
     const pages = readTopicPages(topic, desk);
     if (pages === "")
       throw new Error(
@@ -258,34 +338,52 @@ export function createLessonAuthor(desk: LessonDesk): WriteLesson {
       `Claude пишет урок «${topic.title}» по страницам книги, это несколько минут`,
     );
     const written = await askDraft(prompt, signal);
-    const readable = await fixUntilReadable(prompt, written, topic, signal);
+    const working = await fixUntilWorks(prompt, written, order, work);
 
     say("Claude проверяет урок");
-    const problems = await review(prompt, readable, signal);
+    const problems = await review(prompt, working, signal);
     if (problems.length === 0) {
-      await saveLesson(program.lessonsDir, topic.id, readable);
+      await saveLesson(order, working);
       return;
     }
 
     say(`Claude исправляет урок, замечаний: ${problems.length}`);
-    const fixPrompt = buildFixPrompt(prompt, readable, problems);
+    const outputs = formatOutputs(working.outputs);
+    const fixPrompt = buildFixPrompt(prompt + outputs, working.draft, problems);
     const fixed = await askDraft(fixPrompt, signal);
-    const lesson = await fixUntilReadable(prompt, fixed, topic, signal);
-    await saveLesson(program.lessonsDir, topic.id, lesson);
+    const lesson = await fixUntilWorks(prompt, fixed, order, work);
+    await saveLesson(order, lesson);
   };
 }
 
-async function saveLesson(
+/** Рядом с уроками, а не внутри: любая папка в lessons/ считается написанным уроком. */
+async function withDraftFolder<T>(
   lessonsDir: string,
   id: string,
+  work: (folder: string) => Promise<T>,
+): Promise<T> {
+  const folder = `${lessonsDir}-${id}.tmp`;
+  const remove = (): Promise<void> =>
+    rm(folder, { recursive: true, force: true });
+  await remove();
+  await mkdir(folder, { recursive: true });
+  try {
+    return await work(folder);
+  } finally {
+    await remove();
+  }
+}
+
+async function saveDraft(
+  folder: string,
   draft: LessonDraft,
+  lab: AuthoringLab | null,
 ): Promise<void> {
-  // Рядом с уроками, а не внутри: любая папка в lessons/ считается написанным уроком.
-  const unfinished = `${lessonsDir}-${id}.tmp`;
-  await rm(unfinished, { recursive: true, force: true });
-  await mkdir(unfinished, { recursive: true });
-  await writeFile(join(unfinished, "lesson.md"), formatLessonText(draft));
-  await writeFile(join(unfinished, "test.json"), formatLessonTest(draft));
-  await mkdir(lessonsDir, { recursive: true });
-  await rename(unfinished, join(lessonsDir, id));
+  await writeFile(join(folder, "lesson.md"), formatLessonText(draft));
+  await writeFile(join(folder, "test.json"), formatLessonTest(draft));
+  if (lab === null) return;
+  await writeFile(
+    join(folder, lab.authoring.setupFile),
+    `${draft.setup ?? ""}\n`,
+  );
 }

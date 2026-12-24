@@ -15,6 +15,8 @@ import { parseLessonText, type LessonText } from "./lesson-text.js";
 export interface LessonTask {
   readonly text: string;
   readonly check: TaskCheck;
+  /** Решение для пробы урока, ученику не показывается. null — его может выполнить только человек. */
+  readonly solution: string | null;
 }
 
 export interface LessonQuestion {
@@ -52,7 +54,11 @@ function parseTask(value: unknown, where: string): LessonTask {
           parseText(task.accept, `${where}.accept`),
           `${where}.accept`,
         );
-  return { text, check };
+  const solution =
+    task.solution === undefined
+      ? null
+      : parseText(task.solution, `${where}.solution`);
+  return { text, check, solution };
 }
 
 function parseQuestion(

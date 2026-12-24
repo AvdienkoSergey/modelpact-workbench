@@ -42,6 +42,7 @@ import {
 } from "./course.js";
 import { createAskExpert, type AskExpert, type Work } from "./expert.js";
 import { createLessonAuthor } from "./lesson-author.js";
+import type { AuthoringLab } from "./lab-author.js";
 import type { AskOwn } from "./local-first.js";
 import { askLocalModel } from "./local-model.js";
 import { readProgramSource } from "./program.js";
@@ -111,6 +112,9 @@ const NO_LAB: CourseLab = {
     Promise.reject(new Error("задания этого предмета программа не проверяет")),
   runTrial: null,
 };
+
+const canAuthor = (lab: CourseLab): lab is AuthoringLab =>
+  lab.authoring !== undefined;
 
 const HANDS_ON_HINTS: PracticeHints = {
   practice: "Сделайте и напишите, что получилось.",
@@ -227,6 +231,7 @@ export function attachCourse(
     subjectRules: teacherRules,
     readPages,
     ask: models.author,
+    lab: lab !== undefined && canAuthor(lab) ? lab : null,
   });
 
   const startTeacher: StartTeacher = (turn, isLessonOpen) =>
@@ -240,8 +245,8 @@ export function attachCourse(
     },
     {
       ...(lab ?? NO_LAB),
-      // Урок с опытами и проверками программой Claude сам не пишет: их нужно сначала выполнить.
-      writeLesson: lab === undefined ? writeLesson : null,
+      // Предмет ставит опыты, но не сказал, как их писать: такие уроки готовят заранее.
+      writeLesson: lab === undefined || canAuthor(lab) ? writeLesson : null,
       findReading: (reading) => extractReading(library, folders, reading),
       readPages: (reading) => readPages(reading, MAX_STEP_PAGES_CHARS),
       searchBooks: (message) => searchBooks(store, message),
