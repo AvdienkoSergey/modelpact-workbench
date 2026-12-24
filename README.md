@@ -155,7 +155,14 @@ Any workbench with books in `library/` can teach by a program:
 
 Only Claude (`WB_CLOUD_CHAIN`) writes programs and lessons. Without the cloud the local model stands in for the teacher. Budgets per session: `WB_TEACHER_BUDGET` ($5) for the teacher and `WB_AUTHOR_BUDGET` ($10) for programs and lessons, one author call is capped by `WB_AUTHOR_MAX_USD` ($2). `WB_TEACHER=cloud` keeps simple messages away from the local model.
 
-A subject that runs experiments and checks tasks itself (databases, code) passes them in `course.lab`. Its lessons are written in advance, because their experiments have to be run first.
+A subject that runs experiments and checks tasks itself (databases, code) passes them in `course.lab`. Claude writes its lessons too when `lab` has `authoring`:
+
+- `rules`: how the subject writes the setup, experiments and checks: block languages, what a check returns, what is not allowed;
+- `setupFile`: the lesson file `prepare` sets the experiments up from, for example `setup.sql`;
+- `mustBeReady`: throws with a hint when experiments cannot run now (the server is down), so Claude is not called;
+- `runSolution`: run a solution the way the learner would.
+
+Before a lesson is saved, the program goes through all of it: every experiment has to give what was promised, and a task check has to reject the task before the solution and with a typical mistake, and accept the right solution. Claude fixes what does not hold, up to three attempts, and the reviewer sees the real results. The trial runs where the lesson does, so it replaces the data of the previous lesson. Without `authoring` lessons are written in advance by hand.
 
 ## Settings files
 

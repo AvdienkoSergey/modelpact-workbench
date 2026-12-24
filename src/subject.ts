@@ -104,7 +104,7 @@ export interface SubjectCourse {
   readonly teacherRules?: string;
   /** Как ученику делать практику: «Запросы выполняйте командой /sql». */
   readonly hints?: PracticeHints;
-  /** Опыты и проверки программой. С ними уроки пишут заранее, без них — Claude, когда ученик дошёл до темы. */
+  /** Опыты и проверки программой. Урок пишет Claude, когда ученик дошёл до темы; с опытами — если есть `lab.authoring`. */
   readonly lab?: CourseLab;
 }
 

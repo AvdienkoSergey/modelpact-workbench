@@ -111,6 +111,7 @@ test("parseLessonText: every part of a step, with and without experiments the pr
       task: "Сделайте.",
       check: { kind: "program", code: "code" },
       solution: "solve",
+      wrong: null,
     },
     pitfalls: [
       { belief: "а.", fact: "б.", proof: { query: "SELECT 1", shows: "1" } },
@@ -121,6 +122,7 @@ test("parseLessonText: every part of a step, with and without experiments the pr
     task: "Сделайте.",
     check: { kind: "number", expected: 3.3, tolerance: 0.1, unit: "В" },
     solution: null,
+    wrong: null,
   });
 });
 

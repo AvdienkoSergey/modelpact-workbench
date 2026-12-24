@@ -34,6 +34,8 @@ export interface Practice {
   readonly check: TaskCheck;
   /** Решение для теста уроков, ученику не показывается. null — выполнить его может только человек. */
   readonly solution: string | null;
+  /** Типичное неверное решение для той же пробы. */
+  readonly wrong: string | null;
 }
 
 /** Опыт, который доказывает факт: `shows` обязано быть в его результате. */
@@ -158,6 +160,7 @@ function parsePractice(body: string): Practice {
     task: lines.join("\n").trim(),
     check,
     solution: findCode(rest, "solution"),
+    wrong: findCode(rest, "wrong"),
   };
 }
 

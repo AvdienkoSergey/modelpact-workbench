@@ -4,21 +4,33 @@
  * Зачем: разметку урока собирает код, а не модель. Иначе одна лишняя строка в разделе ломала бы урок,
  * и модель чинила бы запятые вместо смысла.
  *
- * Опытов и проверок программой здесь нет: такие уроки пишут там, где предмет умеет их выполнять.
+ * Опыты, проверки программой и решения есть только там, где предмет умеет их выполнять: у схемы два вида.
  */
+import type { JsonSchema } from "modelpact";
+
 import { objectSchema } from "../tools/define.js";
 import { parseList, parseObject, parseOrdinal, parseText } from "./json.js";
+import type { Proof } from "./lesson-text.js";
+import { formatCode } from "./show-step.js";
 import { parseTaskCheck } from "./task-check.js";
+
+type DraftCheck =
+  /** Строка урока: «Сверить: 3.3 ± 0.1 В» или «Оценить: …». */
+  | { readonly kind: "said"; readonly accept: string }
+  | { readonly kind: "program"; readonly code: string };
 
 interface DraftTask {
   readonly text: string;
-  /** Строка урока: «Сверить: 3.3 ± 0.1 В» или «Оценить: …». */
-  readonly accept: string;
+  readonly check: DraftCheck;
+  /** null — выполнить может только человек. */
+  readonly solution: string | null;
+  readonly wrong: string | null;
 }
 
 interface DraftPitfall {
   readonly belief: string;
   readonly fact: string;
+  readonly proof: Proof | null;
 }
 
 interface DraftStep {
@@ -42,6 +54,8 @@ interface DraftQuestion {
 }
 
 export interface LessonDraft {
+  /** Код, который готовит опыты; null — программа опытов не ставит. */
+  readonly setup: string | null;
   readonly goal: string;
   readonly context: string;
   readonly steps: readonly DraftStep[];
@@ -51,18 +65,31 @@ export interface LessonDraft {
 
 const TEXT = { type: "string" } as const;
 
-const TASK_SCHEMA = objectSchema({
-  properties: { text: TEXT, accept: TEXT },
-  required: ["text", "accept"],
+const requireAll = (properties: Readonly<Record<string, object>>): JsonSchema =>
+  objectSchema({ properties, required: Object.keys(properties) });
+
+const listOf = (items: object): object => ({ type: "array", items });
+
+const QUESTION_SCHEMA = requireAll({
+  text: TEXT,
+  options: listOf(TEXT),
+  correct: { type: "integer" },
+  step: { type: "integer" },
 });
 
-const PITFALL_SCHEMA = objectSchema({
-  properties: { belief: TEXT, fact: TEXT },
-  required: ["belief", "fact"],
-});
-
-const STEP_SCHEMA = objectSchema({
-  properties: {
+/** Поля для кода есть в схеме, только если предмет может его выполнить. */
+function buildLessonSchema(hasLab: boolean): JsonSchema {
+  const task = requireAll({
+    text: TEXT,
+    accept: TEXT,
+    ...(hasLab ? { check: TEXT, solution: TEXT, wrong: TEXT } : {}),
+  });
+  const pitfall = requireAll({
+    belief: TEXT,
+    fact: TEXT,
+    ...(hasLab ? { experiment: TEXT, shows: TEXT } : {}),
+  });
+  const step = requireAll({
     title: TEXT,
     pages: TEXT,
     focus: TEXT,
@@ -70,42 +97,21 @@ const STEP_SCHEMA = objectSchema({
     question: TEXT,
     answer: TEXT,
     safety: TEXT,
-    practice: TASK_SCHEMA,
-    pitfalls: { type: "array", items: PITFALL_SCHEMA },
-  },
-  required: [
-    "title",
-    "pages",
-    "focus",
-    "explanation",
-    "question",
-    "answer",
-    "safety",
-    "practice",
-    "pitfalls",
-  ],
-});
-
-const QUESTION_SCHEMA = objectSchema({
-  properties: {
-    text: TEXT,
-    options: { type: "array", items: TEXT },
-    correct: { type: "integer" },
-    step: { type: "integer" },
-  },
-  required: ["text", "options", "correct", "step"],
-});
-
-export const LESSON_SCHEMA = objectSchema({
-  properties: {
+    practice: task,
+    pitfalls: listOf(pitfall),
+  });
+  return requireAll({
+    ...(hasLab ? { setup: TEXT } : {}),
     goal: TEXT,
     context: TEXT,
-    steps: { type: "array", items: STEP_SCHEMA },
-    questions: { type: "array", items: QUESTION_SCHEMA },
-    tasks: { type: "array", items: TASK_SCHEMA },
-  },
-  required: ["goal", "context", "steps", "questions", "tasks"],
-});
+    steps: listOf(step),
+    questions: listOf(QUESTION_SCHEMA),
+    tasks: listOf(task),
+  });
+}
+
+export const LESSON_SCHEMA = buildLessonSchema(false);
+export const LAB_LESSON_SCHEMA = buildLessonSchema(true);
 
 const joinLines = (text: string): string => text.trim().replace(/\s+/g, " ");
 
@@ -113,18 +119,56 @@ const joinLines = (text: string): string => text.trim().replace(/\s+/g, " ");
 const parseLine = (value: unknown, where: string): string =>
   joinLines(parseText(value, where));
 
-/** Заголовки и строка из чёрточек внутри текста разрезали бы урок на лишние части. */
+const CODE_BLOCK = /(^```[\s\S]*?^```$)/m;
+
+const hideHeadings = (text: string): string =>
+  text.replace(/^#{1,6} +(.+)$/gm, "**$1**");
+
+/** Заголовки внутри текста разрезали бы урок на лишние части. В коде решётка — это комментарий. */
 const parseProse = (value: unknown, where: string): string =>
   parseText(value, where)
     .replace(/\r\n/g, "\n")
-    .replace(/^#{1,6} +(.+)$/gm, "**$1**")
+    .split(CODE_BLOCK)
+    .map((part) => (part.startsWith("```") ? part : hideHeadings(part)))
+    .join("")
     .trim();
+
+/** Поле, которое автор может оставить пустым; в схеме без опытов его нет вовсе. */
+function parseOptional(value: unknown, where: string): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string") throw new Error(`${where}: ожидалась строка`);
+  const text = value.replace(/\r\n/g, "\n").trim();
+  return text === "" ? null : text;
+}
+
+function parseCheck(task: Record<string, unknown>, where: string): DraftCheck {
+  const code = parseOptional(task.check, `${where}.check`);
+  if (code !== null) return { kind: "program", code };
+  const accept = parseLine(task.accept, `${where}.accept`);
+  parseTaskCheck(accept, `${where}.accept`);
+  return { kind: "said", accept };
+}
+
+function parseProof(
+  pitfall: Record<string, unknown>,
+  where: string,
+): Proof | null {
+  const query = parseOptional(pitfall.experiment, `${where}.experiment`);
+  if (query === null) return null;
+  return {
+    query: joinLines(query),
+    shows: parseLine(pitfall.shows, `${where}.shows`),
+  };
+}
 
 function parseTask(value: unknown, where: string): DraftTask {
   const task = parseObject(value, where);
-  const accept = parseLine(task.accept, `${where}.accept`);
-  parseTaskCheck(accept, `${where}.accept`);
-  return { text: parseProse(task.text, `${where}.text`), accept };
+  return {
+    text: parseProse(task.text, `${where}.text`),
+    check: parseCheck(task, where),
+    solution: parseOptional(task.solution, `${where}.solution`),
+    wrong: parseOptional(task.wrong, `${where}.wrong`),
+  };
 }
 
 function parsePitfall(value: unknown, where: string): DraftPitfall {
@@ -132,6 +176,7 @@ function parsePitfall(value: unknown, where: string): DraftPitfall {
   return {
     belief: parseLine(pitfall.belief, `${where}.belief`),
     fact: parseLine(pitfall.fact, `${where}.fact`),
+    proof: parseProof(pitfall, where),
   };
 }
 
@@ -172,6 +217,7 @@ export function parseLessonDraft(value: unknown): LessonDraft {
   const lesson = parseObject(value, "урок");
   const steps = parseList(lesson.steps, "steps", parseStep);
   return {
+    setup: parseOptional(lesson.setup, "setup"),
     goal: parseLine(lesson.goal, "goal"),
     context: parseProse(lesson.context, "context"),
     steps,
@@ -182,8 +228,23 @@ export function parseLessonDraft(value: unknown): LessonDraft {
   };
 }
 
-const formatPitfall = ({ belief, fact }: DraftPitfall): string =>
-  `- Кажется: ${belief}\n  На деле: ${fact}`;
+const formatPitfall = ({ belief, fact, proof }: DraftPitfall): string =>
+  [
+    `- Кажется: ${belief}`,
+    `  На деле: ${fact}`,
+    ...(proof === null
+      ? []
+      : [`  Опыт: ${proof.query}`, `  Видно: ${proof.shows}`]),
+  ].join("\n");
+
+const formatPractice = ({ text, check, solution, wrong }: DraftTask): string =>
+  [
+    check.kind === "said"
+      ? `${text}\n${check.accept}`
+      : `${text}\n\n${formatCode(check.code, "check")}`,
+    ...(solution === null ? [] : [formatCode(solution, "solution")]),
+    ...(wrong === null ? [] : [formatCode(wrong, "wrong")]),
+  ].join("\n\n");
 
 const formatStep = (step: DraftStep, index: number): string =>
   [
@@ -193,7 +254,7 @@ const formatStep = (step: DraftStep, index: number): string =>
     `### Вопрос\n\n${step.question}`,
     `### Ответ\n\n${step.answer}`,
     ...(step.safety === "" ? [] : [`### Безопасность\n\n${step.safety}`]),
-    `### Практика\n\n${step.practice.text}\n${step.practice.accept}`,
+    `### Практика\n\n${formatPractice(step.practice)}`,
     `### Подводные камни\n\n${step.pitfalls.map(formatPitfall).join("\n")}`,
   ].join("\n\n");
 
@@ -205,6 +266,13 @@ export const formatLessonText = ({
 }: LessonDraft): string =>
   `${[`Цель: ${goal.replace(/^Цель:\s*/i, "")}`, context, ...steps.map(formatStep)].join("\n\n")}\n`;
 
+const formatTask = ({ text, check, solution, wrong }: DraftTask): object => ({
+  text,
+  ...(check.kind === "said" ? { accept: check.accept } : { check: check.code }),
+  ...(solution === null ? {} : { solution }),
+  ...(wrong === null ? {} : { wrong }),
+});
+
 /** test.json. */
 export const formatLessonTest = ({ tasks, questions }: LessonDraft): string =>
-  `${JSON.stringify({ tasks, questions }, null, 2)}\n`;
+  `${JSON.stringify({ tasks: tasks.map(formatTask), questions }, null, 2)}\n`;
