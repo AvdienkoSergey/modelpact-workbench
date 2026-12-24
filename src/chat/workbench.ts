@@ -539,11 +539,10 @@ export class Workbench {
   #conversation = new Conversation();
   /** Чем ходить в Ollama: обычный fetch или счётчик `wb bench` (bench/meter.ts). */
   readonly #fetch: typeof globalThis.fetch;
-  /** Правила ядра и предмета (rules.ts) и ошибки в файле предмета. */
+  /** Правила ядра и предмета (rules.ts). */
   readonly #rules: readonly Rule[];
-  readonly #rulesProblems: readonly string[];
-  /** Имена правил хода, сработавших на последний вопрос, — для /ctx. */
-  #firedRules: readonly string[] = [];
+  /** Ошибки в rules.md предмета: чат говорит о них при старте. */
+  readonly rulesProblems: readonly string[];
   /** Признаки последнего вопроса (chat/signals.ts): по ним включаются правила хода и образцы. */
   #signals: readonly QuestionSignal[] = [];
 
@@ -560,7 +559,7 @@ export class Workbench {
     this.#fetch = trackOllama(options.fetch ?? globalThis.fetch);
     const { rules, problems } = readSubjectRules(subject);
     this.#rules = rules;
-    this.#rulesProblems = problems;
+    this.rulesProblems = problems;
   }
 
   /** Чему учит мастерская: персона, шаблон проекта, инструменты предмета. */
@@ -570,10 +569,6 @@ export class Workbench {
 
   get project(): string | null {
     return this.#project;
-  }
-
-  get toolsEnabled(): boolean {
-    return this.#toolsEnabled;
   }
 
   #availableSkills(): Skill[] {
@@ -830,11 +825,6 @@ export class Workbench {
     if (problem !== null) this.#io.warn(problem);
   }
 
-  /** Инструменты, которые модель видит сейчас (/ctx и замер). */
-  toolNames(): readonly string[] {
-    return this.#opened?.tools.map((tool) => tool.name) ?? [];
-  }
-
   /** Начало запроса чата до первого вопроса — для прогрева; null — сессия не открыта. */
   chatPrefix(): ChatPrefix | null {
     if (this.#opened === null) return null;
@@ -1058,10 +1048,6 @@ export class Workbench {
     return text;
   }
 
-  clearPending(): void {
-    this.#pending = [];
-  }
-
   pendingCount(): number {
     return this.#pending.length;
   }
@@ -1090,7 +1076,6 @@ export class Workbench {
     await this.#pickToolsFor(question);
     const turnRules = pickTurnRules(this.#rules, this.#signals);
     const examples = pickExamples(this.#rules, this.#signals);
-    this.#firedRules = [...turnRules, ...examples].map((rule) => rule.name);
     const turn: PreparedTurn = {
       question,
       input: buildInput(
@@ -1190,7 +1175,6 @@ export class Workbench {
     ];
     this.#signals = [];
     this.#turnTools = [];
-    this.#firedRules = [];
     this.#lastGrading = null;
     const problem = await this.#openWith(history, this.times());
     if (problem !== null) {
@@ -1209,34 +1193,6 @@ export class Workbench {
       all: this.#skills,
       active: this.#activeSkills,
       agentRules: this.#agentRules,
-    };
-  }
-
-  /** Ошибки в rules.md предмета и какие правила хода сработали на последний вопрос. */
-  rules(): {
-    readonly problems: readonly string[];
-    readonly fired: readonly string[];
-    readonly signals: readonly QuestionSignal[];
-  } {
-    return {
-      problems: this.#rulesProblems,
-      fired: this.#firedRules,
-      signals: this.#signals,
-    };
-  }
-
-  /** Примерно сколько токенов занимают agent.md, каталог и включённые навыки. */
-  rulesCost(): { agent: number; catalog: number; active: number } {
-    const catalog = this.#availableSkills()
-      .map(describeCatalogEntry)
-      .join("\n");
-    const active = this.#enabledSkills()
-      .map((s) => s.body)
-      .join("\n");
-    return {
-      agent: estimateTokens(this.#agentRules),
-      catalog: estimateTokens(catalog),
-      active: estimateTokens(active),
     };
   }
 

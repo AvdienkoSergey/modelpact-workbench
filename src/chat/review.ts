@@ -1,19 +1,15 @@
 /**
- * Проверяет ответ моделью (слой 2): ищет ошибки по смыслу.
+ * Проверяет ответ облачной моделью: ищет ошибки по смыслу.
  *
- * Зачем: код (слой 1, check.ts) проверяет только числа и ссылки. Неверную физику, опасный совет
+ * Зачем: код (check.ts) проверяет только числа и ссылки. Неверную физику, опасный совет
  * или согласие с ошибкой человека видит только модель.
  *
- * Как: облачная цепочка (src/core/cloud.ts), если она задана; если не ответило ни одно звено —
- * та же gemma во втором слоте Ollama, и проверка говорит, почему облако не проверило. Проверяющий
- * получает факты хода (вопрос, вызовы калькуляторов с точными результатами, фрагменты библиотеки)
- * и находки слоя 1 и отвечает строгим JSON по схеме (`format` в Ollama) — без схемы 12B-модель
- * пишет прозу вместо вердикта.
+ * Как: облачная цепочка (cloud.ts) получает факты хода (вопрос, вызовы калькуляторов с точными
+ * результатами, фрагменты библиотеки) и находки кода и отвечает строгим JSON по схеме.
  */
 import { jsonSchema, type JsonSchema } from "modelpact";
 
 import type { Cloud } from "../cloud.js";
-import { config } from "../config.js";
 import type { Finding, TurnFacts } from "./check.js";
 
 export interface Issue {
@@ -38,20 +34,14 @@ export interface Review {
   readonly verdict: "ok" | "minor" | "wrong";
   readonly issues: readonly Issue[];
   readonly seconds: number;
-  /** Кто проверял: облачное звено (`sonnet`) или локальная модель. */
   readonly checker: Checker;
 }
 
-export type Checker =
-  | { readonly kind: "cloud"; readonly side: string; readonly costUsd: number }
-  /** Облако не спрашивали (WB_CLOUD=off или скрипт оценки). */
-  | { readonly kind: "local"; readonly model: string }
-  /** Облако спросили, оно не проверило; `reason` — почему, вместо него проверила локальная модель. */
-  | {
-      readonly kind: "fallback";
-      readonly model: string;
-      readonly reason: string;
-    };
+/** Кто проверял: облачное звено (`sonnet`) и сколько это стоило. */
+export interface Checker {
+  readonly side: string;
+  readonly costUsd: number;
+}
 
 const SCHEMA = {
   type: "object",
@@ -199,83 +189,11 @@ function parseReview(
   return { ...body, seconds, checker };
 }
 
-function buildRequest(
-  model: string,
-  facts: TurnFacts,
-  findings: readonly Finding[],
-  brief: ReviewerBrief,
-): object {
-  return {
-    model,
-    stream: false,
-    think: false,
-    format: SCHEMA,
-    // То же окно, что у чата: другой num_ctx заставил бы Ollama перезагрузить модель.
-    options: {
-      num_ctx: config.contextWindow,
-      num_predict: 1_500,
-      temperature: 0.2,
-    },
-    messages: [
-      { role: "system", content: buildReviewerSystem(brief) },
-      { role: "user", content: reviewPrompt(facts, findings) },
-    ],
-  };
-}
-
-/** Разбор ответа моделью `model` в Ollama; бросает, если Ollama не ответила или ответ не по схеме. `wb doctor --models` проверяет так проверяющего. */
-export async function reviewWithModel(
-  model: string,
-  facts: TurnFacts,
-  findings: readonly Finding[],
-  brief: ReviewerBrief,
-  signal?: AbortSignal,
-): Promise<ReviewBody & { readonly seconds: number }> {
-  const started = Date.now();
-  const response = await fetch(`${config.host}/api/chat`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(buildRequest(model, facts, findings, brief)),
-    ...(signal === undefined ? {} : { signal }),
-  });
-  if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    throw new Error(`Ollama ${response.status}: ${text.slice(0, 200)}`);
-  }
-  const body = (await response.json()) as { message?: { content?: string } };
-  const parsed = parseReviewBody(body.message?.content ?? "");
-  if (parsed === null) throw new Error("проверяющий ответил не по схеме");
-  return { ...parsed, seconds: (Date.now() - started) / 1000 };
-}
-
-/** Слой 2 локальной моделью. Бросает, если Ollama не ответила или ответ не по схеме. */
-async function reviewLocally(
-  facts: TurnFacts,
-  findings: readonly Finding[],
-  brief: ReviewerBrief,
-  cloudFailure: string | null,
-  signal?: AbortSignal,
-): Promise<Review> {
-  const model = config.models.check;
-  const { seconds, ...body } = await reviewWithModel(
-    model,
-    facts,
-    findings,
-    brief,
-    signal,
-  );
-  const checker: Checker =
-    cloudFailure === null
-      ? { kind: "local", model }
-      : { kind: "fallback", model, reason: cloudFailure };
-  return { ...body, seconds, checker };
-}
-
 export type CloudReview =
   | { readonly kind: "reviewed"; readonly review: Review }
   | { readonly kind: "unavailable"; readonly reason: string };
 
-/** Слой 2 только облачной цепочкой: автопроверка не должна забирать локальную модель у чата. */
+/** Проверка облачной цепочкой: локальную модель она у чата не забирает. */
 export async function reviewInCloud(
   facts: TurnFacts,
   findings: readonly Finding[],
@@ -296,28 +214,8 @@ export async function reviewInCloud(
   return {
     kind: "reviewed",
     review: parseReview(answer.text, seconds, {
-      kind: "cloud",
       side: answer.side,
       costUsd: answer.costUsd,
     }),
   };
-}
-
-/**
- * Слой 2: облачная цепочка, если она есть, иначе (или если она не ответила) локальная модель.
- * Бросает, только если не ответила и локальная.
- */
-export async function reviewAnswer(
-  facts: TurnFacts,
-  findings: readonly Finding[],
-  brief: ReviewerBrief,
-  cloud: Cloud | null,
-  signal?: AbortSignal,
-): Promise<Review> {
-  if (cloud === null)
-    return reviewLocally(facts, findings, brief, null, signal);
-  const checked = await reviewInCloud(facts, findings, brief, cloud, signal);
-  return checked.kind === "reviewed"
-    ? checked.review
-    : reviewLocally(facts, findings, brief, checked.reason, signal);
 }

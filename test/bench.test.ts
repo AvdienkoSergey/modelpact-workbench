@@ -373,7 +373,6 @@ test("wb bench runs the subject's cases through the chat and saves the record", 
           must: [/4[.,]2/],
         },
       ],
-      reviewerCases: [],
     },
   });
 
@@ -523,7 +522,6 @@ test("bench sets: the main set is the subject's reference tasks, others come by 
     tools: () => [],
     toolTasks: [],
     questions: [{ topic, question: "?", must: [/да/] }],
-    reviewerCases: [],
   });
   const main = set("основной");
   const control = set("контроль");

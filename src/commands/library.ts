@@ -1,8 +1,8 @@
 /**
- * Команды библиотеки: `index`, `search`, `add` и `toc`.
+ * Библиотека: команды `wb index`, `wb search`, `wb add`, `wb toc` и индексация при старте чата.
  *
- * Зачем: одни и те же команды работают в двух местах — `wb …` в оболочке и в чате, — поэтому они
- * в одном модуле, а не в двух копиях.
+ * Зачем: чат сам находит файлы, которые человек положил в library/, поэтому индексация нужна
+ * и ему, и командам оболочки: она в одном модуле, а не в двух копиях.
  */
 import { resolve } from "node:path";
 
@@ -76,6 +76,25 @@ export async function indexLibrary(store: KnowledgeStore): Promise<boolean> {
     muted(`${seconds.toFixed(1)} с`),
   );
   return succeeded;
+}
+
+/**
+ * Новые и изменённые файлы — в поиск при старте чата. Если менять нечего, молчит; `signal` (Ctrl+C)
+ * откладывает оставшиеся файлы до следующего запуска.
+ */
+export async function indexNewFiles(
+  store: KnowledgeStore,
+  signal: AbortSignal,
+): Promise<void> {
+  const log = {
+    info: (text: string) => out(muted(`${text} (Ctrl+C — отложить)`)),
+    warn: (text: string) => out(warn(text)),
+  };
+  const report = await indexAll(store, log, signal);
+  for (const { path, error } of report.failed)
+    out(warn(`! ${path} не попал в поиск: ${error}`));
+  if (report.added.length > 0)
+    out(good("✓"), muted(` теперь есть в поиске: ${report.added.join(", ")}`));
 }
 
 /**
@@ -182,7 +201,7 @@ interface FoundTurn {
   readonly row: HitRow;
 }
 
-/** Результат /search notes и сколько ещё раз в других ходах задавали тот же вопрос. */
+/** Результат wb search notes и сколько ещё раз в других ходах задавали тот же вопрос. */
 interface NoteResult {
   readonly turn: FoundTurn;
   readonly repeats: number;

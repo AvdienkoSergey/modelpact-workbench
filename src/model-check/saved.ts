@@ -1,5 +1,5 @@
 /**
- * Последняя проверка моделей в data/model-check.json.
+ * Последняя проверка модели чата в data/model-check.json.
  *
  * Зачем: полная проверка идёт минуты, а `wb doctor` должен отвечать сразу. Поэтому doctor
  * показывает сохранённый итог и говорит, когда он устарел: модель другая или её обновили.
@@ -9,7 +9,7 @@ import { dirname } from "node:path";
 
 import type { CheckLine, Mark } from "./judge.js";
 
-/** Итог проверки одной модели в одной роли. */
+/** Итог проверки модели. */
 export interface ModelReport {
   readonly model: string;
   /** digest из /api/tags; null — Ollama его не дала (облачная модель). */
@@ -18,11 +18,6 @@ export interface ModelReport {
   readonly mark: Mark;
   readonly lines: readonly CheckLine[];
 }
-
-/** Роль → последняя проверка. */
-export type SavedChecks = Readonly<
-  Partial<Record<"main" | "check", ModelReport>>
->;
 
 const isMark = (value: unknown): value is Mark =>
   value === "pass" || value === "warn" || value === "fail" || value === "skip";
@@ -74,21 +69,17 @@ function parseReport(value: unknown): ModelReport | undefined {
   };
 }
 
-/** Нет файла или он битый — проверок нет: doctor предложит проверить заново. */
-export async function readSavedChecks(file: string): Promise<SavedChecks> {
+/** Последняя проверка из файла; нет файла или он битый — undefined: doctor предложит проверить заново. */
+export async function readSavedCheck(
+  file: string,
+): Promise<ModelReport | undefined> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch {
-    return {};
+    return undefined;
   }
-  const data = asRecord(parseJson(text)) ?? {};
-  const main = parseReport(data.main);
-  const check = parseReport(data.check);
-  return {
-    ...(main === undefined ? {} : { main }),
-    ...(check === undefined ? {} : { check }),
-  };
+  return parseReport(asRecord(parseJson(text))?.main);
 }
 
 function parseJson(text: string): unknown {
@@ -99,19 +90,19 @@ function parseJson(text: string): unknown {
   }
 }
 
-export async function saveChecks(
+export async function saveCheck(
   file: string,
-  checks: SavedChecks,
+  main: ModelReport,
 ): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${JSON.stringify(checks, null, 2)}\n`, "utf8");
+  await writeFile(file, `${JSON.stringify({ main }, null, 2)}\n`, "utf8");
 }
 
 /** Сохранённая проверка ещё про эту модель: то же имя и та же версия. */
 export type Freshness =
   | { readonly kind: "fresh"; readonly report: ModelReport }
   | { readonly kind: "none" }
-  /** Проверялась другая модель: сменили WB_MAIN_MODEL или WB_CHECK_MODEL. */
+  /** Проверялась другая модель: сменили WB_MAIN_MODEL. */
   | { readonly kind: "other-model"; readonly report: ModelReport }
   /** Та же модель, но после проверки её обновили (`ollama pull`). */
   | { readonly kind: "updated"; readonly report: ModelReport };

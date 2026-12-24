@@ -56,7 +56,6 @@ import {
 import { runCommand } from "../platform/command.js";
 import { describeEmptyClipboard, planPaste } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
-import type { BookPages } from "../book-ref.js";
 import { makeCiteFixer } from "../cite-fixer.js";
 import {
   type AppendedSummary,
@@ -103,7 +102,6 @@ import {
 import { describeError } from "../errors.js";
 import { withLayer } from "../requests.js";
 import { placeholderGoal } from "../subject.js";
-import { indexLibrary, searchLibrary } from "./library.js";
 
 /** Что командам нужно от чата: модель, библиотека, экран и действия чата. */
 export interface ChatContext {
@@ -120,10 +118,6 @@ export interface ChatContext {
   readonly saveIfUnsaved: () => Promise<void>;
   /** Перед сменой разговора: дописать в конспект или спросить, сохранить ли. */
   readonly keepUnsaved: () => Promise<void>;
-  /** Облачная проверка одной строкой: какая цепочка и сколько бюджета сессии ушло. */
-  readonly describeCloud: () => string;
-  /** Проверить последний ответ (/review); «again» — заново, даже если он уже проверен. */
-  readonly review: (arg: string) => Promise<void>;
   /** Напечатать Markdown так же, как ответ модели: выжимку или ход конспекта. */
   readonly printMarkdown: (text: string) => void;
   /** Задать модели вопрос, как будто его набрал человек. */
@@ -136,7 +130,7 @@ export interface ChatContext {
 
 export type ChatCommand = (arg: string) => Promise<void> | void;
 
-/** Текст для одной строки /note: без разметки ** и ### и без пометок вложений. */
+/** Текст для одной строки списка ходов: без разметки ** и ### и без пометок вложений. */
 const previewText = (text: string): string =>
   text
     .replace(/\[вложение:[^\]]*\]/g, "")
@@ -144,7 +138,7 @@ const previewText = (text: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Строка одного блока конспекта в /note: номер и время хода или номер выжимки и что она охватывает. */
+/** Подпись блока в списке ходов: номер и время хода или номер выжимки и что она охватывает. */
 function noteBlockLabel(block: NoteBlock): Line {
   if (block.kind === "turn")
     return [strong(`[${block.n}]`), plain(" "), muted(formatWhen(block.at))];
@@ -297,21 +291,6 @@ const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
     ? { kind: "turn", n: block.n }
     : { kind: "summary", id: block.id };
 
-/** Что управляло последним ответом: признаки вопроса, сработавшие правила, инструменты и ошибки rules.md. */
-function describeLastTurnRules(
-  { fired, signals, problems }: ReturnType<Workbench["rules"]>,
-  tools: readonly string[],
-): Line[] {
-  const listOrNone = (names: readonly string[]): string =>
-    names.length === 0 ? "нет" : names.join(", ");
-  return [
-    [muted(`  признаки последнего вопроса: ${listOrNone(signals)}`)],
-    [muted(`  сработавшие правила: ${listOrNone(fired)}`)],
-    [muted(`  инструменты последнего хода: ${listOrNone(tools)}`)],
-    ...problems.map((problem): Line => [warn(`  ! rules.md: ${problem}`)]),
-  ];
-}
-
 export function createChatCommands(
   ctx: ChatContext,
 ): Readonly<Record<string, ChatCommand>> {
@@ -353,7 +332,7 @@ export function createChatCommands(
     } else if (/^\d+$/.test(words)) {
       const picked = notes[Number(words) - 1];
       if (picked === undefined) {
-        line(bad(`✗ нет конспекта №${words}`), muted(" — /notes"));
+        line(bad(`✗ нет конспекта №${words}`), muted(" — список: /open"));
         return;
       }
       bench.linkNote(picked.path);
@@ -426,7 +405,7 @@ export function createChatCommands(
     store.paths().filter((path) => !isNote(path));
 
   /** Ссылки выжимки сверяются с библиотекой: верные остаются, неверные заменяются или убираются. */
-  const citeFixer = makeCiteFixer({
+  const { fixCitations } = makeCiteFixer({
     store,
     askOnce: (prompt) => bench.askOnce(prompt),
     minScore: config.rag.minScore,
@@ -435,15 +414,6 @@ export function createChatCommands(
       warn: (text) => line(warn(text)),
     },
   });
-
-  /** Текст выжимки с проверенными ссылками; null — модель недоступна, текст не проверен. */
-  const fixCitations = async (
-    text: string,
-    known: readonly BookPages[],
-  ): Promise<string | null> => {
-    const checked = await citeFixer.fixCitations(text, known);
-    return checked === null ? null : checked.text;
-  };
 
   /** Каждый ход — отдельным запросом к модели; прежние выжимки — как есть. */
   const squeezeTurns = async (
@@ -642,16 +612,44 @@ export function createChatCommands(
       store.remove(keyFor(path));
       line(
         warn(`! конспект убран из поиска: ${describeError(error)}`),
-        muted(" — /index вернёт его"),
+        muted(" — вернётся при следующем запуске чата"),
       );
     }
   };
 
   const reportNoSuchTurns = (): void =>
-    line(
-      bad("✗ таких ходов в конспекте нет"),
-      muted(" — /note покажет номера"),
+    line(bad("✗ таких ходов в конспекте нет"), muted(" — номера покажет /del"));
+
+  /** Метка проверки ответа на вопрос этого хода; пусто — ответ не проверялся. */
+  const findVerdictMark = (note: Note, block: NoteBlock): string => {
+    if (block.kind !== "turn") return "";
+    const answer = note.blocks.find(
+      (other) =>
+        other.kind === "turn" &&
+        other.role === "assistant" &&
+        other.n === block.n,
     );
+    return answer === undefined ? "" : verdictMark(answer.text);
+  };
+
+  /** /del без номеров: ходы и выжимки конспекта с номерами и как их назвать в /del и /squeeze. */
+  const showTurns = (path: string, note: Note): void => {
+    line(strong(noteTitle(note, path)));
+    const isAnswer = (block: NoteBlock): boolean =>
+      block.kind === "turn" && block.role === "assistant";
+    const listed = note.blocks.filter((block) => !isAnswer(block));
+    for (const block of listed) {
+      const mark = findVerdictMark(note, block);
+      line(
+        "  ",
+        noteBlockLabel(block),
+        `  ${preview(previewText(block.text), 70)}`,
+        ...(mark === "" ? [] : [muted(`  ${mark}`)]),
+      );
+    }
+    line(muted("удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку)"));
+    line(muted("сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7)"));
+  };
 
   /** План /del: ходы, которые отдельно не удалить, и то, что будет удалено. */
   const showDeletionPlan = ({ targets, merged }: DeletionPlan): void => {
@@ -787,30 +785,6 @@ export function createChatCommands(
       const outcome = await openSplit();
       line(...describeSplitOutcome(outcome));
     },
-    ctx: async () => {
-      await ctx.status();
-      const history = bench.history();
-      line(
-        muted(
-          `  сообщений в истории: ${history.length}, символов: ${history.reduce((n, m) => n + m.content.length, 0)}`,
-        ),
-      );
-      const cost = bench.rulesCost();
-      const { all, active } = bench.skills();
-      line(
-        muted(
-          `  agent.md: ≈${cost.agent} ток. · каталог навыков (${all.length - active.size}): ≈${cost.catalog} · включённые навыки (${[...active].join(", ") || "нет"}): ≈${cost.active}`,
-        ),
-      );
-      line(
-        muted(
-          `  инструменты: ${bench.toolsEnabled ? "включены" : "выключены (модель их не поддерживает)"}`,
-        ),
-      );
-      line(muted(`  ${ctx.describeCloud()}`));
-      for (const row of describeLastTurnRules(bench.rules(), bench.toolNames()))
-        line(row);
-    },
     new: async () => {
       await ctx.keepUnsaved();
       bench.linkNote(null);
@@ -821,9 +795,12 @@ export function createChatCommands(
           : bad(`✗ ${problem}`),
       );
     },
-    notes: showNotes,
     save: (arg) => save(arg),
     open: async (arg) => {
+      if (arg.trim() === "") {
+        await showNotes();
+        return;
+      }
       const notes = await listNotes(bench.project);
       const picked = notes[Number(arg.trim()) - 1];
       if (picked === undefined) {
@@ -832,7 +809,7 @@ export function createChatCommands(
           muted(
             notes.length === 0
               ? " — конспектов пока нет, /save создаст"
-              : ` — есть 1–${notes.length}, список: /notes`,
+              : ` — есть 1–${notes.length}, список: /open`,
           ),
         );
         return;
@@ -845,48 +822,6 @@ export function createChatCommands(
         return;
       }
       await showOpenedNote(arg, picked.title, note, opened);
-    },
-    note: async () => {
-      if (bench.note === null) {
-        line(muted("разговор не привязан к конспекту — /save или /open"));
-        return;
-      }
-      const note = await readNote(bench.note.path);
-      line(strong(/^#\s+(.+)$/m.exec(note.header)?.[1] ?? bench.note.path));
-      for (const block of note.blocks) {
-        if (block.kind === "turn" && block.role === "assistant") continue;
-        const answer =
-          block.kind === "turn"
-            ? note.blocks.find(
-                (b) =>
-                  b.kind === "turn" &&
-                  b.role === "assistant" &&
-                  b.n === block.n,
-              )
-            : undefined;
-        const mark = answer === undefined ? "" : verdictMark(answer.text);
-        line(
-          "  ",
-          noteBlockLabel(block),
-          `  ${preview(previewText(block.text), 70)}`,
-          ...(mark === "" ? [] : [muted(`  ${mark}`)]),
-        );
-      }
-      const pending = bench.unsavedTurns();
-      if (pending > 0)
-        line(
-          warn(
-            `  ещё не сохранено: ${plural(pending, ["ход", "хода", "ходов"])} — /save`,
-          ),
-        );
-      line(
-        muted(
-          "сжать: /squeeze 3-10 (ходы), /squeeze 3-10 -7 (кроме 7), /squeeze s1 12 (выжимка и ход), /squeeze (всё); после номеров — пожелание к выжимке",
-        ),
-      );
-      line(
-        muted("удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку)"),
-      );
     },
     squeeze: async (arg) => {
       if (bench.note === null) {
@@ -937,11 +872,7 @@ export function createChatCommands(
       const note = await readNote(path);
       const selection = parseDeletion(arg, note);
       if (selection === null) {
-        line(
-          muted(
-            "что удалить: /del 7 (ход), /del 3-5 9 (ходы), /del s1 (выжимку) — номера покажет /note",
-          ),
-        );
+        showTurns(path, note);
         return;
       }
 
@@ -967,25 +898,6 @@ export function createChatCommands(
         line(bad(`✗ ${describeError(error)}`));
       }
     },
-    drop: () => {
-      bench.clearPending();
-      line(muted("вложения убраны"));
-    },
-    index: async () => {
-      await indexLibrary(store);
-    },
-    search: async (arg) => {
-      if (arg.trim() === "") {
-        line(
-          muted(
-            "/search <запрос> — в книгах и документах; /search notes <запрос> — в конспектах",
-          ),
-        );
-        return;
-      }
-      await searchLibrary(store, arg);
-    },
-    review: (arg) => ctx.review(arg),
     project: async (arg) => {
       const projects = await listProjects();
       const trimmed = arg.trim();

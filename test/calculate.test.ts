@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { evaluateExpression, formatNumber } from "../src/math/expression.js";
 import { parseUnit } from "../src/math/units.js";
 import { quantities } from "../src/chat/check.js";
-import { calculateTool, isCalculated } from "../src/tools/calculate.js";
+import { calculateTool } from "../src/tools/calculate.js";
 
 const valueOf = (text: string): number => {
   const result = evaluateExpression(text);
@@ -59,7 +59,6 @@ test("calculate returns the number with its unit, and the answer check can read 
     signal,
   );
   assert.equal(result, "9/300000 = 3·10^-5 А");
-  assert.ok(isCalculated({ name: "calculate", result }));
   const rules = {
     units: [["А", "A", 1]],
     argUnit: () => undefined,

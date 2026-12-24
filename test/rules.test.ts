@@ -201,14 +201,13 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
   assert.match(first.messages.at(-1)!.content, /<правила хода>[\s\S]*12 мА/);
   assert.match(first.messages.at(-1)!.content, /<образец>[\s\S]*5 мА/);
   // Признаки вопроса: цифра → нужен_расчёт, «реле» → опасность (так отвечает поддельная модель).
-  assert.deepEqual(bench.rules().signals, ["нужен_расчёт", "опасность"]);
-  assert.deepEqual(bench.rules().fired, ["расчёт", "опасное", "образец-gpio"]);
+  assert.deepEqual(bench.lastFacts()?.signals, ["нужен_расчёт", "опасность"]);
   // Числа образца — не источник для проверки чисел: в факты хода идут только правила хода.
   const turnRules = bench.lastFacts()?.rules ?? [];
   assert.equal(turnRules.length, 2);
   assert.match(turnRules[0]!, /calculate/);
   assert.equal(turnRules[1], "Вывод GPIO ESP32 даёт не больше 12 мА.");
-  assert.equal(bench.rules().problems.length, 4);
+  assert.equal(bench.rulesProblems.length, 4);
   // В конспект правила хода и образцы не попадают.
   assert.equal(
     plainText(first.messages.at(-1)!.content),
@@ -219,6 +218,5 @@ test("the chat sends instruction rules in the system prompt and turn rules with 
   const second = fake.chats.at(-1) as unknown as ChatBody;
   assert.ok(!second.messages.at(-1)!.content.includes("<правила хода>"));
   assert.ok(!second.messages.at(-1)!.content.includes("<образец>"));
-  assert.deepEqual(bench.rules().fired, []);
   bench.close();
 });

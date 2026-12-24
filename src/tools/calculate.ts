@@ -27,12 +27,6 @@ export function describeCalculation(
   return `${expression} = ${formatNumber(value)}${suffix}`;
 }
 
-/** Вызов calculate, который вернул число, а не ошибку. */
-export const isCalculated = (run: {
-  readonly name: string;
-  readonly result: string;
-}): boolean => run.name === CALCULATE_TOOL && run.result.includes(" = ");
-
 export const calculateTool: ToolSpec = defineTool({
   name: CALCULATE_TOOL,
   description:

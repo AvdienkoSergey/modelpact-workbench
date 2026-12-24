@@ -220,7 +220,7 @@ export function renderRemarks(remarks: readonly Remark[]): string {
   return parts.join("\n\n");
 }
 
-/** Метка проверки для заголовка ответа: видно в конспекте и в /note, чему верить. */
+/** Метка проверки для заголовка ответа: видно в конспекте и в списке ходов /del, чему верить. */
 export function verdictMark(text: string): string {
   if (text.includes(FIX_HEAD)) return "⚠ поправка";
   if (text.includes(NOTE_HEAD)) return "ℹ уточнения";
@@ -908,7 +908,7 @@ export function findTurnOf(note: Note, fragment: string): number | null {
   return null;
 }
 
-/** Ход целиком — вопрос и ответ без «Расчётов и источников»: так его показывает /search notes. */
+/** Ход целиком — вопрос и ответ без «Расчётов и источников»: так его показывает wb search notes. */
 export function turnText(note: Note, n: number): string {
   const blocks = note.blocks.filter(
     (b): b is TurnBlock => b.kind === "turn" && b.n === n,

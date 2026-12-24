@@ -250,7 +250,7 @@ function notesSection(
   );
   const more =
     items.length > shown.length
-      ? [item(muted(`… ещё ${items.length - shown.length} · /notes`))]
+      ? [item(muted(`… ещё ${items.length - shown.length} · /open`))]
       : [];
   return [
     ...sectionHead("КОНСПЕКТЫ", `(${items.length}) ${notesDir(snap.project)}`),
@@ -736,7 +736,7 @@ function panelBody(
   }
 }
 
-/** Список конспектов для /notes. Пустой список — отдельный случай, а не «цикл по нулю элементов». */
+/** Список конспектов для /open и /save. Пустой список — отдельный случай, а не «цикл по нулю элементов». */
 export function notesList(
   snap: Snapshot,
   when: (at: Instant) => string,
@@ -769,7 +769,7 @@ export interface HitRow {
   readonly text: string;
 }
 
-/** Результаты /search: источник, похожесть и начало фрагмента. */
+/** Результаты wb search: источник, похожесть и начало фрагмента. */
 export function searchHits(
   hits: NonEmptyArray<HitRow>,
   previewChars = 300,
@@ -794,7 +794,7 @@ export function attachmentLine(attachment: Attachment): Line {
       ),
     ];
   const tip = attachment.isCut
-    ? " — обрезан; положите файл в library/ и выполните /index, чтобы искать по нему целиком"
+    ? " — обрезан; положите файл в library/ и перезапустите чат, чтобы искать по нему целиком"
     : "";
   return [
     extra(

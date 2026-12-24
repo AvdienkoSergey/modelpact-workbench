@@ -54,20 +54,6 @@ export function judgeShare(
   return share >= limits.usable - 1e-9 ? "warn" : "fail";
 }
 
-/**
- * Проверяющий нужен, чтобы ловить плохие ответы: пропустил хоть один — ! , пропустил все — ✗.
- * Ложные тревоги только раздражают: больше одной — !.
- */
-export function judgeReviewer(
-  caught: number,
-  bad: number,
-  falseAlarms: number,
-): Mark {
-  if (bad > 0 && caught === 0) return "fail";
-  if (caught < bad || falseAlarms > 1) return "warn";
-  return "pass";
-}
-
 /** Итог по строкам: худшая отметка; пропущенные не считаются. */
 export function overallMark(lines: readonly CheckLine[]): Mark {
   const marks = lines
