@@ -872,7 +872,7 @@ const describeReading = (active: ActiveLesson): string => {
   ].join("\n");
 };
 
-const today = (): string => new Date().toLocaleDateString("sv-SE");
+export const today = (): string => new Date().toLocaleDateString("sv-SE");
 
 interface LessonRequest {
   /** null — открытый урок, а без него следующий. */

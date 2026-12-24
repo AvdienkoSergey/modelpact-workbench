@@ -27,6 +27,7 @@ import {
   type SubjectTurn,
 } from "../subject.js";
 import type { HelpSection } from "../ui/help.js";
+import { archiveCourse } from "./archive.js";
 import {
   extractReading,
   nameBook,
@@ -36,7 +37,9 @@ import {
 } from "./books.js";
 import {
   createCourse,
+  today,
   type Course,
+  type CourseFiles,
   type CourseLab,
   type StartTeacher,
 } from "./course.js";
@@ -135,7 +138,7 @@ const buildHelp = (course: Course): HelpSection => ({
     ...course.help,
     {
       usage: "/course new <цель>",
-      text: "составить программу по книгам из library/: напишите, чему хотите научиться и что уже умеете;\nготовый план можно приложить: перетащите файл в окно после команды",
+      text: "составить программу по книгам из library/: напишите, чему хотите научиться и что уже умеете;\nготовый план можно приложить: перетащите файл в окно после команды;\nпрежний курс, если он есть, уйдёт в архив, но только после вашего «да»",
     },
     {
       usage: "/course edit <что>",
@@ -202,6 +205,11 @@ export function attachCourse(
   const courseDir = dir ?? resolve(HOME, "course");
   const teacherRules =
     subject.course?.teacherRules ?? buildTeacherRules(subject);
+  const files: CourseFiles = {
+    courseDir,
+    progressFile: resolve(HOME, "progress.json"),
+    journalDir: resolve(HOME, "lesson-journal"),
+  };
   const folders: BookFolders = {
     libraryDir: config.paths.library,
     extractsDir: resolve(config.paths.data, "reading"),
@@ -226,6 +234,7 @@ export function attachCourse(
     readBooks,
     readPages,
     ask: models.author,
+    archiveCourse: () => archiveCourse(files, today()),
   });
   const writeLesson = createLessonAuthor({
     // Правила наставника говорят и о его собственных опытах, а они устроены иначе, чем опыты урока.
@@ -239,11 +248,7 @@ export function attachCourse(
     createAskTeacher(models.teacher, { ...turn, localAllowed: isLessonOpen });
   const [firstBook] = library.books;
   const course = createCourse(
-    {
-      courseDir,
-      progressFile: resolve(HOME, "progress.json"),
-      journalDir: resolve(HOME, "lesson-journal"),
-    },
+    files,
     {
       ...(lab ?? NO_LAB),
       // Предмет ставит опыты, но не сказал, как их писать: такие уроки готовят заранее.

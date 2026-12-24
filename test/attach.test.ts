@@ -5,7 +5,14 @@
  * чате без программы курс начнёт отвечать вместо обычной модели.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -283,12 +290,51 @@ test("a program with a written lesson does not lose it when it is changed", asyn
     ],
     { course: { dir } },
   );
-  await assert.rejects(command("course", "new что-то"), /уже есть/);
   await command("course", "edit добавь закон Ома");
   assert.match(prompts[1]!, /пропала тема «Ток» \(id 01-tok\)/);
   await say("отлично, так и оставим");
   const saved = await readFile(join(dir, "program.json"), "utf8");
   assert.match(saved, /"id": "01-tok"[\s\S]*"title": "Закон Ома"/);
+});
+
+test("a new program over an old one: everything stays until «да», then the old course goes to the archive whole", async () => {
+  const dir = await mkdtemp(join(HOME, "replace-"));
+  const old = {
+    title: "Старый",
+    blocks: [
+      {
+        title: "Б",
+        topics: [{ id: "a", title: "А", books: ["Платт, стр. 10"] }],
+      },
+    ],
+  };
+  await mkdir(join(dir, "lessons", "a"), { recursive: true });
+  await writeFile(join(dir, "program.json"), JSON.stringify(old));
+  await writeFile(
+    join(HOME, "progress.json"),
+    JSON.stringify({ version: 2, passed: { a: "2026-01-01" }, open: null }),
+  );
+  const { command, say } = await openWorkshop(
+    [
+      plan("Вот.", TWO_TOPICS),
+      plan("Вот.", TWO_TOPICS),
+      plan("Убрал закон Ома.", [TWO_TOPICS[0]!]),
+    ],
+    { course: { dir } },
+  );
+  const readOld = () => readFile(join(dir, "program.json"), "utf8");
+
+  assert.match(await command("course", "new с нуля"), /уйдут в архив/);
+  assert.match((await say("убери закон Ома"))!.text, /уйдут в архив/);
+  assert.match(await readOld(), /Старый/);
+
+  assert.match((await say("да"))!.text, /Прежний курс лежит в .*archive/);
+  assert.match(await readOld(), /Электроника с нуля/);
+  assert.match(await command("course"), /сдано 0 из 1/);
+  const [day] = await readdir(join(dir, "archive"));
+  const archived = await readdir(join(dir, "archive", day!));
+  for (const part of ["lessons", "program.json", "progress.json"])
+    assert.ok(archived.includes(part), part);
 });
 
 test("the subject's own commands and answers come first", async () => {
