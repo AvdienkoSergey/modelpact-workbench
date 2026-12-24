@@ -277,7 +277,7 @@ test("panel: closed, gone, no file, broken file", () => {
   );
 });
 
-test("/notes: the current one is marked, an empty list is a separate case", () => {
+test("/open: the current one is marked, an empty list is a separate case", () => {
   const out = text(notesList(buildSnapshot(facts, 42), () => "вчера"));
   assert.match(out, /1\. Закон Ома · ходов: 12 · изменён вчера ● текущий/);
   assert.match(
@@ -306,7 +306,7 @@ test("project goal from README", () => {
 test("/help: the command column is aligned, commands are highlighted", () => {
   const block = helpView();
   const out = text(block);
-  assert.match(out, /^ {2}\/notes {13}список конспектов$/m);
+  assert.match(out, /^ {2}\/open {14}список конспектов; \/open <номер>/m);
   assert.match(
     out,
     /^ {21}покажет выжимку и спросит, откатить ли: Y — всё как было, N — копия в notes\/\.history\/ удаляется$/m,
@@ -323,7 +323,7 @@ test("/help during a course: the study commands, a little of the chat and the wa
   const out = text(studyHelpView([course]));
   assert.match(out, /Курс\n {2}\/lesson[\s\S]*Чат\n[\s\S]*\/quit/);
   assert.match(out, /\/help all/);
-  assert.doesNotMatch(out, /\/squeeze|\/index/);
+  assert.doesNotMatch(out, /\/squeeze|\/open/);
 });
 
 test("attachment: the caption is built from facts", () => {

@@ -1,5 +1,5 @@
 /**
- * Когда проверять ответ без /review и что модель получает от этой проверки.
+ * Когда проверять ответ и что модель получает от этой проверки.
  *
  * Зачем: человек не знает, какие ответы опасны, и маленькая локальная модель тоже не отличит
  * (granite4:350m сказала «проверить» на все 12 тестовых ответов). Правила отличают: на 12 ответах
@@ -21,7 +21,7 @@ import {
 } from "./check.js";
 import { findUnbackedFileClaim } from "./claims.js";
 import type { AutoReview } from "../quality/config.js";
-import type { Checker, Issue, Review } from "./review.js";
+import type { Issue, Review } from "./review.js";
 
 export interface CheckedTurn {
   readonly question: string;
@@ -81,9 +81,6 @@ export function formatCorrection(issues: readonly Issue[]): string | null {
   );
 }
 
-const checkerName = (checker: Checker): string =>
-  checker.kind === "cloud" ? checker.side : checker.model;
-
 /** Одна строка data/reviews.jsonl. */
 export function verdictRecord(
   turn: CheckedTurn,
@@ -96,8 +93,8 @@ export function verdictRecord(
     question: turn.question,
     answer: turn.answer,
     reasons,
-    checker: checkerName(review.checker),
-    costUsd: review.checker.kind === "cloud" ? review.checker.costUsd : 0,
+    checker: review.checker.side,
+    costUsd: review.checker.costUsd,
     verdict: review.verdict,
     issues: review.issues,
   });

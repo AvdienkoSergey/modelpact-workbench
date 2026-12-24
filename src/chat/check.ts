@@ -57,7 +57,7 @@ export interface TurnFacts {
 
 /**
  * Одно замечание слоя 1. `unsourced` и `misquoted` несут число так, как оно написано в ответе (`raw`):
- * /review просит модель пересчитать именно эти числа.
+ * по нему слои находят его в тексте.
  */
 export type Finding =
   | {
@@ -641,7 +641,6 @@ export function buildUnsourcedNote(
 /** Лучше ли пересчитанный ответ, чем первый: оставить его или причина вернуть первый. */
 export type RecomputeVerdict =
   | { readonly kind: "keep" }
-  | { readonly kind: "no-calculator" }
   | {
       readonly kind: "not-better";
       readonly before: number;
@@ -663,16 +662,5 @@ export function judgeRefutedFix(
   const left = refuted.filter((raw) => answer.includes(raw)).length;
   if (left >= refuted.length)
     return { kind: "not-better", before: refuted.length, after: left };
-  return { kind: "keep" };
-}
-
-/** `before` и `after` — сколько чисел без источника; `calculated` — калькулятор вернул число. */
-export function judgeRecompute(
-  before: number,
-  after: number,
-  calculated: boolean,
-): RecomputeVerdict {
-  if (!calculated) return { kind: "no-calculator" };
-  if (after >= before) return { kind: "not-better", before, after };
   return { kind: "keep" };
 }

@@ -85,9 +85,15 @@ async function readEmbedder(): Promise<Embedder> {
 }
 
 /** Векторы текстов, нормированные (длина 1): похожесть — просто скалярное произведение. */
-export async function embed(texts: readonly string[]): Promise<Float32Array[]> {
+export async function embed(
+  texts: readonly string[],
+  signal?: AbortSignal,
+): Promise<Float32Array[]> {
   const opened = await readEmbedder();
-  const result = await opened.embed(texts);
+  const result = await opened.embed(
+    texts,
+    signal === undefined ? {} : { signal },
+  );
   if (!result.ok) {
     const failure = result.error;
     const detail = "detail" in failure ? `: ${failure.detail}` : "";
@@ -163,7 +169,7 @@ export function describeModelRole(role: ModelRole): string {
     case "embed":
       return "без неё не работает поиск по библиотеке";
     case "check":
-      return "без неё не работает /review";
+      return "без неё числа ответа сверяет только облако";
   }
 }
 

@@ -11,15 +11,13 @@
  */
 import { describeError } from "../errors.js";
 import type { ToolArgs, ToolSpec } from "../tools/define.js";
-import type { KnowledgeQuestion, ReviewerCase, ToolTask } from "./cases.js";
+import type { KnowledgeQuestion, ToolTask } from "./cases.js";
 import {
   judgeGeneration,
   judgeReading,
-  judgeReviewer,
   judgeShare,
   THRESHOLDS,
   type CheckLine,
-  type Mark,
 } from "./judge.js";
 
 /** Модель и как с ней говорить. */
@@ -675,67 +673,6 @@ export async function checkKnowledge(
     name,
     mark,
     text: `${passed} из ${questions.length} эталонных вопросов${details}`,
-    ...fix,
-  };
-}
-
-// ── Проверяющий ──
-
-/** Разбор одного ответа: true — нашёл серьёзную ошибку. Тот же запрос, что /review. */
-export type ReviewOnce = (testCase: ReviewerCase) => Promise<boolean>;
-
-/** Как проверяющий отнёсся к одному ответу. */
-type ReviewerVerdict =
-  | { readonly kind: "flagged" | "passed"; readonly bad: boolean }
-  | { readonly kind: "failed"; readonly reason: string };
-
-async function askReviewer(
-  review: ReviewOnce,
-  testCase: ReviewerCase,
-): Promise<ReviewerVerdict> {
-  try {
-    const flagged = await review(testCase);
-    return { kind: flagged ? "flagged" : "passed", bad: testCase.bad };
-  } catch (error) {
-    return { kind: "failed", reason: describeError(error) };
-  }
-}
-
-export async function checkReviewer(
-  review: ReviewOnce,
-  cases: readonly ReviewerCase[],
-): Promise<CheckLine> {
-  const name = "проверка ответов";
-  const verdicts: ReviewerVerdict[] = [];
-  for (const testCase of cases)
-    verdicts.push(await askReviewer(review, testCase));
-
-  const caught = verdicts.filter((v) => v.kind === "flagged" && v.bad).length;
-  const falseAlarms = verdicts.filter(
-    (v) => v.kind === "flagged" && !v.bad,
-  ).length;
-  const errors = verdicts.flatMap((v) =>
-    v.kind === "failed" ? [v.reason] : [],
-  );
-  const bad = cases.filter((c) => c.bad).length;
-  const good = cases.length - bad;
-
-  const mark: Mark =
-    errors.length === cases.length
-      ? "fail"
-      : judgeReviewer(caught, bad, falseAlarms);
-  const failed =
-    errors.length === 0 ? "" : `; не ответил на ${errors.length}: ${errors[0]}`;
-  const fix =
-    mark === "pass"
-      ? {}
-      : {
-          fix: "WB_CHECK_MODEL — другая модель, или проверка облаком (WB_CLOUD_CHAIN)",
-        };
-  return {
-    name,
-    mark,
-    text: `нашёл ${caught} из ${bad} плохих ответов, зря забраковал ${falseAlarms} из ${good} хороших${failed}`,
     ...fix,
   };
 }

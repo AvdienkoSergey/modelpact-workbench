@@ -1,9 +1,9 @@
 /**
- * Тесты ссылок ответа чата: номера фрагментов → [книга, стр.], проверка «да или нет» по /review
- * и строка «ничего не нашлось», когда поиск по библиотеке пуст.
+ * Тесты ссылок на книги: проверка «да или нет» по странице и строка «ничего не нашлось», когда
+ * поиск по библиотеке пуст.
  *
- * Зачем: если сломается, ответ попадёт в конспект с номером [2], который через неделю ничего не
- * значит, с неверной страницей — или модель поставит ссылку на книгу, которой не видела.
+ * Зачем: если сломается, выжимка попадёт в конспект с неверной страницей — или модель поставит
+ * ссылку на книгу, которой не видела.
  */
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
@@ -26,28 +26,6 @@ after(() => fake.close());
 const PLATT = "library/platt-elektronika-dlya-nachinayushchih-2024.pdf";
 const BORISOV = "library/borisov-yuny-radiolyubitel-1985.pdf";
 
-const FRAGMENTS = [
-  { n: 1, path: PLATT, page: 183 },
-  { n: 2, path: BORISOV, page: 10 },
-  { n: 3, path: PLATT, page: 185 },
-];
-
-test("fragment numbers become book cites; an unknown number stays", async () => {
-  const { replaceFragmentNumbers, findFragmentPages } =
-    await import("../src/citation-check.js");
-  assert.equal(
-    replaceFragmentNumbers(
-      "Частота по формуле [1]. Диод меняет разряд [3, стр. 186]. Сноска [7].",
-      FRAGMENTS,
-    ),
-    "Частота по формуле [Platt, стр. 183]. Диод меняет разряд [Platt, стр. 186]. Сноска [7].",
-  );
-  assert.deepEqual(findFragmentPages(FRAGMENTS), [
-    { path: PLATT, pages: [183, 185] },
-    { path: BORISOV, pages: [10] },
-  ]);
-});
-
 /** Библиотека из двух страниц Платта; поиск по ней ничего не находит. */
 const makeStore = () =>
   ({
@@ -57,7 +35,7 @@ const makeStore = () =>
     stats: () => ({ chunks: 0 }),
   }) as never;
 
-test("a cite the page confirms stays, the rest are dropped, and only the first ones are asked", async () => {
+test("a cite the page confirms stays, the rest are dropped", async () => {
   const { makeCiteFixer } = await import("../src/cite-fixer.js");
   const asked: string[] = [];
   const fixer = makeCiteFixer({
@@ -72,23 +50,16 @@ test("a cite the page confirms stays, the rest are dropped, and only the first o
   const text = [
     "Диод параллельно R2 меняет время разряда [Platt, стр. 185].",
     "Частота задаётся резисторами и конденсатором [Platt, стр. 183].",
-    "Борисов собирал мультивибратор на транзисторах [Borisov, стр. 10].",
   ].join("\n");
 
-  const checked = await fixer.fixCitations(text, [], { limit: 2 });
+  const checked = await fixer.fixCitations(text, []);
 
-  assert.ok(checked !== null);
   assert.equal(
-    checked.text,
+    checked,
     [
       "Диод параллельно R2 меняет время разряда [Platt, стр. 185].",
       "Частота задаётся резисторами и конденсатором.",
-      "Борисов собирал мультивибратор на транзисторах [Borisov, стр. 10].",
     ].join("\n"),
-  );
-  assert.deepEqual(
-    checked.fixed.map(({ fix }) => fix.kind),
-    ["keep", "drop"],
   );
   assert.equal(asked.length, 2);
 });

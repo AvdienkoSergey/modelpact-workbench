@@ -70,7 +70,7 @@ function parseReviewMode(value: string | undefined): ReviewMode {
 
 /**
  * Нужна ли автопроверка ответов. Она есть, потому что 12B-модель ошибается по смыслу; большая
- * облачная модель ошибается реже, чем её проверил бы локальный проверяющий, и платить второй раз
+ * облачная модель ошибается реже, и платить второй раз
  * за каждый ответ незачем.
  */
 export function decideAnswerReview(
@@ -125,13 +125,12 @@ export const config = {
   models: {
     /** Основная модель: объясняет, отвечает, вызывает инструменты, смотрит на картинки. */
     main: MAIN_MODEL,
-    /** Модель-помощник: короткие служебные задачи (названия конспектов). */
     /** Эмбеддинги для поиска по библиотеке. */
     embed: env.WB_EMBED_MODEL ?? "bge-m3:latest",
-    /** Локальный проверяющий ответов (слой 2): по умолчанию та же основная модель — она уже в памяти. */
+    /** Локальный слой сверки чисел (quality.ts → layers): по умолчанию та же основная модель — она уже в памяти. */
     check: env.WB_CHECK_MODEL ?? MAIN_MODEL,
   },
-  /** Автопроверка ответов и нужна ли для неё модель check; /review по просьбе работает всегда. */
+  /** Проверка ответов облаком в фоне. */
   answerReview: decideAnswerReview(parseReviewMode(env.WB_REVIEW), MAIN_MODEL),
   /** Окно контекста основной модели в токенах (num_ctx): WB_CONTEXT, иначе замер `wb tune`, иначе 32k. */
   contextWindow: parsePositive(env.WB_CONTEXT, tunedWindow ?? DEFAULT_WINDOW),
@@ -147,7 +146,7 @@ export const config = {
   noteBackups: parsePositive(env.WB_NOTE_BACKUPS, 5),
   /**
    * Облачные модели для проверки ответов через modelpact-orchestrator.
-   * Цепочка пробуется по порядку; если упали все звенья, проверяет локальная модель.
+   * Цепочка пробуется по порядку; если упали все звенья, ответ остаётся без этой проверки.
    */
   cloud: {
     /** WB_CLOUD=off — ничего не отправлять в облако. */
@@ -158,7 +157,7 @@ export const config = {
     claudeBin: env.WB_CLAUDE_BIN ?? "claude",
     /** Потолок одного вызова claude -p в долларах (WB_CLOUD_MAX_USD). */
     maxUsdPerCall: parsePositive(env.WB_CLOUD_MAX_USD, 0.5),
-    /** Сколько одна сессия wb может потратить на облако, в долларах (WB_CLOUD_BUDGET); дальше проверяет только локальная модель. */
+    /** Сколько одна сессия wb может потратить на облако, в долларах (WB_CLOUD_BUDGET). */
     budgetUsd: parsePositive(env.WB_CLOUD_BUDGET, 1),
     /** Сервер с протоколом OpenAI для звеньев openai:<модель>: OpenAI, OpenRouter, Groq, LM Studio. */
     openaiUrl: env.WB_OPENAI_URL ?? "https://api.openai.com/v1",
@@ -177,7 +176,7 @@ export const config = {
   },
   /** Открывать боковую панель при старте чата, где терминал умеет открыть сплит командой; при WB_SIDE=off — только по /side. */
   side: env.WB_SIDE !== "off",
-  /** /review: число без источника в ответе → один раз попросить модель пересчитать его калькулятором (WB_CHECK_RETRY=off — только предупредить). */
+  /** Проверка нашла ошибку → один раз попросить модель исправить ответ (WB_CHECK_RETRY=off — только предупредить). */
   checkRetry: env.WB_CHECK_RETRY !== "off",
   /**
    * Инструменты под вопрос (WB_TOOL_PICK=off — все в каждом ходе): модель видит самые похожие на

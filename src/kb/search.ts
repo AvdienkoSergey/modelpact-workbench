@@ -17,7 +17,7 @@ export type Scope = "library" | "notes" | "all";
 /**
  * Конспекты (journal/, projects/<проект>/notes/) — прошлые ответы модели, а не источники. Когда их
  * подкладывали к вопросу, модель получала свои старые ошибки как «материал библиотеки», поэтому
- * в них ищут только по просьбе человека: /search notes, wb search notes.
+ * в них ищут только по просьбе человека: wb search notes.
  */
 export const isNote = (path: string): boolean =>
   path.startsWith("journal/") || /^projects\/[^/]+\/notes\//.test(path);

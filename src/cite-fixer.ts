@@ -1,12 +1,12 @@
 /**
  * Проверка ссылок текста модели по библиотеке: верные оставить, неверные заменить или убрать.
  *
- * Зачем: одна и та же проверка нужна выжимке (/squeeze) и ответу чата (/review). Чистые шаги лежат
+ * Зачем: выжимка (/squeeze) не должна ссылаться на страницу, где этого нет. Чистые шаги лежат
  * в citation-check.ts, а здесь — то, что их связывает с библиотекой и моделью: текст страницы,
  * поиск похожих страниц и узкий вопрос «да или нет».
  *
  * Как: для каждой ссылки — вопрос модели про её страницу, при «нет» — про лучшие страницы поиска
- * по утверждению. Ход проверки уходит в `report`, итог — исправленный текст и список итогов.
+ * по утверждению. Ход проверки уходит в `report`, итог — исправленный текст.
  */
 import type { BookPages } from "./book-ref.js";
 import {
@@ -45,17 +45,6 @@ export interface CiteFixerDeps {
   readonly report: CiteReport;
 }
 
-/** Исправленный текст и итог каждой проверенной ссылки. */
-export interface CheckedCites {
-  readonly text: string;
-  readonly fixed: readonly FixedCite[];
-}
-
-/** `limit` — сколько ссылок проверить, остальные остаются как есть. */
-export interface FixCitationsOptions {
-  readonly limit?: number;
-}
-
 export interface CiteFixer {
   /**
    * Ссылки текста сверить с библиотекой. `known` — страницы, которые модель видела (по ним
@@ -64,8 +53,7 @@ export interface CiteFixer {
   readonly fixCitations: (
     text: string,
     known: readonly BookPages[],
-    options?: FixCitationsOptions,
-  ) => Promise<CheckedCites | null>;
+  ) => Promise<string | null>;
 }
 
 export function makeCiteFixer(deps: CiteFixerDeps): CiteFixer {
@@ -109,10 +97,8 @@ export function makeCiteFixer(deps: CiteFixerDeps): CiteFixer {
   const fixCitations = async (
     text: string,
     known: readonly BookPages[],
-    options: FixCitationsOptions = {},
-  ): Promise<CheckedCites | null> => {
-    const allChecks = findCitationChecks(text, findLibraryPaths(), known);
-    const checks = allChecks.slice(0, options.limit ?? allChecks.length);
+  ): Promise<string | null> => {
+    const checks = findCitationChecks(text, findLibraryPaths(), known);
     const fixed: FixedCite[] = [];
     for (const check of checks) {
       report.progress(`  проверяю ссылку ${check.cite.raw}…`);
@@ -127,7 +113,7 @@ export function makeCiteFixer(deps: CiteFixerDeps): CiteFixer {
       report.progress(`    ${describeCiteFix(check, fix)}`);
       fixed.push({ check, fix });
     }
-    return { text: applyCiteFixes(text, fixed), fixed };
+    return applyCiteFixes(text, fixed);
   };
 
   return { fixCitations };

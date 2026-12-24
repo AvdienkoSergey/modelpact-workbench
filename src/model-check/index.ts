@@ -1,14 +1,12 @@
 /**
- * `wb doctor --models`: годятся ли модели, которые выбраны для чата и для проверки ответов.
+ * `wb doctor --models`: годится ли модель, выбранная для чата.
  *
  * Зачем: doctor видит только «модель скачана». Здесь — замеры на этом компьютере и эталонные
- * задания предмета: скорость, длинный разговор, калькуляторы, знания, умение найти ошибку.
+ * задания предмета: скорость, длинный разговор, калькуляторы, знания.
  *
  * Как: замеры по очереди (Ollama отвечает на один запрос за раз), каждая строка печатается, как
  * только готова. Итог сохраняется в data/model-check.json вместе с версией модели.
  */
-import { checkAnswer } from "../chat/check.js";
-import { isSerious, reviewWithModel } from "../chat/review.js";
 import { config } from "../config.js";
 import type { Subject } from "../subject.js";
 import type { ModelCheckSet } from "./cases.js";
@@ -17,7 +15,6 @@ import { describeError } from "../errors.js";
 import {
   checkKnowledge,
   checkNeedle,
-  checkReviewer,
   checkSpeed,
   checkTools,
   findDigest,
@@ -27,27 +24,22 @@ import {
   type ModelInfo,
   type Target,
 } from "./probe.js";
-import type { ModelReport, SavedChecks } from "./saved.js";
+import type { ModelReport } from "./saved.js";
 
 export type { CheckLine, Mark } from "./judge.js";
 export { describeMark, THRESHOLDS } from "./judge.js";
 export {
   judgeFreshness,
-  readSavedChecks,
-  saveChecks,
+  readSavedCheck,
+  saveCheck,
   type Freshness,
   type ModelReport,
-  type SavedChecks,
 } from "./saved.js";
 export type { ModelCheckSet } from "./cases.js";
 
 export interface CheckEvents {
-  /** Модель и роль, проверка которой начинается. */
-  readonly onModel: (
-    role: "main" | "check",
-    model: string,
-    remote: boolean,
-  ) => void;
+  /** Проверка модели начинается. */
+  readonly onModel: (model: string, remote: boolean) => void;
   /** Замер начался: показать, что ждём. */
   readonly onStep: (name: string) => void;
   readonly onLine: (line: CheckLine) => void;
@@ -126,36 +118,6 @@ async function checkMain(
   return lines;
 }
 
-async function checkReviewerModel(
-  model: string,
-  isMain: boolean,
-  subject: Subject,
-  events: CheckEvents,
-): Promise<CheckLine[]> {
-  const { lines, add } = collector(events);
-  if (!isMain) {
-    events.onStep("скорость");
-    add(await checkSpeed(makeTarget(model)));
-  }
-  const set = subject.modelCheck;
-  if (set === undefined || set.reviewerCases.length === 0) return lines;
-  events.onStep(
-    `разбор ${set.reviewerCases.length} ответов с известными ошибками`,
-  );
-  add(
-    await checkReviewer(async (testCase) => {
-      const review = await reviewWithModel(
-        model,
-        testCase.facts,
-        checkAnswer(testCase.facts, subject.quantities),
-        subject.reviewer,
-      );
-      return review.issues.some(isSerious);
-    }, set.reviewerCases),
-  );
-  return lines;
-}
-
 const buildReport = (
   model: string,
   digest: string | null,
@@ -185,36 +147,17 @@ async function checkMainRole(
   return [line];
 }
 
-/** Проверяет основную модель и, если автопроверка ответов включена, проверяющую. */
-export async function checkModels(
+/** Проверяет модель чата. */
+export async function checkMainModel(
   subject: Subject,
   events: CheckEvents,
-): Promise<SavedChecks> {
+): Promise<ModelReport> {
   const digests = await readDigests(config.host).catch(
     () => new Map<string, string>(),
   );
-
-  const main = config.models.main;
-  const mainRead = await readInfo(main);
-  events.onModel("main", main, isRemote(mainRead));
-  const mainLines = await checkMainRole(
-    main,
-    mainRead,
-    subject.modelCheck,
-    events,
-  );
-  const saved = {
-    main: buildReport(main, findDigest(digests, main), mainLines),
-  };
-  if (!config.answerReview.enabled) return saved;
-
-  const checker = config.models.check;
-  const isMain = checker === main;
-  const checkerRead = isMain ? mainRead : await readInfo(checker);
-  events.onModel("check", checker, isRemote(checkerRead));
-  const checkLines = await checkReviewerModel(checker, isMain, subject, events);
-  return {
-    ...saved,
-    check: buildReport(checker, findDigest(digests, checker), checkLines),
-  };
+  const model = config.models.main;
+  const read = await readInfo(model);
+  events.onModel(model, isRemote(read));
+  const lines = await checkMainRole(model, read, subject.modelCheck, events);
+  return buildReport(model, findDigest(digests, model), lines);
 }

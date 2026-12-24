@@ -32,7 +32,7 @@ export interface SearchConfig {
   readonly junk?: boolean | JunkFilterConfig;
 }
 
-/** Что заставляет wb проверить ответ самому, без /review. */
+/** Что заставляет wb проверить ответ облаком. */
 export interface AutoReviewConfig {
   /** Слова в вопросе или ответе, после которых ответ стоит проверить: железо, безопасность, файлы. */
   readonly words?: readonly string[];
@@ -48,11 +48,11 @@ export interface AutoReviewConfig {
 }
 
 export interface QualityConfig {
-  /** Поиск по библиотеке: какие фрагменты идут модели и в /search. */
+  /** Поиск по библиотеке: какие фрагменты идут модели и в wb search. */
   readonly search?: SearchConfig;
   /**
    * Проверять ответы облачной цепочкой (WB_CLOUD_CHAIN) сразу после показа. Нужно облако: при
-   * WB_CLOUD=off ничего не проверяется. `false` — только /review. По умолчанию включено.
+   * WB_CLOUD=off ничего не проверяется. `false` — не проверять. По умолчанию включено.
    */
   readonly autoReview?: boolean | AutoReviewConfig;
   /**

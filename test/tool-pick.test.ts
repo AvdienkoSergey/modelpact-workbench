@@ -116,7 +116,7 @@ test("the chat sends only the tools picked for the question", async () => {
   );
   assert.equal(await bench.start(), null);
   // До первого вопроса инструментов нет: прогрев читает только инструкцию.
-  assert.deepEqual(bench.toolNames(), []);
+  assert.deepEqual(bench.chatPrefix()?.tools, []);
   const signal = new AbortController().signal;
 
   await bench.ask(
@@ -130,7 +130,6 @@ test("the chat sends only the tools picked for the question", async () => {
   // 3 инструмента предмета, 2 ядра и calculate, который есть всегда, вместо всех 18.
   assert.ok(sent.includes("calculate"), sent.join(", "));
   assert.equal(sent.length, 6);
-  assert.deepEqual(bench.toolNames(), sent);
 
   // Продолжение без слов калькулятора: вызванный в прошлом ходе инструмент остаётся.
   await bench.ask("А если 9?", () => {}, signal);
@@ -153,7 +152,8 @@ test("the chat sends only the tools picked for the question", async () => {
   );
   assert.equal(await skilled.start(), null);
   await skilled.ask("Делитель напряжения?", () => {}, signal);
-  assert.ok(skilled.toolNames().includes("load_skill"));
+  const offered = skilled.chatPrefix()?.tools.map((tool) => tool.name) ?? [];
+  assert.ok(offered.includes("load_skill"), offered.join(", "));
   assert.ok(!sent.includes("load_skill"));
   skilled.close();
 });

@@ -134,6 +134,7 @@ export async function indexFile(
   store: KnowledgeStore,
   fullPath: string,
   log: IndexLog = SILENT,
+  signal?: AbortSignal,
 ): Promise<IndexOutcome> {
   if (!isReadable(fullPath)) return "skipped";
   const info = await stat(fullPath);
@@ -165,7 +166,7 @@ export async function indexFile(
     log.info(
       `  ${key}: ${fresh.length} из ${pieces.length} фрагм. новые, считаю эмбеддинги…`,
     );
-  const computed = await embedPieces(basename(fullPath), fresh);
+  const computed = await embedPieces(basename(fullPath), fresh, signal);
   const vectors = new Map([...known, ...computed]);
   const chunks = pieces.map((piece) => ({
     ...piece,
@@ -189,9 +190,13 @@ function readReusableVectors(
 async function embedPieces(
   title: string,
   pieces: readonly Piece[],
+  signal?: AbortSignal,
 ): Promise<Map<string, Float32Array>> {
   if (pieces.length === 0) return new Map();
-  const vectors = await embed(pieces.map((piece) => `${title}\n${piece.text}`));
+  const vectors = await embed(
+    pieces.map((piece) => `${title}\n${piece.text}`),
+    signal,
+  );
   return new Map(
     pieces.map((piece, i) => [chunkKey(piece.page, piece.text), vectors[i]!]),
   );
@@ -211,9 +216,11 @@ export function pruneMissing(
   return gone;
 }
 
+/** `signal` прерывает обход: проиндексированное остаётся, остальное ждёт следующего запуска. */
 export async function indexAll(
   store: KnowledgeStore,
   log: IndexLog = SILENT,
+  signal?: AbortSignal,
 ): Promise<IndexReport> {
   const report: IndexReport = {
     added: [],
@@ -222,15 +229,18 @@ export async function indexAll(
     failed: [],
     unchanged: 0,
   };
+  const isStopped = (): boolean => signal?.aborted === true;
   const seen = new Set<string>();
   for (const root of INDEX_ROOTS) {
     for await (const fullPath of walk(root)) {
+      if (isStopped()) return report;
       const key = keyFor(fullPath);
       seen.add(key);
       try {
-        const outcome = await indexFile(store, fullPath, log);
+        const outcome = await indexFile(store, fullPath, log, signal);
         recordOutcome(report, key, outcome);
       } catch (error) {
+        if (isStopped()) return report;
         report.failed.push({ path: key, error: describeError(error) });
       }
     }
@@ -253,7 +263,7 @@ function recordOutcome(
   else report.unchanged += 1;
 }
 
-/** README проекта — в индекс (если изменился): цель и решения проекта находит /search, не дожидаясь wb index. */
+/** README проекта — в индекс (если изменился): цель и решения проекта находятся поиском сразу. */
 export async function indexProjectReadme(
   store: KnowledgeStore,
   project: string | null,

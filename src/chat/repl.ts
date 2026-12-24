@@ -4,7 +4,7 @@
  * Зачем: это цикл, с которым говорит человек. Он связывает все части хода: сессию модели
  * (workbench.ts), проверки ответа (check.ts, review.ts, auto-review.ts), экран и боковую панель.
  *
- * Как: полная проверка ответа — по /review или автоматически по правилам quality.ts. Слэш-команды —
+ * Как: проверка ответа облаком идёт в фоне по правилам quality.ts. Слэш-команды —
  * в commands/chat.ts, вывод — в screen.ts, ввод — в input-reader.ts.
  */
 import { existsSync } from "node:fs";
@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { createChatCommands, type ChatContext } from "../commands/chat.js";
+import { indexNewFiles } from "../commands/library.js";
 import { cloudSettings, config, HOME } from "../config.js";
 import { out, paint, preview } from "../console.js";
 import * as diagrams from "../diagrams/index.js";
@@ -37,7 +38,6 @@ import {
   openSplit,
   panelRunning,
 } from "../side.js";
-import { isCalculated } from "../tools/calculate.js";
 import { loadCurrentProject } from "../tools/workspace.js";
 import { MarkdownStream } from "../ui/markdown.js";
 import {
@@ -66,12 +66,8 @@ import {
   buildUnsourcedNote,
   checkAnswer,
   isNumberFinding,
-  judgeRecompute,
   judgeRefutedFix,
-  quantities,
-  type Finding,
   type NumberFinding,
-  type QuantityRules,
   type RecomputeVerdict,
 } from "./check.js";
 import { createCloud, describeLink } from "../cloud.js";
@@ -114,16 +110,9 @@ import {
   verdictRecord,
 } from "./auto-review.js";
 import { findUnbackedFileClaim } from "./claims.js";
-import { makeCiteFixer } from "../cite-fixer.js";
-import {
-  describeCiteFix,
-  findFragmentPages,
-  replaceFragmentNumbers,
-} from "../citation-check.js";
 import { createLeakFilter } from "./leaks.js";
 import {
   isSerious,
-  reviewAnswer,
   reviewInCloud,
   type Checker,
   type Issue,
@@ -173,13 +162,9 @@ function formatIssue(issue: Issue): string {
   return `${issue.severity === "danger" ? "⚠" : "•"} ${what}${fix}`;
 }
 
-/** Кто проверял, для строки итога: «☁ sonnet · $0.030» или имя локальной модели. */
-function describeChecker(checker: Checker): string {
-  if (checker.kind !== "cloud") return checker.model;
-  return checker.costUsd > 0
-    ? `☁ ${checker.side} · $${checker.costUsd.toFixed(3)}`
-    : `☁ ${checker.side}`;
-}
+/** Кто проверял, для строки итога: «☁ sonnet · $0.030». */
+const describeChecker = ({ side, costUsd }: Checker): string =>
+  costUsd > 0 ? `☁ ${side} · $${costUsd.toFixed(3)}` : `☁ ${side}`;
 
 /** Исправленное решение и что показала сверка его формул. */
 interface FixedSolution {
@@ -205,17 +190,10 @@ function mergeRecomputedTurn(
   };
 }
 
-/** Вернул ли калькулятор этого хода число: calculate может дать его и без единицы. */
-const hasCalculation = (turn: AnsweredTurn, rules: QuantityRules): boolean =>
-  turn.tools.some(
-    (t) => isCalculated(t) || quantities(t.result, rules).length > 0,
-  );
-
 /** Почему пересчитанный ответ не оставлен — для экрана. */
 function describeRejection(
   verdict: Exclude<RecomputeVerdict, { readonly kind: "keep" }>,
 ): string {
-  if (verdict.kind === "no-calculator") return "модель не вызвала калькулятор";
   if (verdict.kind === "answer-missing")
     return `в нём нет верного ответа (${verdict.expected})`;
   if (verdict.kind === "formula-wrong") return verdict.problem;
@@ -223,9 +201,6 @@ function describeRejection(
 }
 
 const toFixRemark = (text: string): Remark => ({ kind: "fix", text });
-
-const findingText = (f: Finding): string =>
-  `${f.level === "danger" ? "⚠" : "!"} ${f.text}`;
 
 async function readProjectReadme(project: string | null): Promise<string> {
   if (project === null) return "";
@@ -236,8 +211,6 @@ async function readProjectReadme(project: string | null): Promise<string> {
 }
 
 /** Каждая автопроверка: вопрос, ответ, причины, вердикт — база, по которой подстраивать quality.ts. */
-/** Сколько ссылок ответа проверять по /review: каждая — один-четыре запроса к модели. */
-const MAX_ANSWER_CITES = 6;
 const VERDICTS_FILE = resolve(config.paths.data, "reviews.jsonl");
 
 const isQuitCommand = (text: string): boolean =>
@@ -344,16 +317,6 @@ export async function chat(
   );
 
   let busy: AbortController | null = null;
-  /** Ссылки ответа на книги сверяются с библиотекой по /review. */
-  const citeFixer = makeCiteFixer({
-    store,
-    askOnce: (prompt) => withLayer("ссылки", () => bench.askOnce(prompt)),
-    minScore: config.rag.minScore,
-    report: {
-      progress: (text) => line(muted(text)),
-      warn: (text) => line(warn(text)),
-    },
-  });
   /** Облачные модели для проверки; null при WB_CLOUD=off — тогда ничего не уходит с этого компьютера. */
   const cloud = config.cloud.enabled ? createCloud(cloudSettings()) : null;
   /** Схемы этого чата: /diagram <номер>. Значение заменяется после каждого хода. */
@@ -385,7 +348,7 @@ export async function chat(
     }
   });
 
-  // Удалённые и переименованные руками конспекты уходят из индекса, иначе /search notes находит ходы из пустоты.
+  // Удалённые и переименованные руками конспекты уходят из индекса, иначе wb search notes находит ходы из пустоты.
   const pruned = pruneMissing(store, existsSync);
   out(
     strong(subject.title),
@@ -410,6 +373,8 @@ export async function chat(
     sessionProblem: problem,
   });
   if (startupProblems.length > 0) screen.show(startupProblems);
+  for (const problem of bench.rulesProblems)
+    line(warn(`! rules.md: ${problem}`));
 
   /** Всё, что мы знаем о чате сейчас, одним снимком: из него рисуются и строка состояния, и боковая панель. */
   const snapshot = async (
@@ -772,7 +737,7 @@ export async function chat(
     if (note === null) return;
     const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
     if (quality.layers.length === 0) {
-      line(muted(`ℹ ${note} — /review пересчитает или сверит`));
+      line(muted(`ℹ ${note}`));
       await keepRemarks(facts, [{ kind: "note", text: note }]);
       return;
     }
@@ -831,40 +796,6 @@ export async function chat(
   };
 
   /**
-   * Вся математика — через калькулятор: если в ответе есть числа без источника (посчитаны в уме или
-   * выдуманы), один раз просим модель пересчитать их инструментом и дать исправленный ответ. Он
-   * остаётся, только если стал лучше — калькулятор вызван и чисел без источника меньше; иначе ход
-   * откатывается и проверяется исходный ответ. Исправление не показывается потоком: худший ответ
-   * на экран не попадает. Второй попытки нет, чтобы чат не тормозил.
-   */
-  const recompute = async (
-    facts: AnsweredTurn,
-    signal: AbortSignal,
-  ): Promise<AnsweredTurn | null> => {
-    if (!config.checkRetry) return null;
-    const unsourced = unsourcedOf(facts);
-    if (unsourced.length === 0) return null;
-    const numbers = unsourced.map((f) => f.raw).join(", ");
-    line(
-      muted(
-        `↻ числа без источника: ${numbers} — прошу модель посчитать калькулятором и исправить ответ…`,
-      ),
-    );
-    return askForFix(
-      facts,
-      `[автопроверка] В твоём ответе числа без источника: ${numbers}. Каждое из них посчитай калькулятором (инструментом), ` +
-        "а если это цитата из книги — сверь с фрагментом. Дай исправленный ответ целиком, без извинений.",
-      (second, merged) =>
-        judgeRecompute(
-          unsourced.length,
-          unsourcedOf(merged).length,
-          hasCalculation(second, subject.quantities),
-        ),
-      signal,
-    );
-  };
-
-  /**
    * Один служебный ход с просьбой исправить ответ. Исправление показывается и остаётся, только если
    * `judge` говорит, что стало лучше; иначе ход откатывается. Второй попытки нет, чтобы чат не тормозил.
    */
@@ -901,147 +832,6 @@ export async function chat(
     return merged;
   };
 
-  /** Слой 2: проверка моделью. Серьёзные замечания идут в конспект, мелкие — только на экран. */
-  const reviewByModel = async (
-    facts: AnsweredTurn,
-    findings: readonly Finding[],
-    signal: AbortSignal,
-  ): Promise<void> => {
-    line(
-      muted(
-        cloud === null
-          ? "🔎 проверяю ответ моделью…"
-          : `🔎 проверяю ответ: ☁ ${config.cloud.chain}…`,
-      ),
-    );
-    const review = await reviewAnswer(
-      facts,
-      findings,
-      subject.reviewer,
-      cloud,
-      signal,
-    );
-    lastVerdict = { facts, review };
-    const { quality } = await loadQuality(QUALITY_FILE, qualityDefaults);
-    if (quality.autoReview.kind === "on" && quality.autoReview.saveVerdicts)
-      await keepVerdict(facts, ["/review"], review);
-    if (review.checker.kind === "fallback")
-      line(
-        warn(
-          `☁ облако не проверило: ${review.checker.reason} — проверяет локальная модель`,
-        ),
-      );
-    const time = `${review.seconds.toFixed(0)} с · ${describeChecker(review.checker)}`;
-    await keepRemarks(facts, remarksOf(review));
-    if (review.issues.length === 0) {
-      line(good(`✓ проверено моделью (${time})`));
-      return;
-    }
-    const head = review.issues.some(isSerious)
-      ? bad(`🔎 проверка моделью: есть ошибки (${time})`)
-      : warn(`🔎 проверка моделью: неточности (${time})`);
-    line(head, ...review.issues.map((issue) => `\n  ${formatIssue(issue)}`));
-  };
-
-  /** Слой 1: числа проверяет код, без модели. Замечания идут на экран и в конспект. */
-  const reviewByCode = async (
-    facts: AnsweredTurn,
-  ): Promise<readonly Finding[]> => {
-    const findings = checkAnswer(facts, subject.quantities);
-    for (const f of findings)
-      line(f.level === "danger" ? bad(findingText(f)) : warn(findingText(f)));
-    if (findings.length > 0)
-      await keepRemarks(
-        facts,
-        findings.map((f) => ({ kind: "fix", text: findingText(f) })),
-      );
-    return findings;
-  };
-
-  /** Ответ, ссылки которого уже сверены: /review не спрашивает модель о них второй раз. */
-  let citesCheckedFor: AnsweredTurn | null = null;
-
-  /**
-   * Ссылки ответа на книги: номера фрагментов — ссылками [книга, стр.], каждая ссылка — узким
-   * вопросом «есть ли это на странице». Неверная заменяется найденной страницей или убирается;
-   * исправленный ответ идёт в память чата и в конспект, итог — замечаниями под ответом.
-   */
-  const reviewCitations = async (facts: AnsweredTurn): Promise<void> => {
-    citesCheckedFor = facts;
-    const named = replaceFragmentNumbers(facts.answer, facts.fragments);
-    const known = findFragmentPages(facts.fragments);
-    const checked = await citeFixer.fixCitations(named, known, {
-      limit: MAX_ANSWER_CITES,
-    });
-    if (checked === null || checked.text === facts.answer) return;
-
-    const replaced = await bench.replaceLastAnswer(checked.text);
-    if (replaced === null) return;
-    citesCheckedFor = replaced;
-    if (lastVerdict?.facts === facts)
-      lastVerdict = { ...lastVerdict, facts: replaced };
-    line(good("✓ ссылки в ответе исправлены — так он и попадёт в конспект"));
-
-    const corrected = checked.fixed.filter(({ fix }) => fix.kind !== "keep");
-    const remarks = corrected.map(({ check, fix }) => ({
-      kind: "fix" as const,
-      text: `ссылка ${check.cite.raw}: ${describeCiteFix(check, fix)}`,
-    }));
-    if (remarks.length > 0) await keepRemarks(replaced, remarks);
-  };
-
-  /** /review: пересчёт калькулятором, если есть числа без источника → проверка чисел кодом → проверка моделью → ссылки на книги. */
-  const review = async (arg: string): Promise<void> => {
-    await finishAutoCheck();
-    const facts = bench.lastFacts();
-    if (facts === null) {
-      line(muted("проверять пока нечего — сначала задайте вопрос"));
-      return;
-    }
-    // Фоновая проверка уже прошла: смысл не проверяем снова, а ссылки на книги она не сверяла.
-    const done = lastVerdict?.facts === facts ? lastVerdict.review : null;
-    const reviewed = done !== null && arg.trim() !== "again";
-    if (reviewed) showDoneReview(done);
-    busy = new AbortController();
-    try {
-      if (!reviewed) await reviewMeaning(facts, busy.signal);
-      const answered = bench.lastFacts();
-      const citesPending = answered !== null && citesCheckedFor !== answered;
-      if (!busy.signal.aborted && citesPending) await reviewCitations(answered);
-    } catch (error) {
-      if (!busy.signal.aborted)
-        line(bad(`✗ проверка не удалась: ${describeError(error)}`));
-    } finally {
-      busy = null;
-    }
-    await status();
-  };
-
-  /** Вердикт, который уже есть у этого ответа: /review его показывает, а не платит снова. */
-  const showDoneReview = (done: Review): void => {
-    const what =
-      done.issues.length === 0
-        ? "ошибок нет"
-        : `замечаний: ${done.issues.length}, они выше и в конспекте`;
-    line(
-      muted(
-        `этот ответ уже проверен (${describeChecker(done.checker)}): ${what} — /review again проверит заново`,
-      ),
-    );
-  };
-
-  /** Числа и смысл: пересчёт калькулятором, проверка чисел кодом, проверка моделью. */
-  const reviewMeaning = async (
-    facts: AnsweredTurn,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const recomputed = await recompute(facts, signal);
-    if (signal.aborted) return;
-    const final = recomputed ?? facts;
-    const findings = await reviewByCode(final);
-    await reviewByModel(final, findings, signal);
-  };
-
   /**
    * «Я обновил README» без вызова инструмента: человеку говорим, что файл не изменился, а модели
    * даём один шанс вызвать инструмент (он, как обычно, спросит [y/N]).
@@ -1076,11 +866,6 @@ export async function chat(
   // Только облако: локальная проверка заняла бы модель, нужную для следующего вопроса.
   // Задача привязана к своему ответу (chat/jobs.ts): после /open её вердикт ложится в прошлый конспект.
 
-  /** Последний вердикт и к какому ответу он: /review по тому же ответу показывает его, а не платит снова. */
-  let lastVerdict: {
-    readonly facts: AnsweredTurn;
-    readonly review: Review;
-  } | null = null;
   /** Об отказе облака говорим один раз за сессию, а не после каждого ответа. */
   let cloudFailureTold = false;
 
@@ -1158,7 +943,6 @@ export async function chat(
       showElsewhereReview(review, place);
       return;
     }
-    lastVerdict = { facts, review };
     showReview(review);
   };
 
@@ -1180,11 +964,7 @@ export async function chat(
     if (signal.aborted) return;
     if (checked.kind === "unavailable") {
       if (!cloudFailureTold)
-        screen.aside(
-          muted(
-            `☁ автопроверка не прошла: ${checked.reason} — /review проверит локальной моделью`,
-          ),
-        );
+        screen.aside(muted(`☁ автопроверка не прошла: ${checked.reason}`));
       cloudFailureTold = true;
       return;
     }
@@ -1386,11 +1166,6 @@ export async function chat(
     saveUnsaved,
     saveIfUnsaved,
     keepUnsaved,
-    describeCloud: () =>
-      cloud === null
-        ? "облако: выключено (WB_CLOUD=off)"
-        : `облако (${config.cloud.chain}): потрачено $${cloud.spent().toFixed(2)} из $${config.cloud.budgetUsd.toFixed(2)} за сессию`,
-    review,
     printMarkdown: (text) => {
       const answer = startAnswer(false);
       answer.push(text);
@@ -1428,6 +1203,16 @@ export async function chat(
 
   // Очередь запросов к моделям — в data/requests.json для боковой панели, всё время чата.
   const stopQueue = publishQueue(requests);
+
+  // Файлы, которые человек положил в library/ сам, находятся без команды. Без эмбеддингов индексировать нечем.
+  const canEmbed =
+    health.kind === "up" &&
+    !health.missing.some((model) => model.role === "embed");
+  if (tty && firstQuestion === undefined && canEmbed) {
+    busy = new AbortController();
+    await indexNewFiles(store, busy.signal);
+    busy = null;
+  }
 
   // Прогрев — до панели и приглашения: первый вопрос не ждёт загрузку модели и чтение инструкции.
   const warmUpOn = config.warmUp && tty;

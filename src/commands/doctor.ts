@@ -119,13 +119,9 @@ const MARK_SPAN: Record<modelCheck.Mark, Span> = {
 const shortDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
 
-/** Строка об одной роли из сохранённой проверки: свежая, устарела или её нет. */
-function printSavedCheck(
-  role: "main" | "check",
-  model: string,
-  freshness: modelCheck.Freshness,
-): void {
-  const label = ` ${role.padEnd(5)} ${model}`;
+/** Строка о модели чата из сохранённой проверки: свежая, устарела или её нет. */
+function printSavedCheck(model: string, freshness: modelCheck.Freshness): void {
+  const label = ` ${model}`;
   if (freshness.kind === "none")
     out(muted("  ·"), label, muted(" — не проверялась  → wb doctor --models"));
   else if (freshness.kind === "other-model")
@@ -161,24 +157,16 @@ function printSavedCheck(
 }
 
 /** Итог последней `wb doctor --models`, без запросов к модели. */
-async function showSavedChecks(): Promise<void> {
-  section("Годятся ли модели");
-  const saved = await modelCheck.readSavedChecks(CHECKS_FILE);
+async function showSavedCheck(): Promise<void> {
+  section("Годится ли модель чата");
+  const saved = await modelCheck.readSavedCheck(CHECKS_FILE);
   const digests = await readDigests(config.host).catch(
     () => new Map<string, string>(),
   );
-  const roles: ("main" | "check")[] = config.answerReview.enabled
-    ? ["main", "check"]
-    : ["main"];
-  for (const role of roles) {
-    const model = config.models[role];
-    const freshness = modelCheck.judgeFreshness(
-      saved[role],
-      model,
-      findDigest(digests, model),
-    );
-    printSavedCheck(role, model, freshness);
-  }
+  const model = config.models.main;
+  const digest = findDigest(digests, model);
+  const freshness = modelCheck.judgeFreshness(saved, model, digest);
+  printSavedCheck(model, freshness);
 }
 
 function printLine(line: modelCheck.CheckLine, indent = "    "): void {
@@ -191,37 +179,26 @@ function printLine(line: modelCheck.CheckLine, indent = "    "): void {
 }
 
 /** `wb doctor --models`: замеры и эталонные задания; итог — в data/model-check.json. */
-async function runModelChecks(subject: Subject): Promise<void> {
-  section("Годятся ли модели");
+async function runModelCheck(subject: Subject): Promise<void> {
+  section("Годится ли модель чата");
   const t = modelCheck.THRESHOLDS;
   out(
     muted(
       `  пороги: генерация ✓ от ${t.generation.good} ток/с, ! от ${t.generation.usable}; чтение ✓ от ${t.promptReading} ток/с; калькуляторы ✓ все, ! от ${Math.round(t.tools.usable * 100)}%; вопросы ✓ от ${t.knowledge.good * 100}%, ! от ${t.knowledge.usable * 100}%`,
     ),
   );
-  const checks = await modelCheck.checkModels(subject, {
-    onModel: (role, model, remote) =>
-      out(strong(`  ${role} ${model}`), muted(remote ? " · облачная" : "")),
+  const report = await modelCheck.checkMainModel(subject, {
+    onModel: (model, remote) =>
+      out(strong(`  ${model}`), muted(remote ? " · облачная" : "")),
     onStep: (name) => out(muted(`    … ${name}`)),
     onLine: (line) => printLine(line),
   });
-  const reports = (["main", "check"] as const).flatMap((role) => {
-    const report = checks[role];
-    return report === undefined ? [] : [{ role, report }];
-  });
-  for (const { role, report } of reports)
-    out(
-      "  ",
-      MARK_SPAN[report.mark],
-      ` ${role} ${report.model}: ${modelCheck.describeMark(report.mark)}`,
-    );
-  if (!config.answerReview.enabled)
-    out(
-      muted(
-        `  check не проверялась: автопроверка ответов ${config.answerReview.reason}`,
-      ),
-    );
-  await modelCheck.saveChecks(CHECKS_FILE, checks);
+  out(
+    "  ",
+    MARK_SPAN[report.mark],
+    ` ${report.model}: ${modelCheck.describeMark(report.mark)}`,
+  );
+  await modelCheck.saveCheck(CHECKS_FILE, report);
   out(muted(`  итог сохранён: ${CHECKS_FILE}`));
 }
 
@@ -306,7 +283,7 @@ async function checkSubject(subject: Subject): Promise<void> {
   }
 }
 
-/** Печатает проверку; true — чат может работать. `models` — ещё и замерить, годятся ли модели (минуты). */
+/** Печатает проверку; true — чат может работать. `models` — ещё и замерить, годится ли модель чата (минуты). */
 export async function doctor(
   renderer: diagrams.MermaidCliRenderer,
   subject: Subject,
@@ -316,8 +293,8 @@ export async function doctor(
   out(strong("Проверка мастерской"));
   const systemOk = checkSystem(os);
   const ollamaOk = await checkOllama(os);
-  if (ollamaOk && options.models) await runModelChecks(subject);
-  if (ollamaOk && !options.models) await showSavedChecks();
+  if (ollamaOk && options.models) await runModelCheck(subject);
+  if (ollamaOk && !options.models) await showSavedCheck();
   checkLibrary();
   await checkExtras(os, renderer);
   await checkSubject(subject);
