@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.2.0...v2.3.0) (2026-12-24)
+
+
+### Features
+
+* ask for the title of a new note, and suggest one that says something ([507d07f](https://github.com/AvdienkoSergey/modelpact-workbench/commit/507d07f05f01ca204c6f4e6ba44129968a8ea8f8))
+* ask for the title of a new note, and suggest one that says something ([adca31e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/adca31ecdacb90d6a3f8dcd1eabd28d87b4ee556))
+
 ## [2.2.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.1.0...v2.2.0) (2026-12-24)
 
 
