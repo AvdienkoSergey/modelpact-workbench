@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.1.0...v2.2.0) (2026-12-24)
+
+
+### Features
+
+* /course new replaces a course, the old one moves to an archive ([c9ff328](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c9ff328dbe16df7981a14e0c45278607c9f62866))
+* /course new replaces a course, the old one moves to an archive ([c2e6f18](https://github.com/AvdienkoSergey/modelpact-workbench/commit/c2e6f187a8508be1d62dacdb2fd4fe38023c5133))
+
 ## [2.1.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.0.0...v2.1.0) (2026-12-24)
 
 
