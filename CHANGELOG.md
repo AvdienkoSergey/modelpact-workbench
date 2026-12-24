@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.35.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.34.0...v1.35.0) (2026-12-24)
+
+
+### Features
+
+* /course new and /course edit take a ready plan from a file ([dea2d20](https://github.com/AvdienkoSergey/modelpact-workbench/commit/dea2d20526e21212a546f8de3453a7a93125b20c))
+* compose a course from a ready plan, offer load_skill while there are skills ([13c737d](https://github.com/AvdienkoSergey/modelpact-workbench/commit/13c737d992bdb0648aea7fec9893caafab2af1ad))
+
+
+### Bug Fixes
+
+* offer load_skill on every turn while there are skills to load ([72ec9ee](https://github.com/AvdienkoSergey/modelpact-workbench/commit/72ec9eee297ed8d007280201ddb6c162566a9f1f))
+
 ## [1.34.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.33.0...v1.34.0) (2026-12-24)
 
 
