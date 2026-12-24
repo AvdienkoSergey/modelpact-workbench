@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.4.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.3.0...v2.4.0) (2026-12-24)
+
+
+### Features
+
+* /open brings back the lesson a note was written in ([9936374](https://github.com/AvdienkoSergey/modelpact-workbench/commit/99363744bf231eac9e140c35f3ca0e22f2e26b6b))
+* /open brings back the lesson, and leaving asks before adding to a note ([9bd12da](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9bd12dabf19ce5a1d18aeb2b9061882590cef4d6))
+* ask before adding the last turns to the open note ([65edb40](https://github.com/AvdienkoSergey/modelpact-workbench/commit/65edb40a8513fc4900459b7dff874198e3bee6e4))
+
 ## [2.3.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.2.0...v2.3.0) (2026-12-24)
 
 
