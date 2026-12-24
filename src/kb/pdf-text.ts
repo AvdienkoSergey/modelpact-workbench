@@ -39,6 +39,13 @@ const CYRILLIC_TWIN: Readonly<Record<string, string>> = {
 const TWIN_TOKEN = /^(\P{L}*)([aeopcxyABEKMHOPCTX]{1,4})(\P{L}*)$/u;
 const CYRILLIC = /\p{Script=Cyrillic}/u;
 
+/**
+ * Знак, для которого в шрифте PDF нет буквы, приходит нулевым символом: у Ревича это тире. SQLite
+ * обрывает на нём строку, а программа с ним в аргументе не запускается.
+ */
+export const replaceNulls = (text: string): string =>
+  text.replaceAll("\0", "—");
+
 /** Текст страницы PDF одной строкой: без переносов слов, без переводов строк, без латинских двойников. */
 export function cleanPdfText(text: string): string {
   const joined = text.replace(HYPHEN_BREAK, "$1$2");

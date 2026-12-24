@@ -6,6 +6,8 @@
  * предмета в `runWorkbench`. Предмет импортирует ядро, но не наоборот.
  */
 import type { QuantityRules } from "./chat/check.js";
+import type { CourseLab } from "./course/course.js";
+import type { PracticeHints } from "./course/show-step.js";
 import type { ReviewerBrief } from "./chat/review.js";
 import { NO_LIBRARY, type SubjectLibrary } from "./kb/catalog.js";
 import type { ModelCheckSet } from "./model-check/cases.js";
@@ -21,6 +23,14 @@ export interface SubjectCommandContext {
   readonly showImage: ToolContext["showImage"];
   /** Открыть файл в программе по умолчанию (PDF — в Preview, .kicad_sch — в KiCad). */
   readonly openFile: (path: string) => Promise<void>;
+  /**
+   * Человек сам выполнил команду предмета (`/sql …`): наставник открытого урока увидит её и результат.
+   * Возвращает, что сказать об этом человеку, или null.
+   */
+  readonly recordRun: (
+    command: string,
+    output: string,
+  ) => Promise<string | null>;
 }
 
 /** Строка раздела предмета в `wb doctor`: ✓ есть, ! чего-то не хватает, · к сведению. */
@@ -86,6 +96,18 @@ export interface SubjectProject {
   readonly sampleFile: string;
 }
 
+/** Курс по предмету. Всё необязательно: программу и уроки Claude составит и без этих полей. */
+export interface SubjectCourse {
+  /** Папка с program.json и lessons/, если курс лежит не в course/ мастерской. */
+  readonly dir?: string;
+  /** Правила наставника по предмету; без них — из названия темы, `library.labRule` и правил проверяющего. */
+  readonly teacherRules?: string;
+  /** Как ученику делать практику: «Запросы выполняйте командой /sql». */
+  readonly hints?: PracticeHints;
+  /** Опыты и проверки программой. С ними уроки пишут заранее, без них — Claude, когда ученик дошёл до темы. */
+  readonly lab?: CourseLab;
+}
+
 export interface Subject {
   readonly id: string;
   /** Баннер чата и заголовок боковой панели по умолчанию: «⚡ Мастерская». */
@@ -128,6 +150,8 @@ export interface Subject {
    * же разговор: его видят следующие реплики, /save и /review. null — отвечает модель чата.
    */
   readonly respond?: (turn: SubjectTurn) => Promise<SubjectReply | null>;
+  /** Курс: наставник ведёт по урокам. Без поля курс есть у каждого предмета с книгами, см. SubjectCourse. */
+  readonly course?: SubjectCourse;
   /** Раздел /help про команды предмета. */
   readonly help?: HelpSection;
   /** Свои разделы `wb doctor`: программы, которые нужны предмету, и как их поставить на этой ОС. */

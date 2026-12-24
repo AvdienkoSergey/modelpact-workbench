@@ -15,6 +15,7 @@ import {
 import { type ChatScreen, isYesAnswer } from "../chat/screen.js";
 import type { Workbench } from "../chat/workbench.js";
 import { config, HOME } from "../config.js";
+import type { AttachedCourse } from "../course/attach.js";
 import { paint, preview } from "../console.js";
 import {
   applyDeletion,
@@ -101,6 +102,7 @@ import {
   good,
   HELP,
   helpView,
+  studyHelpView,
   type HelpSection,
   labelOr,
   muted,
@@ -151,6 +153,7 @@ export interface ChatContext {
   /** Команды предмета (/kicad) и их раздел в /help. */
   readonly subjectCommands: Readonly<Record<string, ChatCommand>>;
   readonly subjectHelp: readonly HelpSection[];
+  readonly course: Pick<AttachedCourse, "help" | "isStarted">;
 }
 
 export type ChatCommand = (arg: string) => Promise<void> | void;
@@ -815,7 +818,16 @@ export function createChatCommands(
 
   return {
     ...ctx.subjectCommands,
-    help: () => screen.show(helpView([...HELP, ...ctx.subjectHelp])),
+    help: async (arg) => {
+      const isStudying = await ctx.course.isStarted();
+      const studySections = [ctx.course.help, ...ctx.subjectHelp];
+      const isShort = isStudying && !/^(all|все)$/i.test(arg.trim());
+      screen.show(
+        isShort
+          ? studyHelpView(studySections)
+          : helpView([...HELP, ...studySections]),
+      );
+    },
     diagram: (arg) =>
       diagrams.runDiagramCommand(ctx.diagramSession(), arg, {
         ...ctx.diagramDeps,

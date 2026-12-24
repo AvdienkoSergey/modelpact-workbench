@@ -7,6 +7,8 @@
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 
+import { replaceNulls } from "./pdf-text.js";
+
 export interface Page {
   /** Номер страницы PDF с 1; у текстовых файлов не задан. */
   readonly page?: number;
@@ -88,7 +90,10 @@ async function extractPdfPages(path: string): Promise<Page[]> {
   const bytes = await readFile(path);
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
   const { text } = await extractText(pdf, { mergePages: false });
-  return text.map((pageText, index) => ({ page: index + 1, text: pageText }));
+  return text.map((pageText, index) => ({
+    page: index + 1,
+    text: replaceNulls(pageText),
+  }));
 }
 
 const isHtml = (extension: string): boolean =>

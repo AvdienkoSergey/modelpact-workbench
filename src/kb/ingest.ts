@@ -75,8 +75,9 @@ export type IndexOutcome = "added" | "unchanged" | "skipped";
  * Версия нарезки. Поднять, когда меняется, как файл режется на фрагменты: следующий wb index
  * перенарежет всё (векторы неизменившихся фрагментов, например конспектов, возьмёт из индекса).
  * 1 — страницы PDF чистятся cleanPdfText и режутся по предложениям, служебные помечены.
+ * 2 — нулевые символы PDF заменены: на них SQLite обрывал текст фрагмента.
  */
-export const INDEX_FORMAT = 1;
+export const INDEX_FORMAT = 2;
 
 /** Путь в индексе — от корня проекта, с прямыми слэшами: `library/platt.pdf`. */
 export const keyFor = (fullPath: string): string =>

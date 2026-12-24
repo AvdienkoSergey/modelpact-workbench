@@ -14,6 +14,7 @@ import { resolve } from "node:path";
 import { config } from "../config.js";
 import { shortTitle } from "./catalog.js";
 import type { BookToc, TocEntry, TocSource } from "./toc.js";
+import { replaceNulls } from "./pdf-text.js";
 import { describeError } from "../errors.js";
 
 export type Role = "теория" | "закрепление" | "практика" | "лабораторная";
@@ -130,7 +131,11 @@ export async function loadGraph(): Promise<Graph> {
 export async function loadTocs(): Promise<BookToc[] | null> {
   try {
     const text = await readFile(tocFile(), "utf8");
-    return parseTocs(JSON.parse(text), "оглавления.json");
+    // Оглавления, собранные до replaceNulls, лежат на диске с нулевыми символами.
+    const tocs: unknown = JSON.parse(text, (_, value: unknown) =>
+      typeof value === "string" ? replaceNulls(value) : value,
+    );
+    return parseTocs(tocs, "оглавления.json");
   } catch {
     return null;
   }

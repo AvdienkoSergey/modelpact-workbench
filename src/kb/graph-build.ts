@@ -153,7 +153,7 @@ async function saveTocs(tocs: readonly BookToc[]): Promise<void> {
   );
 }
 
-async function loadOrBuildTocs(
+export async function loadOrBuildTocs(
   out: (text: string) => void,
   library: SubjectLibrary,
 ): Promise<BookToc[]> {

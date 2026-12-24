@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chunkText } from "../src/kb/chunk.js";
+import { chunkSentences, chunkText, joinChunks } from "../src/kb/chunk.js";
+import { replaceNulls } from "../src/kb/pdf-text.js";
 import { KnowledgeStore } from "../src/kb/store.js";
 import { normalize, parseChatTiming } from "../src/ollama.js";
 
@@ -166,4 +167,18 @@ test("a book hit becomes its whole page plus the start of the next one; a page c
     [182, 183],
   );
   assert.ok(both[1]!.text.length > NEXT_PAGE_CHARS);
+});
+
+test("pageText: a page comes back once, without the overlap of its chunks", () => {
+  const page =
+    "Ток течёт по цепи. Напряжение толкает его. Сопротивление мешает.";
+  const chunks = chunkSentences(page, 45, 25);
+  assert.ok(chunks.length > 1);
+  assert.equal(joinChunks(chunks), page);
+  assert.equal(joinChunks([]), "");
+  assert.equal(joinChunks(["а", "б"]), "а\nб");
+});
+
+test("replaceNulls: a glyph without a letter does not cut the text", () => {
+  assert.equal(replaceNulls("5\u000012 В"), "5—12 В");
 });

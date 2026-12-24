@@ -10,6 +10,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
+import { replaceNulls } from "./pdf-text.js";
 import { findKnownBook, NO_LIBRARY, type SubjectLibrary } from "./catalog.js";
 
 export interface TocEntry {
@@ -446,7 +447,11 @@ async function readOutline(
   for (const item of items) {
     const from = await findOutlinePage(pdf, item);
     if (from !== null)
-      headings.push({ title: item.title.trim(), level: depth, from });
+      headings.push({
+        title: replaceNulls(item.title.trim()),
+        level: depth,
+        from,
+      });
     const nested = await readOutline(
       pdf,
       listOrEmpty(item.items as OutlineItem[] | null),
@@ -491,7 +496,8 @@ export async function buildToc(
   const metaTitle = await readMetaTitle(pdf);
   const outlineItems = listOrEmpty(await pdf.getOutline());
   const outline = await readOutline(pdf, outlineItems, 0);
-  const { text: pageTexts } = await extractText(pdf, { mergePages: false });
+  const { text } = await extractText(pdf, { mergePages: false });
+  const pageTexts = text.map(replaceNulls);
   const book = {
     id,
     file: pathKey,

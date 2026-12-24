@@ -19,6 +19,8 @@ export interface HelpRow {
   readonly usage: string;
   /** Что делает; `\n` продолжает на следующей строке в той же колонке. */
   readonly text: string;
+  /** Нужна ли, когда человек учится по курсу: остальные он увидит в /help all. */
+  readonly whileStudying?: true;
 }
 export interface HelpSection {
   readonly title: string;
@@ -30,14 +32,19 @@ export const HELP: readonly HelpSection[] = [
   {
     title: "Разговор",
     rows: [
-      { usage: "/help", text: "эта справка" },
+      {
+        usage: "/help",
+        text: "эта справка; во время курса короткая, целиком — /help all",
+      },
       {
         usage: "/new",
         text: "начать разговор заново (несохранённые ходы предложит сохранить)",
+        whileStudying: true,
       },
       {
         usage: "/ctx",
         text: "сколько контекста занято, что в нём и сколько ушло на облачную проверку",
+        whileStudying: true,
       },
       {
         usage: "/compact",
@@ -66,6 +73,7 @@ export const HELP: readonly HelpSection[] = [
       {
         usage: "/side",
         text: "боковая панель справа (в других терминалах — wb side во втором окне)",
+        whileStudying: true,
       },
       {
         usage: "/ghostty",
@@ -74,6 +82,7 @@ export const HELP: readonly HelpSection[] = [
       {
         usage: "/quit",
         text: "выход (или Ctrl+D); несохранённые ходы предложит сохранить",
+        whileStudying: true,
       },
     ],
   },
@@ -139,6 +148,7 @@ export const HELP: readonly HelpSection[] = [
       {
         usage: "/search <запрос>",
         text: "найти в книгах и документах библиотеки без модели (в контекст не попадает)",
+        whileStudying: true,
       },
       {
         usage: "/search notes <запрос>",
@@ -160,10 +170,12 @@ export const HELP: readonly HelpSection[] = [
       {
         usage: "/attach <путь>",
         text: "приложить файл; можно просто перетащить файл в окно терминала",
+        whileStudying: true,
       },
       {
         usage: "/shot",
         text: "скриншот области экрана (macOS, Linux; на Windows — Win+Shift+S и /paste)",
+        whileStudying: true,
       },
       {
         usage: "/paste",
@@ -208,6 +220,14 @@ export const HELP: readonly HelpSection[] = [
   },
 ];
 
+/** Когда идёт курс, остальные разделы почти не нужны: разговор и заметки урока сохраняются сами. */
+const CHAT_WHILE_STUDYING: HelpSection = {
+  title: "Чат",
+  rows: HELP.flatMap(({ rows }) =>
+    rows.filter(({ whileStudying }) => whileStudying === true),
+  ),
+};
+
 const FOOTER = [
   "Новая строка в вопросе: Shift+Enter, Alt+Enter, Ctrl+J или \\ в конце строки.",
   "Текст из буфера вставляется одним вопросом. Backspace в начале строки возвращает к предыдущей.",
@@ -222,6 +242,12 @@ const highlight = (text: string): Span[] =>
     .split(/((?<![\w/])\/[a-z-]+(?:\s+(?:new|notes|off))?)/)
     .filter((part) => part !== "")
     .map((part) => (part.startsWith("/") ? accent(part) : plain(part)));
+
+/** Короткая справка на время курса: команды учёбы и немного о чате. */
+export const studyHelpView = (study: readonly HelpSection[]): Block => [
+  ...helpView([...study, CHAT_WHILE_STUDYING]),
+  highlight("Все команды: /help all"),
+];
 
 export function helpView(sections: readonly HelpSection[] = HELP): Block {
   const lines: Line[] = [[]];
