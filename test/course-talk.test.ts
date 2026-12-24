@@ -530,3 +530,55 @@ test("commands: the same lesson without talking", async () => {
     /открыт урок «Вторая», его место потеряется[\s\S]*\/lesson 1 reset/,
   );
 });
+
+test("a new chat and the lesson's note go on with the lesson, another note pauses it without losing the place", async () => {
+  let entered = 0;
+  const { course, requests, home, say } = await openClassroom(
+    {
+      enter: () => {
+        entered += 1;
+      },
+    },
+    formatLesson("Измерьте.\nСверить: 3.3 ± 0.1 В", ""),
+    [{ text: "Измерьте ток.", accept: "Сверить: 20 ± 2 мА" }],
+  );
+  assert.equal(await course.followTalk(null), null);
+  assert.equal(course.findTalkLesson(), null);
+  await say("давай начнём", { reply: "Начнём.", move: "next" });
+  await say("прочитал", { reply: "Связка.", move: "next" });
+  const progress = () => readFile(join(home, "progress.json"), "utf8");
+  const before = await progress();
+
+  // Перезапуск чата: данные урока выбраны ещё до первой реплики.
+  entered = 0;
+  assert.match(
+    (await course.followTalk(null))!,
+    /^Идёт урок 1 «Тема»\. Шаг 1\. Первый: объяснение/,
+  );
+  assert.equal(entered, 1);
+  assert.equal(course.findTalkLesson(), "01");
+
+  for (const lesson of [null, "02"]) {
+    assert.match(
+      (await course.followTalk({ lesson }))!,
+      /«Тема» на паузе.*\/lesson/,
+    );
+    assert.equal(course.findTalkLesson(), null);
+    assert.equal(await course.recordRun("/sql SELECT 1", "1"), null);
+    await say("что такое диод?");
+    assert.match(requests.at(-1)!.prompt, /Урок сейчас не открыт/);
+  }
+  assert.equal(entered, 1);
+  assert.equal(await progress(), before);
+
+  // «Продолжим урок» возвращает на то же место, а не начинает урок заново.
+  assert.match(
+    await say("вернёмся к уроку", { reply: "Да.", move: "next" }),
+    /ОБЪЯСНЕНИЕ/,
+  );
+  assert.equal(await progress(), before);
+  assert.equal(course.findTalkLesson(), "01");
+
+  await course.followTalk({ lesson: null });
+  assert.match((await course.followTalk({ lesson: "01" }))!, /^Идёт урок 1/);
+});

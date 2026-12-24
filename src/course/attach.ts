@@ -70,6 +70,9 @@ export interface AttachedCourse {
   readonly help: HelpSection;
   /** Есть ли программа: тогда /help показывает то, что нужно для учёбы. */
   readonly isStarted: () => Promise<boolean>;
+  /** См. Course.followTalk; null — программы нет или урок не открыт. */
+  readonly followTalk: Course["followTalk"];
+  readonly findTalkLesson: Course["findTalkLesson"];
 }
 
 /** Кто думает за курс; в тестах — заготовки. */
@@ -285,6 +288,9 @@ export function attachCourse(
   const recordRun: Course["recordRun"] = async (command, output) =>
     (await isStarted()) ? course.recordRun(command, output) : null;
 
+  const followTalk: Course["followTalk"] = async (note) =>
+    (await isStarted()) ? course.followTalk(note) : null;
+
   const commands: Subject["commands"] = (ctx) => {
     const lessonCtx = withMarkdownNotes(ctx);
     const courseCommands = course.commands(lessonCtx);
@@ -303,5 +309,7 @@ export function attachCourse(
     subject: { ...subject, respond, commands },
     help: buildHelp(course),
     isStarted,
+    followTalk,
+    findTalkLesson: course.findTalkLesson,
   };
 }

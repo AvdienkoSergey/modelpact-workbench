@@ -23,6 +23,9 @@ import {
   renderNote,
   replaceWithSummary,
   restoreBackup,
+  appendToNote,
+  findNoteLesson,
+  readNote,
   suggestNoteTitle,
   toScreenText,
   formatSpan,
@@ -275,4 +278,27 @@ test("the title of a note is the person's answer, and Enter takes the suggestion
   assert.equal(await answer("  Мой конспект "), "Мой конспект");
   assert.equal(await answer(""), "Закон Ома");
   assert.equal(await answer(null), "Закон Ома");
+});
+
+test("a note keeps the lesson it was written in, an ordinary note has none", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "note-lesson-")), "note.md");
+  await writeFile(path, "# Диод\n\n_создан сегодня_\n");
+  const append = (lesson: string | null) =>
+    appendToNote(
+      path,
+      [{ role: "user", content: "вопрос" }],
+      [],
+      undefined,
+      lesson,
+    );
+
+  await append(null);
+  assert.equal(findNoteLesson(await readNote(path)), null);
+  await append("01-tok");
+  await append("02-diod");
+  await append(null);
+  const note = await readNote(path);
+  assert.equal(findNoteLesson(note), "02-diod");
+  assert.equal(note.header.match(/wb:lesson/g)?.length, 1);
+  assert.equal(note.blocks.length, 4);
 });

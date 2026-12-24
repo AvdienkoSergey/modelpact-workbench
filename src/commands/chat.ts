@@ -44,6 +44,7 @@ import {
   restoreBackup,
   type Selection,
   toScreenText,
+  findNoteLesson,
   suggestNoteTitle,
   verdictMark,
   toHistory,
@@ -125,7 +126,7 @@ export interface ChatContext {
   /** Команды предмета (/kicad) и их раздел в /help. */
   readonly subjectCommands: Readonly<Record<string, ChatCommand>>;
   readonly subjectHelp: readonly HelpSection[];
-  readonly course: Pick<AttachedCourse, "help" | "isStarted">;
+  readonly course: Omit<AttachedCourse, "subject">;
 }
 
 export type ChatCommand = (arg: string) => Promise<void> | void;
@@ -326,6 +327,22 @@ function describeTurns(note: Note, path: string): readonly Line[] {
   ];
 }
 
+/** Разговор начался или сменился: курс решает, продолжается ли в нём урок, и говорит об этом. */
+export async function followTalk(
+  { course, screen }: Pick<ChatContext, "course" | "screen">,
+  note: Note | null,
+): Promise<void> {
+  try {
+    const place = await course.followTalk(
+      note === null ? null : { lesson: findNoteLesson(note) },
+    );
+    if (place !== null) screen.line(accent(place));
+  } catch (error) {
+    // Урок с ошибкой не должен мешать открыть чат: обычный разговор работает и без него.
+    screen.line(warn(`урок не продолжить: ${describeError(error)}`));
+  }
+}
+
 /**
  * Название нового конспекта: спрашивает человека, а на пустой ответ берёт предложенное. Предлагает его
  * код, а не модель: granite4:350m давала «Конспект по вида-питанию с помощью терمологии» — с арабской буквой внутри.
@@ -442,6 +459,7 @@ export function createChatCommands(
         `✓ ${where} · ${plural(notes.items.length, ["конспект", "конспекта", "конспектов"])} · разговор начат заново`,
       ),
     );
+    await followTalk(ctx, null);
   };
 
   /** Файлы библиотеки без конспектов: по ним узнаётся книга ссылки. */
@@ -807,6 +825,7 @@ export function createChatCommands(
           ? good("✓ новый разговор (конспект отвязан)")
           : bad(`✗ ${problem}`),
       );
+      await followTalk(ctx, null);
     },
     save: (arg) => save(arg),
     open: async (arg) => {
@@ -835,6 +854,7 @@ export function createChatCommands(
         return;
       }
       await showOpenedNote(arg, picked.title, note, opened);
+      await followTalk(ctx, note);
     },
     squeeze: async (arg) => {
       if (bench.note === null) {

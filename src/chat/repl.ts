@@ -14,6 +14,7 @@ import { createInterface } from "node:readline";
 
 import {
   askNoteTitle,
+  followTalk,
   createChatCommands,
   type ChatContext,
 } from "../commands/chat.js";
@@ -438,6 +439,7 @@ export async function chat(
         problems.push(...done.problems);
         return done.text;
       },
+      course.findTalkLesson(),
     );
     bench.markSaved(path, added?.turns ?? []);
     for (const problem of problems)
@@ -1258,7 +1260,10 @@ export async function chat(
   }
 
   if (firstQuestion !== undefined) await turn(firstQuestion);
-  else await status();
+  else {
+    await status();
+    await followTalk(context, null);
+  }
 
   for (;;) {
     rewarm();
