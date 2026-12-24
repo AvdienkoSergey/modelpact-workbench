@@ -126,7 +126,6 @@ test("the checkers are asked in order: a cloud that does not answer passes to th
         ask: () => Promise.resolve({ kind: "unavailable", reason: "off" }),
         askLink: () =>
           Promise.resolve({ kind: "unavailable", reason: "WB_CLOUD=off" }),
-        spent: () => 0,
       },
     },
   );

@@ -638,7 +638,7 @@ export function buildUnsourcedNote(
   return `Без источника, из общих знаний модели: ${unique.join(", ")}`;
 }
 
-/** Лучше ли пересчитанный ответ, чем первый: оставить его или причина вернуть первый. */
+/** Оставить ли исправленный ответ или почему вернуть первый. */
 export type RecomputeVerdict =
   | { readonly kind: "keep" }
   | {

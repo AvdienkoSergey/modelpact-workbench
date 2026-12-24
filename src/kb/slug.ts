@@ -42,7 +42,7 @@ const TRANSLIT: Record<string, string> = {
   ю: "yu",
   я: "ya",
 };
-/** «Магнитное поле тока» → `magnitnoe-pole-toka`: устойчивый id: по нему называются книги и уроки. */
+/** «Магнитное поле тока» → `magnitnoe-pole-toka`: устойчивый id, по нему называются книги и уроки. */
 export const slug = (title: string): string =>
   norm(title)
     .split("")

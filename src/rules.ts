@@ -31,14 +31,10 @@ import {
 
 export type RuleKind = "instruction" | "turn" | "example";
 
-/** Откуда правило: из ядра или из файла предмета. */
-export type RuleOrigin = "core" | "subject";
-
 interface RuleBase {
   readonly name: string;
   readonly enabled: boolean;
   readonly text: string;
-  readonly origin: RuleOrigin;
 }
 
 export type Rule =
@@ -70,7 +66,6 @@ const instruction = (name: string, text: string): Rule => ({
   name,
   text,
   enabled: true,
-  origin: "core",
 });
 
 const turnRule = (
@@ -83,7 +78,6 @@ const turnRule = (
   signals,
   text,
   enabled: true,
-  origin: "core",
 });
 
 /** Общие правила ядра; предмет может заменить любое своим правилом с тем же именем. */
@@ -193,7 +187,7 @@ function parseSection(section: RuleSection): ParsedRule {
   if (enabled === null)
     return { ok: false, problem: `«${name}»: включено — «да» или «нет»` };
   if (text === "") return { ok: false, problem: `«${name}»: нет текста` };
-  const base = { name, enabled, text, origin: "subject" as const };
+  const base = { name, enabled, text };
   if (kind === "instruction")
     return { ok: true, rule: { ...base, kind: "instruction" } };
   if (fields.has("когда"))

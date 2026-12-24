@@ -28,7 +28,7 @@ import {
   type Remark,
   titleFromFirstQuestion,
 } from "../notes.js";
-import { readOllamaHealth } from "../ollama.js";
+import { readOllamaHealth, type OllamaHealth } from "../ollama.js";
 import { detectOs, findProgram } from "../platform/system.js";
 import { runCommand as runProgram } from "../platform/command.js";
 import { opensByItself } from "../platform/split.js";
@@ -202,6 +202,11 @@ function describeRejection(
 
 const toFixRemark = (text: string): Remark => ({ kind: "fix", text });
 
+/** Без модели эмбеддингов новые файлы индексировать нечем. */
+const canEmbed = (health: OllamaHealth): boolean =>
+  health.kind === "up" &&
+  !health.missing.some((model) => model.role === "embed");
+
 async function readProjectReadme(project: string | null): Promise<string> {
   if (project === null) return "";
   return readFile(
@@ -373,8 +378,8 @@ export async function chat(
     sessionProblem: problem,
   });
   if (startupProblems.length > 0) screen.show(startupProblems);
-  for (const problem of bench.rulesProblems)
-    line(warn(`! rules.md: ${problem}`));
+  for (const ruleProblem of bench.rulesProblems)
+    line(warn(`! rules.md: ${ruleProblem}`));
 
   /** Всё, что мы знаем о чате сейчас, одним снимком: из него рисуются и строка состояния, и боковая панель. */
   const snapshot = async (
@@ -1204,33 +1209,36 @@ export async function chat(
   // Очередь запросов к моделям — в data/requests.json для боковой панели, всё время чата.
   const stopQueue = publishQueue(requests);
 
-  // Файлы, которые человек положил в library/ сам, находятся без команды. Без эмбеддингов индексировать нечем.
-  const canEmbed =
-    health.kind === "up" &&
-    !health.missing.some((model) => model.role === "embed");
-  if (tty && firstQuestion === undefined && canEmbed) {
+  /** Долгий шаг до первого вопроса; Ctrl+C прерывает его, а не чат. */
+  const runStartupStep = async (
+    step: (signal: AbortSignal) => Promise<void>,
+  ): Promise<void> => {
     busy = new AbortController();
-    await indexNewFiles(store, busy.signal);
-    busy = null;
-  }
+    try {
+      await step(busy.signal);
+    } finally {
+      busy = null;
+    }
+  };
+
+  // Файлы, которые человек положил в library/ сам, находятся без команды.
+  const isInteractive = tty && firstQuestion === undefined;
+  if (isInteractive && canEmbed(health))
+    await runStartupStep((signal) => indexNewFiles(store, signal));
 
   // Прогрев — до панели и приглашения: первый вопрос не ждёт загрузку модели и чтение инструкции.
   const warmUpOn = config.warmUp && tty;
   const rewarm = warmUpOn ? createRewarmer(bench) : () => undefined;
-  if (warmUpOn && firstQuestion === undefined && problem === null) {
-    busy = new AbortController();
-    await runWarmUp(planWarmUp(bench, store), screen, busy.signal);
-    busy = null;
+  if (warmUpOn && isInteractive && problem === null) {
+    const steps = planWarmUp(bench, store);
+    await runStartupStep((signal) => runWarmUp(steps, screen, signal));
   }
 
   // Боковая панель открывается сама там, где терминал умеет открыть сплит командой и панель
   // ещё не открыта (при WB_SIDE=off — только по /side). Панель от прошлой версии wb закрывается
   // и открывается заново: старый код не знает новых блоков.
   const autoSplit =
-    config.side &&
-    tty &&
-    firstQuestion === undefined &&
-    opensByItself(detectSplitMethod());
+    config.side && isInteractive && opensByItself(detectSplitMethod());
   if (autoSplit && closeOutdatedPanel())
     await new Promise((done) => setTimeout(done, 300));
   const opensPanel = autoSplit && !panelRunning();

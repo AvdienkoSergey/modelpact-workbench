@@ -1187,12 +1187,10 @@ export class Workbench {
   skills(): {
     all: readonly Skill[];
     active: ReadonlySet<string>;
-    agentRules: string;
   } {
     return {
       all: this.#skills,
       active: this.#activeSkills,
-      agentRules: this.#agentRules,
     };
   }
 

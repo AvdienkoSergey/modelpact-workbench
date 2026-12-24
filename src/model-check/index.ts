@@ -131,7 +131,7 @@ const buildReport = (
 });
 
 /** Основная модель: если Ollama её не описала, дальше мерить нечего. */
-async function checkMainRole(
+async function checkMainOrExplain(
   model: string,
   read: InfoRead,
   set: ModelCheckSet | undefined,
@@ -158,6 +158,11 @@ export async function checkMainModel(
   const model = config.models.main;
   const read = await readInfo(model);
   events.onModel(model, isRemote(read));
-  const lines = await checkMainRole(model, read, subject.modelCheck, events);
+  const lines = await checkMainOrExplain(
+    model,
+    read,
+    subject.modelCheck,
+    events,
+  );
   return buildReport(model, findDigest(digests, model), lines);
 }

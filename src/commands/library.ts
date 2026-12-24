@@ -167,22 +167,34 @@ function showAddOutcome(outcome: AddBookOutcome): void {
   }
 }
 
+/** Сколько результатов показывает `wb search`. */
+const MAX_RESULTS = 5;
+
 const toHitRow = (hit: Hit): HitRow => ({
   cite: cite(hit),
   score: hit.score,
   text: hit.text,
 });
 
+async function searchBooks(
+  store: KnowledgeStore,
+  query: string,
+): Promise<HitRow[]> {
+  const hits = await searchKnowledge(store, query, MAX_RESULTS);
+  return hits.map(toHitRow);
+}
+
 /** `notes <запрос>` ищет в конспектах (journal/ и notes/ проектов); иначе — в книгах и даташитах. */
 export async function searchLibrary(
   store: KnowledgeStore,
   query: string,
 ): Promise<void> {
-  const notesPrefix = /^(notes|конспекты)\s+/i.exec(query.trim());
+  const trimmed = query.trim();
+  const notesPrefix = /^(notes|конспекты)\s+/i.exec(trimmed);
   const found =
     notesPrefix === null
-      ? (await searchKnowledge(store, query, 5)).map(toHitRow)
-      : await searchNoteTurns(store, query.trim().slice(notesPrefix[0].length));
+      ? await searchBooks(store, trimmed)
+      : await searchNoteTurns(store, trimmed.slice(notesPrefix[0].length));
   const rows = nonEmpty(found);
   if (rows === null) out("Ничего не найдено.");
   else show(searchHits(rows));
@@ -207,8 +219,6 @@ interface NoteResult {
   readonly repeats: number;
 }
 
-const MAX_NOTE_RESULTS = 5;
-
 /**
  * Конспекты ищутся по ходам: несколько фрагментов одного хода — один результат с лучшей похожестью,
  * в строке — проект, название и номер хода.
@@ -223,7 +233,7 @@ async function searchNoteTurns(
   const found = await findTurns(fragments);
   const distinct = dropRepeatedTurns(found);
   const results = mergeSameQuestions(distinct);
-  const best = results.slice(0, MAX_NOTE_RESULTS);
+  const best = results.slice(0, MAX_RESULTS);
   return best.map(describeNoteResult);
 }
 
