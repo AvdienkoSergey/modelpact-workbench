@@ -328,7 +328,10 @@ test("a new program over an old one: everything stays until «да», then the o
   assert.match((await say("убери закон Ома"))!.text, /уйдут в архив/);
   assert.match(await readOld(), /Старый/);
 
-  assert.match((await say("да"))!.text, /Прежний курс лежит в .*archive/);
+  assert.match(
+    (await say("да"))!.text,
+    /Прежний курс лежит в .*archive[\s\S]*Конспекты из чата/,
+  );
   assert.match(await readOld(), /Электроника с нуля/);
   assert.match(await command("course"), /сдано 0 из 1/);
   const [day] = await readdir(join(dir, "archive"));

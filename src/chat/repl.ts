@@ -12,7 +12,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-import { createChatCommands, type ChatContext } from "../commands/chat.js";
+import {
+  askNoteTitle,
+  createChatCommands,
+  type ChatContext,
+} from "../commands/chat.js";
 import { indexNewFiles } from "../commands/library.js";
 import { cloudSettings, config, HOME } from "../config.js";
 import { out, paint, preview } from "../console.js";
@@ -26,7 +30,7 @@ import {
   createNote,
   listNotes,
   type Remark,
-  titleFromFirstQuestion,
+  suggestNoteTitle,
 } from "../notes.js";
 import { readOllamaHealth, type OllamaHealth } from "../ollama.js";
 import { detectOs, findProgram } from "../platform/system.js";
@@ -492,8 +496,8 @@ export async function chat(
       line(muted("не сохранено"));
       return;
     }
-    const title =
-      titleFromFirstQuestion(bench.unsaved().messages) || "Разговор";
+    const suggested = suggestNoteTitle(bench.unsaved().messages);
+    const title = await askNoteTitle(ask, suggested);
     bench.linkNote(await createNote(bench.project, title));
     await saveUnsaved();
   };
