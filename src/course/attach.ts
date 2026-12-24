@@ -42,6 +42,7 @@ import { askLocalModel } from "./local-model.js";
 import { readProgramSource } from "./program.js";
 import { createProgramAuthor, type ProgramAuthor } from "./program-author.js";
 import type { CourseBook } from "./program-plan.js";
+import type { Reading } from "./reading.js";
 import { withMarkdownNotes } from "./screen.js";
 import type { PracticeHints } from "./show-step.js";
 import {
@@ -190,16 +191,18 @@ export function attachCourse(
       toc,
     }));
   };
+  const readPages = (reading: Reading, maxChars: number): string =>
+    readBookPages(library, store, reading, maxChars);
   const author = createProgramAuthor({
     courseDir,
     subjectRules: teacherRules,
     readBooks,
+    readPages,
     ask: models.author,
   });
   const writeLesson = createLessonAuthor({
     subjectRules: teacherRules,
-    readPages: (reading, maxChars) =>
-      readBookPages(library, store, reading, maxChars),
+    readPages,
     ask: models.author,
   });
 
@@ -217,8 +220,7 @@ export function attachCourse(
       // Урок с опытами и проверками программой Claude сам не пишет: их нужно сначала выполнить.
       writeLesson: lab === undefined ? writeLesson : null,
       findReading: (reading) => extractReading(library, folders, reading),
-      readPages: (reading) =>
-        readBookPages(library, store, reading, MAX_STEP_PAGES_CHARS),
+      readPages: (reading) => readPages(reading, MAX_STEP_PAGES_CHARS),
       searchBooks: (message) => searchBooks(store, message),
       teacherRules,
       hints: hints ?? HANDS_ON_HINTS,

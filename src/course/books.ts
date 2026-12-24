@@ -17,7 +17,7 @@ import {
 import { formatHits, searchKnowledge } from "../kb/search.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import { bookId } from "../kb/toc.js";
-import { formatRange, type PageRange, type Reading } from "./reading.js";
+import { formatRange, listPages, type Reading } from "./reading.js";
 
 export interface NamedBook {
   /** Первое слово имени файла в library/: platt. */
@@ -60,9 +60,6 @@ function findBookId(books: readonly NamedBook[], asked: string): string {
   const names = books.map(({ name }) => name.toLowerCase()).join(", ");
   throw new Error(`книги «${asked}» нет, есть: ${names}`);
 }
-
-const listPages = ({ first, last }: PageRange): number[] =>
-  Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
 /** Вырезает страницы книги и возвращает путь к готовому PDF. Уже вырезанные берёт готовыми. */
 export async function extractReading(

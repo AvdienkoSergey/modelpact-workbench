@@ -32,6 +32,9 @@ export function parseReading(text: string): Reading | null {
   return isValid ? { book: reading[1]!, ranges } : null;
 }
 
+export const listPages = ({ first, last }: PageRange): number[] =>
+  Array.from({ length: last - first + 1 }, (_, index) => first + index);
+
 /** «81–85», а одна страница просто «81». */
 export const formatRange = (
   { first, last }: PageRange,

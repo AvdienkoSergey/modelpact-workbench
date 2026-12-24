@@ -201,6 +201,7 @@ test("without a program the course keeps silent and says how to get one", async 
 test("from a goal to a lesson: a wrong page is fixed, the draft is discussed, the lesson is written and reviewed", async () => {
   const { attached, prompts, command, say } = await openWorkshop([
     plan("Вот.", [planTopic("Что такое ток", 90, 120)]),
+    plan("Начнём с тока.", [planTopic("Что такое ток", 10, 25)]),
     plan("Начнём с тока.", [TWO_TOPICS[0]!]),
     plan("Добавил закон Ома.", TWO_TOPICS),
     lesson("Платт, стр. 40–41"),
@@ -213,6 +214,7 @@ test("from a goal to a lesson: a wrong page is fixed, the draft is discussed, th
   assert.match(prompts[0]!, /Платт: Электроника, страниц 100, роль: практика/);
   assert.match(prompts[0]!, /Ток: 10–30/);
   assert.match(prompts[1]!, /страницы 90–120: в книге страницы 1–100/);
+  assert.match(prompts[2]!, /ТЕКСТ СТРАНИЦЫ 25/);
   assert.match(
     draft,
     /Начнём с тока\.[\s\S]*1\. Что такое ток\n {3}Платт, стр\. 10–20/,
@@ -222,16 +224,16 @@ test("from a goal to a lesson: a wrong page is fixed, the draft is discussed, th
 
   const changed = await say("добавь закон Ома");
   assert.match(changed!.text, /2\. Закон Ома/);
-  assert.match(prompts[2]!, /Ученик: собрать усилитель, я новичок/);
+  assert.match(prompts[3]!, /Ученик: собрать усилитель, я новичок/);
   assert.match((await say("да"))!.text, /Программа сохранена/);
   assert.equal(await attached.isStarted(), true);
   assert.doesNotMatch(await command("course"), /ещё не написан/);
 
   const opened = await command("lesson");
-  assert.match(prompts[3]!, /\[Платт, стр\. 10\]\nТЕКСТ СТРАНИЦЫ 10/);
-  assert.match(prompts[3]!, /собрать усилитель/);
-  assert.match(prompts[4]!, /Платт, стр\. 40–41/);
-  assert.match(prompts[6]!, /ток не 20 мА/);
+  assert.match(prompts[4]!, /\[Платт, стр\. 10\]\nТЕКСТ СТРАНИЦЫ 10/);
+  assert.match(prompts[4]!, /собрать усилитель/);
+  assert.match(prompts[5]!, /Платт, стр\. 40–41/);
+  assert.match(prompts[7]!, /ток не 20 мА/);
   assert.match(opened, /Урок 1\. Что такое ток[\s\S]*лягушки/);
   assert.equal((await say("а что движется?"))!.text, "ОТВЕТ НАСТАВНИКА");
   assert.match(await command("next"), /\*\*Движение\*\*/);

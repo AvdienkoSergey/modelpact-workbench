@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 
 import { config } from "../config.js";
+import { joinChunks } from "./chunk.js";
 
 export interface Hit {
   readonly path: string;
@@ -249,7 +250,7 @@ export class KnowledgeStore {
         "SELECT text FROM chunks WHERE path = ? AND page = ? ORDER BY id",
       )
       .all(path, page);
-    return rows.map((row) => readText(row, "text")).join("\n");
+    return joinChunks(rows.map((row) => readText(row, "text")));
   }
 
   /** Номера страниц книги по порядку, без служебных (оглавление, указатель): для замера проверки ссылок. */

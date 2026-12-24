@@ -91,6 +91,24 @@ function packPieces(
   return chunks;
 }
 
+/** Длина конца `left`, с которого начинается `right`; 0 — перекрытия нет. */
+function measureOverlap(left: string, right: string): number {
+  const longest = Math.min(left.length, right.length);
+  for (let length = longest; length > 0; length--)
+    if (left.endsWith(right.slice(0, length))) return length;
+  return 0;
+}
+
+/** Фрагменты страницы обратно в текст: перекрытие соседних остаётся один раз. */
+export const joinChunks = (chunks: readonly string[]): string =>
+  chunks.reduce((text, chunk, index) => {
+    if (index === 0) return chunk;
+    const overlap = measureOverlap(chunks[index - 1] ?? "", chunk);
+    return overlap === 0
+      ? `${text}\n${chunk}`
+      : `${text}${chunk.slice(overlap)}`;
+  }, "");
+
 /** Последние overlapChars знаков, начиная с целого слова. */
 function overlapTail(chunk: string, overlapChars: number): string {
   const tail = overlapChars > 0 ? chunk.slice(-overlapChars) : "";
