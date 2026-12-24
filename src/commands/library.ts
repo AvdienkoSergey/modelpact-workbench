@@ -1,5 +1,5 @@
 /**
- * Команды библиотеки и графа знаний (`/index`, `/search`, `/graph`, `/plan`).
+ * Команды библиотеки: `index`, `search`, `add` и `toc`.
  *
  * Зачем: одни и те же команды работают в двух местах — `wb …` в оболочке и в чате, — поэтому они
  * в одном модуле, а не в двух копиях.
@@ -7,25 +7,14 @@
 import { resolve } from "node:path";
 
 import { config, HOME } from "../config.js";
-import { out, paint, plainReport, show } from "../console.js";
+import { out, show } from "../console.js";
 import { addBook, type AddBookOutcome } from "../kb/add-book.js";
 import type { SubjectLibrary } from "../kb/catalog.js";
 import { extractPages } from "../kb/extract.js";
-import { buildAllTocs, buildTopic, ollamaJson } from "../kb/graph-build.js";
-import {
-  type Graph,
-  lessonPlan,
-  levels,
-  loadGraph,
-  loadTocs,
-  saveGraph,
-  topicConcepts,
-} from "../kb/graph.js";
-import { reviewGraph } from "../kb/graph-review.js";
 import { indexAll, type IndexReport } from "../kb/ingest.js";
 import { cite, searchKnowledge } from "../kb/search.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
-import type { BookToc } from "../kb/toc.js";
+import { buildAllTocs } from "../kb/toc-store.js";
 import {
   findTurnOf,
   type Note,
@@ -35,9 +24,7 @@ import {
 } from "../notes.js";
 import { findCommand, runCommand } from "../platform/command.js";
 import { detectOs } from "../platform/system.js";
-import { listSkills } from "../skills.js";
 import {
-  accent,
   bad,
   good,
   muted,
@@ -47,8 +34,6 @@ import {
   strong,
   warn,
   type HitRow,
-  type Part,
-  type Report,
 } from "../ui/index.js";
 
 /** Итог индексации одной строкой: сколько файлов добавлено, пропущено, с ошибкой. */
@@ -129,7 +114,7 @@ export async function addBookCommand(
   showAddOutcome(outcome);
   if (outcome.kind !== "added") return false;
   const indexed = await indexLibrary(store);
-  await graphCommand("toc", store, plainReport, library);
+  await tocCommand(library);
   return indexed;
 }
 
@@ -163,24 +148,25 @@ function showAddOutcome(outcome: AddBookOutcome): void {
   }
 }
 
+const toHitRow = (hit: Hit): HitRow => ({
+  cite: cite(hit),
+  score: hit.score,
+  text: hit.text,
+});
+
 /** `notes <запрос>` ищет в конспектах (journal/ и notes/ проектов); иначе — в книгах и даташитах. */
 export async function searchLibrary(
   store: KnowledgeStore,
   query: string,
-  numbered = false,
-): Promise<Hit[]> {
+): Promise<void> {
   const notesPrefix = /^(notes|конспекты)\s+/i.exec(query.trim());
   const found =
     notesPrefix === null
-      ? (await searchKnowledge(store, query, 5)).map((hit) => ({
-          hit,
-          row: { cite: cite(hit), score: hit.score, text: hit.text },
-        }))
+      ? (await searchKnowledge(store, query, 5)).map(toHitRow)
       : await searchNoteTurns(store, query.trim().slice(notesPrefix[0].length));
-  const rows = nonEmpty(found.map((f) => f.row));
+  const rows = nonEmpty(found);
   if (rows === null) out("Ничего не найдено.");
-  else show(searchHits(rows, numbered));
-  return found.map((f) => f.hit);
+  else show(searchHits(rows));
 }
 
 /** Где лежит конспект: проект или журнал — по пути `projects/<проект>/notes/…`. */
@@ -193,7 +179,6 @@ interface FoundTurn {
   readonly turnKey: string;
   /** Вопрос хода без регистра и лишних пробелов; null — ход не узнан. */
   readonly question: string | null;
-  readonly hit: Hit;
   readonly row: HitRow;
 }
 
@@ -207,14 +192,14 @@ const MAX_NOTE_RESULTS = 5;
 
 /**
  * Конспекты ищутся по ходам: несколько фрагментов одного хода — один результат с лучшей похожестью,
- * в строке — проект, название и номер хода, а /use отдаёт модели ход целиком (вопрос и ответ).
+ * в строке — проект, название и номер хода.
  * Один и тот же вопрос, заданный в разных ходах, — один результат (лучший) с пометкой, сколько
  * ещё раз его задавали: иначе повторы вытесняют из пяти мест другие ответы.
  */
 async function searchNoteTurns(
   store: KnowledgeStore,
   query: string,
-): Promise<{ hit: Hit; row: HitRow }[]> {
+): Promise<HitRow[]> {
   const fragments = await searchKnowledge(store, query, 15, 0, "notes");
   const found = await findTurns(fragments);
   const distinct = dropRepeatedTurns(found);
@@ -249,22 +234,14 @@ function describeFragmentTurn(fragment: Hit, note: Note | null): FoundTurn {
     return {
       turnKey: `${fragment.path}#${fragment.text}`,
       question: null,
-      hit: fragment,
-      row: { cite: cite(fragment), score: fragment.score, text: fragment.text },
+      row: toHitRow(fragment),
     };
   }
   const label = `${noteHome(fragment.path)} · «${noteTitle(note, fragment.path)}» · ход ${n}`;
   const text = turnText(note, n);
-  const hit = {
-    path: `${fragment.path} · ход ${n}`,
-    page: null,
-    text,
-    score: fragment.score,
-  };
   return {
     turnKey: `${fragment.path}#${n}`,
     question: findQuestion(note, n),
-    hit,
     row: {
       cite: label,
       score: fragment.score,
@@ -298,13 +275,10 @@ function mergeSameQuestions(turns: readonly FoundTurn[]): NoteResult[] {
   }));
 }
 
-function describeNoteResult({ turn, repeats }: NoteResult): {
-  hit: Hit;
-  row: HitRow;
-} {
-  if (repeats === 0) return { hit: turn.hit, row: turn.row };
+function describeNoteResult({ turn, repeats }: NoteResult): HitRow {
+  if (repeats === 0) return turn.row;
   const cite = `${turn.row.cite} · этот вопрос ещё в ${plural(repeats, ["ходе", "ходах", "ходах"])}`;
-  return { hit: turn.hit, row: { ...turn.row, cite } };
+  return { ...turn.row, cite };
 }
 
 /** Вопрос хода без регистра и лишних пробелов — по нему узнаём повтор. */
@@ -317,163 +291,9 @@ function findQuestion(note: Note, n: number): string | null {
     : asked.text.replace(/\s+/g, " ").trim().toLocaleLowerCase("ru");
 }
 
-/** Методика графа — тело навыка skills/граф-знаний.md (чат следует ей же). */
-async function loadGraphSkill(): Promise<string> {
-  const skills = await listSkills();
-  return skills.find((s) => s.name === "граф-знаний")?.body ?? "";
-}
-
-/** Оглавления книг; пусто, если их ещё не собирали. */
-async function loadTocsOrEmpty(): Promise<BookToc[]> {
-  const tocs = await loadTocs();
-  return tocs ?? [];
-}
-
-/**
- * `/graph verify|unverify <что>`: пометка «проверено» на понятиях темы или на одном понятии.
- * Пересборка темы не удаляет и не меняет проверенный узел — так правки после проверки и ручные
- * правки не теряются.
- */
-async function markVerified(
-  what: string,
-  verified: boolean,
-  say: Report["say"],
-): Promise<void> {
-  const graph = await loadGraph();
-  const matched = [
-    ...topicConcepts(graph, what),
-    ...graph.concepts.filter((c) => c.id === what),
-  ];
-  const ids = new Set(matched.map((c) => c.id));
-  if (ids.size === 0) {
-    say(warn(`! в графе нет «${what}»`));
-    return;
-  }
-  const concepts = graph.concepts.map((c) =>
-    ids.has(c.id) ? { ...c, verified } : c,
-  );
-  const tocs = await loadTocsOrEmpty();
-  await saveGraph({ concepts }, tocs);
-  const titles = graph.concepts
-    .filter((c) => ids.has(c.id))
-    .map((c) => c.title);
-  say(
-    good(
-      `✓ ${verified ? "отмечено проверенным" : "снята отметка"}: ${titles.join(", ")}`,
-    ),
-  );
-}
-
-/** Сводка графа: понятия по уровням, темы и ошибки порядка. */
-function showGraphSummary(graph: Graph, say: Report["say"]): void {
-  const { level, errors } = levels(graph);
-  const max = Math.max(...level.values());
-  say(
-    strong(`граф знаний: ${graph.concepts.length} понятий, ${max} уровней`),
-    muted(" · knowledge/граф.md"),
-  );
-  for (let l = 1; l <= max; l++) {
-    const titles = graph.concepts
-      .filter((c) => level.get(c.id) === l)
-      .map((c) => `${c.title}${c.verified === true ? " ✓" : ""}`);
-    say("  ", accent(String(l)), ` ${titles.join(" · ")}`);
-  }
-  const topics = [...new Set(graph.concepts.flatMap((c) => c.topics))];
-  say(
-    muted(
-      `темы: ${topics.map((t) => `«${t}»`).join(", ")} · ✓ — проверено (/graph verify), пересборка не трогает`,
-    ),
-  );
-  for (const e of errors) say(warn(`  ! ${e}`));
-}
-
-/** `/graph`, `wb graph …`: без аргумента — сводка; `toc` — оглавления; `build <тема>` — собрать граф; `review` — проверить облачной моделью; `render` — граф.md из граф.json. */
-export async function graphCommand(
-  arg: string,
-  store: KnowledgeStore,
-  report: Report,
-  library: SubjectLibrary,
-): Promise<void> {
-  const say = report.say;
-  const [sub = "", ...rest] = arg.trim().split(/\s+/);
-  if (sub === "toc") {
-    say("собираю оглавления книг из library/…");
-    const tocs = await buildAllTocs(say, library);
-    say(good(`✓ ${tocs.length} книг → knowledge/оглавления.md`));
-    return;
-  }
-  if (sub === "review") {
-    await reviewGraph(
-      { ...report, color: paint.color },
-      rest.join(" "),
-      library,
-    );
-    return;
-  }
-  if (sub === "verify" || sub === "unverify") {
-    const what = rest.join(" ").trim();
-    if (what === "") {
-      say(muted(`/graph ${sub} <тема | понятие | id>`));
-      return;
-    }
-    await markVerified(what, sub === "verify", say);
-    return;
-  }
-  if (sub === "render") {
-    // После ручных правок или git restore -p граф.json пересобрать читаемый граф.md.
-    const graph = await loadGraph();
-    const tocs = await loadTocsOrEmpty();
-    await saveGraph(graph, tocs);
-    say(good("✓ knowledge/граф.md пересобран из граф.json"));
-    return;
-  }
-  if (sub === "build") {
-    const topic = rest.join(" ").trim();
-    if (topic === "") {
-      say(
-        muted(
-          `/graph build <тема> — например: /graph build ${library.topicExample}`,
-        ),
-      );
-      return;
-    }
-    const skill = await loadGraphSkill();
-    const stats = await buildTopic(topic, {
-      ask: ollamaJson,
-      store,
-      out: say,
-      skill,
-      library,
-    });
-    say(
-      good(
-        `✓ «${topic}»: ${stats.concepts} понятий, ${stats.sources} источников, ${stats.seconds.toFixed(0)} с → knowledge/граф.md`,
-      ),
-    );
-    for (const r of stats.rejected) say(warn(`  ! ${r}`));
-    for (const c of stats.cyclesBroken)
-      say(warn(`  ! убрана стрелка, замыкавшая цикл: ${c}`));
-    say(muted(`план уроков: /plan ${topic}`));
-    return;
-  }
-  const graph = await loadGraph();
-  if (graph.concepts.length === 0) {
-    say(muted("граф пуст — /graph build <тема> (оглавления: /graph toc)"));
-    return;
-  }
-  showGraphSummary(graph, say);
-}
-
-export async function planCommand(
-  goal: string,
-  say: (...parts: Part[]) => void,
-  library: SubjectLibrary,
-): Promise<void> {
-  if (goal.trim() === "") {
-    say(muted(`/plan <цель> — например: /plan ${library.goalExample}`));
-    return;
-  }
-  const tocs = await loadTocsOrEmpty();
-  const graph = await loadGraph();
-  say(lessonPlan(graph, tocs, goal.trim()));
+/** `wb toc`: оглавления всех книг library/ → knowledge/. */
+export async function tocCommand(library: SubjectLibrary): Promise<void> {
+  out(muted("собираю оглавления книг из library/…"));
+  const tocs = await buildAllTocs((text) => out(muted(text)), library);
+  out(good(`✓ ${tocs.length} книг → knowledge/оглавления.md`));
 }

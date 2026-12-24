@@ -17,7 +17,7 @@ const env = process.env;
  */
 export const ROOT = resolve(env.WB_APP_ROOT ?? process.cwd());
 
-/** Скрипт, которым приложение запускается (`wb`): им открываются боковая панель и окно Ghostty. */
+/** Скрипт, которым приложение запускается (`wb`): им открывается боковая панель. */
 export const ENTRY = resolve(env.WB_APP_ENTRY ?? resolve(ROOT, "bin", "wb.js"));
 /** Где лежат library/, journal/, projects/, data/. По умолчанию — папка проекта. */
 export const HOME = env.WB_HOME === undefined ? ROOT : resolve(env.WB_HOME);
@@ -138,20 +138,13 @@ export const config = {
   contextSource: detectContextSource(),
   /** Рассуждения модели (WB_THINK): всё, что не "on" и не "auto", — "off". */
   think: parseThinkMode(env.WB_THINK),
-  /** Температура чата (WB_TEMPERATURE); null — своя у модели. Проверка и сборка графа берут 0.2. */
+  /** Температура чата (WB_TEMPERATURE); null — своя у модели. Проверка берёт 0.2. */
   temperature: parseTemperature(env.WB_TEMPERATURE),
   /** Потолок длины одного ответа в токенах (num_predict, рассуждения включены): WB_MAX_TOKENS, 0 — без потолка. */
   maxTokens:
     env.WB_MAX_TOKENS === "0" ? 0 : parsePositive(env.WB_MAX_TOKENS, 8_192),
   /** Сколько копий конспекта держать в notes/.history (копия делается перед /squeeze, /del и правкой): WB_NOTE_BACKUPS. */
   noteBackups: parsePositive(env.WB_NOTE_BACKUPS, 5),
-  /** Проверка конспекта облачной моделью (/review-note): какая модель и где claude. */
-  review: {
-    model: env.WB_REVIEW_MODEL ?? "sonnet",
-    bin: env.WB_CLAUDE_BIN ?? "claude",
-    /** Сколько минут ждать claude -p (проверка графа из 12 понятий шла 24 мин); потом остановка с сообщением. */
-    timeoutMin: parsePositive(env.WB_REVIEW_TIMEOUT, 30),
-  },
   /**
    * Облачные модели для проверки ответов через modelpact-orchestrator.
    * Цепочка пробуется по порядку; если упали все звенья, проверяет локальная модель.
@@ -161,6 +154,8 @@ export const config = {
     enabled: env.WB_CLOUD !== "off",
     /** WB_CLOUD_CHAIN: звенья через запятую — sonnet, haiku, opus (claude -p), openai:<модель>, ollama:<модель>. */
     chain: env.WB_CLOUD_CHAIN ?? "sonnet",
+    /** Программа Claude Code (WB_CLAUDE_BIN). */
+    claudeBin: env.WB_CLAUDE_BIN ?? "claude",
     /** Потолок одного вызова claude -p в долларах (WB_CLOUD_MAX_USD). */
     maxUsdPerCall: parsePositive(env.WB_CLOUD_MAX_USD, 0.5),
     /** Сколько одна сессия wb может потратить на облако, в долларах (WB_CLOUD_BUDGET); дальше проверяет только локальная модель. */
@@ -182,8 +177,6 @@ export const config = {
   },
   /** Открывать боковую панель при старте чата, где терминал умеет открыть сплит командой; при WB_SIDE=off — только по /side. */
   side: env.WB_SIDE !== "off",
-  /** При старте в другом терминале сказать, что Ghostty установлен и /ghostty переедет туда (WB_GHOSTTY_HINT=off — не говорить). */
-  ghosttyHint: env.WB_GHOSTTY_HINT !== "off",
   /** /review: число без источника в ответе → один раз попросить модель пересчитать его калькулятором (WB_CHECK_RETRY=off — только предупредить). */
   checkRetry: env.WB_CHECK_RETRY !== "off",
   /**
@@ -203,7 +196,7 @@ export const config = {
     journal: resolve(HOME, "journal"),
     projects: resolve(HOME, "projects"),
     data: resolve(HOME, "data"),
-    /** Оглавления книг и граф знаний: текст и JSON в git, правятся руками и через wb graph. */
+    /** Оглавления книг: текст и JSON в git (wb toc). */
     knowledge: resolve(HOME, "knowledge"),
   },
   rag: {
@@ -225,9 +218,8 @@ export const config = {
   maxToolChars: 4_000,
 } as const;
 
-/** Всё, что нужно createCloud: облачные настройки плюс программа claude и адрес Ollama. */
+/** Всё, что нужно createCloud: облачные настройки и адрес Ollama. */
 export const cloudSettings = (): CloudSettings => ({
   ...config.cloud,
-  claudeBin: config.review.bin,
   ollamaHost: config.host,
 });

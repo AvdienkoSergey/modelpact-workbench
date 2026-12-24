@@ -108,7 +108,6 @@ import {
   listInstructionTexts,
   mergeRules,
   parseRules,
-  hasSignalRules,
   pickExamples,
   pickTurnRules,
   TURN_RULES_TAG,
@@ -122,7 +121,7 @@ export const describeFailure = (failure: AiFailure): string => {
   if (failure.kind === "unsupported")
     return "Ollama не отвечает. Запущена ли она? (ollama serve или приложение Ollama)";
   if (failure.kind === "context-overflow")
-    return "контекст переполнен — сделайте /compact или /new";
+    return "контекст переполнен — сохраните его (/save) и сожмите (/squeeze) или начните новый: /new";
   return failure.kind;
 };
 
@@ -133,7 +132,7 @@ export interface WorkbenchIO {
   readonly warn: (text: string) => void;
   /** Картинка от инструмента; без неё (тесты) картинки молча пропускаются. */
   readonly showImage?: ToolContext["showImage"];
-  /** Разговор закончился (/open, /new, /project, /compact): его фоновые задачи решают, куда им теперь. */
+  /** Разговор закончился (/open, /new, /project): его фоновые задачи решают, куда им теперь. */
   readonly endConversation?: (ended: Conversation) => void;
 }
 
@@ -195,7 +194,7 @@ export function thinkingReason(
   question: string,
   mode: ThinkMode,
 ): string | null {
-  if (mode === "on") return "/think on";
+  if (mode === "on") return "WB_THINK=on";
   if (wantsThinking(question)) return "«Подумай»";
   if (mode === "off") return null;
   const text = question.toLowerCase().replace(/ё/g, "е");
@@ -501,8 +500,8 @@ export class Workbench {
   /** Конспект, к которому привязан чат; null — не привязан. */
   #notePath: string | null = null;
   /**
-   * Сколько первых сообщений истории уже где-то лежат: в конспекте, из которого чат открыт, или
-   * в пересказе /compact. Остальные — несохранённые ходы, даже если конспекта ещё нет.
+   * Сколько первых сообщений истории уже где-то лежат: в конспекте, из которого чат открыт.
+   * Остальные — несохранённые ходы, даже если конспекта ещё нет.
    */
   #saved = 0;
   /** agent.md и навыки, прочитанные при открытии сессии. */
@@ -511,13 +510,12 @@ export class Workbench {
   #activeSkills = new Set<string>();
   /** Модель включила навык посреди хода; после ответа сессия переоткрывается с ним. */
   #skillsChanged = false;
-  sourcesOn = true;
   /**
-   * Когда модели думать: /think auto|on|off, по умолчанию из WB_THINK, иначе off.
+   * Когда модели думать: WB_THINK=auto|on|off.
    * off по умолчанию: на этой gemma рассуждения в 2–5 раз медленнее без явной пользы и чаще
    * ломаются (пустой ответ, вызов калькулятора текстом) — замер 2026-12-07.
    */
-  thinkMode: ThinkMode = config.think;
+  readonly thinkMode: ThinkMode = config.think;
   /** Вложения к следующему вопросу: уходят с ним и забываются. */
   #pending: readonly Attachment[] = [];
   /** Замечания автопроверки прошлого ответа: уходят со следующим вопросом один раз. */
@@ -544,7 +542,7 @@ export class Workbench {
   /** Правила ядра и предмета (rules.ts) и ошибки в файле предмета. */
   readonly #rules: readonly Rule[];
   readonly #rulesProblems: readonly string[];
-  /** Имена правил хода, сработавших на последний вопрос, — для /rules. */
+  /** Имена правил хода, сработавших на последний вопрос, — для /ctx. */
   #firedRules: readonly string[] = [];
   /** Признаки последнего вопроса (chat/signals.ts): по ним включаются правила хода и образцы. */
   #signals: readonly QuestionSignal[] = [];
@@ -745,9 +743,6 @@ export class Workbench {
    * модель недоступна или ответила не по схеме — признаков нет, ход идёт без правил хода.
    */
   async #readSignals(question: string): Promise<QuestionSignal[]> {
-    // Признаки нужны правилам хода и глубине поиска; нет ни того, ни другого — запрос лишний.
-    const needed = hasSignalRules(this.#rules) || this.sourcesOn;
-    if (!needed) return [];
     const previous = this.#last?.question ?? null;
     const prompt = buildSignalsPrompt(question, previous);
     const answer = await withLayer("признаки вопроса", () =>
@@ -835,7 +830,7 @@ export class Workbench {
     if (problem !== null) this.#io.warn(problem);
   }
 
-  /** Инструменты, которые модель видит сейчас (/tools и замер). */
+  /** Инструменты, которые модель видит сейчас (/ctx и замер). */
   toolNames(): readonly string[] {
     return this.#opened?.tools.map((tool) => tool.name) ?? [];
   }
@@ -1083,10 +1078,7 @@ export class Workbench {
     const question = fillEmptyQuestion(text, images.length > 0);
     // `sources: false` выключает автопоиск (например, для просьбы пересчитать числа). К просьбе о файле
     // фрагменты не подкладываются: с ними gemma печатает таблицу и не вызывает инструмент.
-    const searchOn =
-      this.sourcesOn &&
-      options.sources !== false &&
-      !isFileWriteRequest(question);
+    const searchOn = options.sources !== false && !isFileWriteRequest(question);
     // Служебный ход (пересчёт, запись файла по просьбе проверки) правил хода не получает.
     const serviceTurn = options.sources === false;
     this.#signals = serviceTurn ? [] : await this.#readSignals(question);
@@ -1208,30 +1200,6 @@ export class Workbench {
     this.#recordTurn(turn, false);
   }
 
-  /** Сжимает разговор в пересказ и открывает с ним новую сессию. */
-  async compact(): Promise<string | null> {
-    if (this.#session === null || this.history().length === 0)
-      return "разговор пуст";
-    const summary = await this.#session.prompt(
-      "Сожми весь наш разговор в конспект для продолжения работы: цель, что уже выяснили (с числами и номиналами), решения, открытые вопросы, текущий шаг. До 250 слов, Markdown. Инструменты не вызывай.",
-      turnOptions(this.thinkMode === "on"),
-    );
-    if (!summary.ok) return describeFailure(summary.error);
-    const now = new Date().toISOString();
-    const problem = await this.start(
-      [
-        {
-          role: "user",
-          content: `Конспект предыдущей части разговора:\n\n${summary.value}`,
-        },
-        { role: "assistant", content: "Понял, продолжаем с этого места." },
-      ],
-      [now, now],
-    );
-    // Сжатие в памяти не трогает конспект на диске: дальше дописываем только новые сообщения (start это помнит).
-    return problem;
-  }
-
   skills(): {
     all: readonly Skill[];
     active: ReadonlySet<string>;
@@ -1244,26 +1212,17 @@ export class Workbench {
     };
   }
 
-  /** Правила модели, ошибки в rules.md предмета и какие правила хода сработали на последний вопрос. */
+  /** Ошибки в rules.md предмета и какие правила хода сработали на последний вопрос. */
   rules(): {
-    readonly all: readonly Rule[];
     readonly problems: readonly string[];
     readonly fired: readonly string[];
     readonly signals: readonly QuestionSignal[];
   } {
     return {
-      all: this.#rules,
       problems: this.#rulesProblems,
       fired: this.#firedRules,
       signals: this.#signals,
     };
-  }
-
-  /** Включить или выключить навык; сессия переоткрывается с той же историей. */
-  async toggleSkill(name: string, on: boolean): Promise<string | null> {
-    if (on) this.#activeSkills.add(name);
-    else this.#activeSkills.delete(name);
-    return this.reopen();
   }
 
   /** Примерно сколько токенов занимают agent.md, каталог и включённые навыки. */

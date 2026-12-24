@@ -155,7 +155,7 @@ test("check remarks under an answer: fixes, clarifications, «checked» — and 
   assert.doesNotMatch(blockLabel({ ...answer, role: "user" }), /проверено/);
 });
 
-test("a notes search fragment is traced back to its turn; /use gets the whole turn", async () => {
+test("a notes search fragment is traced back to its turn; the search shows the whole turn", async () => {
   const { parseNote, findTurnOf, turnText, noteTitle } =
     await import("../src/notes.js");
   const note = parseNote(

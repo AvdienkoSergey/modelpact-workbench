@@ -21,7 +21,7 @@ import {
   measureTextLayer,
   type TextLayer,
 } from "./book-pages.js";
-import { slug } from "./graph.js";
+import { slug } from "./slug.js";
 import { bookId } from "./toc.js";
 
 /** Что нужно add извне: папки, чтение PDF, поиск и запуск ocrmypdf. В тестах — подделки. */

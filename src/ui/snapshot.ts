@@ -51,7 +51,7 @@ import {
 import { describeError } from "../errors.js";
 
 export const SNAPSHOT_FILE = resolve(config.paths.data, "side.json");
-export const SNAPSHOT_VERSION = 5;
+export const SNAPSHOT_VERSION = 6;
 
 export type { ThinkMode };
 
@@ -95,9 +95,6 @@ export interface Skill {
   readonly description: Label;
   readonly active: boolean;
 }
-export interface Library {
-  readonly autoSearch: boolean;
-}
 
 export interface Snapshot {
   readonly version: typeof SNAPSHOT_VERSION;
@@ -110,7 +107,6 @@ export interface Snapshot {
   readonly skills: readonly Skill[];
   readonly context: ContextFill;
   readonly attachments: Count;
-  readonly library: Library;
   readonly think: ThinkMode;
 }
 
@@ -171,7 +167,6 @@ export interface ChatFacts {
   readonly activeSkills: ReadonlySet<string>;
   readonly usage: ContextUsage;
   readonly attachments: number;
-  readonly autoSearch: boolean;
   readonly think: ThinkMode;
 }
 
@@ -248,7 +243,6 @@ export function buildSnapshot(
     })),
     context: contextFill(facts.usage),
     attachments: clampCount(facts.attachments),
-    library: { autoSearch: facts.autoSearch },
     think: facts.think,
   };
 }
@@ -316,7 +310,6 @@ const snapshotDecoder: Decoder<Snapshot> = object({
   skills: array(object({ name: label, description: label, active: boolean })),
   context: contextDecoder,
   attachments: count,
-  library: object({ autoSearch: boolean }),
   think: literal("auto", "on", "off"),
 });
 

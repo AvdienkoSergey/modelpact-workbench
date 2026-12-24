@@ -4,7 +4,7 @@
  * Зачем: модель выбирает темы и порядок, а книги и страницы сверяет код: страница, которой нет в
  * книге, не попадёт к ученику.
  */
-import { slug } from "../kb/graph.js";
+import { slug } from "../kb/slug.js";
 import type { BookToc } from "../kb/toc.js";
 import { objectSchema } from "../tools/define.js";
 import type { NamedBook } from "./books.js";

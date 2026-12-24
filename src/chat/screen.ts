@@ -18,7 +18,6 @@ import {
   type Block,
   type Line,
   type Part,
-  type Report,
   type Span,
 } from "../ui/index.js";
 import { createInputReader } from "./input-reader.js";
@@ -58,7 +57,6 @@ export interface ChatScreen {
    */
   readonly aside: (...parts: Part[]) => void;
   /** Отчёт для модулей (review-note, граф): свои строки идут через тему, чужой вывод — как есть. */
-  readonly report: Report;
   /** Долгий шаг: `running` рисует строку по прошедшим секундам; без терминала строка не крутится. */
   readonly progress: (running: (seconds: number) => Line) => Progress;
   readonly isAnswering: () => boolean;
@@ -152,14 +150,6 @@ export function createChatScreen(
     };
     return { finish };
   };
-  const report: Report = {
-    say: line,
-    raw: (text) => {
-      if (!atLineStart) write("\n");
-      write(`${text}\n`);
-    },
-  };
-
   return {
     ask,
     askQuestion,
@@ -169,7 +159,6 @@ export function createChatScreen(
     show: printBlock,
     clear,
     aside,
-    report,
     progress,
     isAnswering: () => answering,
     startAnswering: () => void (answering = true),

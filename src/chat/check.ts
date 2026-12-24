@@ -46,7 +46,7 @@ export interface TurnFacts {
   readonly question: string;
   readonly tools: readonly ToolRun[];
   readonly fragments: readonly Fragment[];
-  /** Тексты вложений и фрагментов, отправленных через /use. */
+  /** Тексты вложений. */
   readonly attachments: readonly string[];
   /** Прошлые сообщения чата: число оттуда не выдумано («резистор от 9-вольтовой схемы, 330 Ом»). */
   readonly context: readonly string[];

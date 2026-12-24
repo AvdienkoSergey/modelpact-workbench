@@ -50,7 +50,7 @@ export const bookId = (file: string): string =>
     .split(/[-_ ]/)[0]!
     .toLowerCase();
 
-/** Как graph.norm, но ещё склеивает слова, перенесённые через дефис в конце строки, — так они выглядят в тексте страниц. */
+/** Как norm из slug.ts, но ещё склеивает слова, перенесённые через дефис в конце строки, — так они выглядят в тексте страниц. */
 const normalizePageText = (text: string): string =>
   text
     .toLowerCase()

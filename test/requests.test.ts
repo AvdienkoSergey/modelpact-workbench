@@ -247,7 +247,6 @@ const facts: ChatFacts = {
   activeSkills: new Set(),
   usage: { kind: "unknown" } as never,
   attachments: 0,
-  autoSearch: true,
   think: "off",
 };
 
