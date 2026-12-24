@@ -7,8 +7,13 @@
  * Как: пока программы нет, курс молчит, и чат работает как обычно. Реплику сначала видит сам предмет,
  * затем составитель программы, если есть черновик, затем наставник.
  */
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
+import {
+  findPaths,
+  inlineDocuments,
+  loadAttachment,
+} from "../chat/attachments.js";
 import { createCloud } from "../cloud.js";
 import { cloudSettings, config, HOME } from "../config.js";
 import { loadOrBuildTocs } from "../kb/graph-build.js";
@@ -40,7 +45,11 @@ import { createLessonAuthor } from "./lesson-author.js";
 import type { AskOwn } from "./local-first.js";
 import { askLocalModel } from "./local-model.js";
 import { readProgramSource } from "./program.js";
-import { createProgramAuthor, type ProgramAuthor } from "./program-author.js";
+import {
+  createProgramAuthor,
+  type ProgramAuthor,
+  type ProgramWish,
+} from "./program-author.js";
 import type { CourseBook } from "./program-plan.js";
 import type { Reading } from "./reading.js";
 import { withMarkdownNotes } from "./screen.js";
@@ -122,7 +131,7 @@ const buildHelp = (course: Course): HelpSection => ({
     ...course.help,
     {
       usage: "/course new <цель>",
-      text: "составить программу по книгам из library/: напишите, чему хотите научиться и что уже умеете",
+      text: "составить программу по книгам из library/: напишите, чему хотите научиться и что уже умеете;\nготовый план можно приложить: перетащите файл в окно после команды",
     },
     {
       usage: "/course edit <что>",
@@ -130,6 +139,20 @@ const buildHelp = (course: Course): HelpSection => ({
     },
   ],
 });
+
+/** План читает Claude, у него окно больше, чем у модели чата. */
+const MAX_PLAN_CHARS = 60_000;
+
+/** Просьба о программе вместе с файлами, которые в ней названы: готовый план удобнее приложить, чем пересказать. */
+async function readWish(line: string): Promise<ProgramWish> {
+  const { text, paths } = findPaths(line);
+  const attachments = await Promise.all(
+    paths.map((path) => loadAttachment(path, MAX_PLAN_CHARS)),
+  );
+  const names = paths.map((path) => `«${basename(path)}»`).join(", ");
+  const words = text === "" && names !== "" ? `пройти план ${names}` : text;
+  return { words, attached: inlineDocuments(attachments) };
+}
 
 /** `/course new …`, `edit …`, `drop` — о программе; остальное — о самом курсе. */
 const createCourseCommand = (
@@ -139,14 +162,14 @@ const createCourseCommand = (
 ): SubjectCommand => {
   const work: Work = { say: note, signal: null };
   return async (arg) => {
-    const [action = "", ...words] = arg.trim().split(/\s+/);
-    const wish = words.join(" ");
+    const [action = ""] = arg.trim().split(/\s+/);
+    const wish = arg.trim().slice(action.length).trim();
     switch (action) {
       case "new":
-        note(await author.start(wish, work));
+        note(await author.start(await readWish(wish), work));
         return;
       case "edit":
-        note(await author.edit(wish, work));
+        note(await author.edit(await readWish(wish), work));
         return;
       case "drop":
         note(await author.drop());

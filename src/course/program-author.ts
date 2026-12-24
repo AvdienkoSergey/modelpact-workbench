@@ -37,13 +37,21 @@ import {
 } from "./program-plan.js";
 import { listPages, parseReading, type Reading } from "./reading.js";
 
+/** О чём просит ученик. */
+export interface ProgramWish {
+  /** Его слова; у новой программы это цель, её видят и авторы уроков. */
+  readonly words: string;
+  /** Тексты приложенных файлов: составителю они нужны, а дальше живут в программе. */
+  readonly attached: string;
+}
+
 export interface ProgramAuthor {
   /** Черновик на экран; null — черновика нет. */
   readonly show: () => Promise<string | null>;
   /** Начать новую программу. */
-  readonly start: (goal: string, work: Work) => Promise<string>;
+  readonly start: (wish: ProgramWish, work: Work) => Promise<string>;
   /** Поправить готовую программу. */
-  readonly edit: (wish: string, work: Work) => Promise<string>;
+  readonly edit: (wish: ProgramWish, work: Work) => Promise<string>;
   /** Забыть черновик; готовая программа остаётся. */
   readonly drop: () => Promise<string>;
   /** Реплика о черновике; null — черновика нет. */
@@ -126,6 +134,7 @@ ${subjectRules}
 Программа
 - От простого к сложному: тема опирается только на то, что уже пройдено. Сначала то, без чего нельзя начать, и первый видимый результат как можно раньше: ученик бросит курс, где месяц одна теория.
 - Веди к цели ученика. Чего для неё не нужно, того в программе нет, даже если в книге это есть. Чего не хватает в книгах, скажи в reply, а не придумывай.
+- Ученик приложил готовый план — веди по нему: его порядок и цели важнее оглавлений книг. Назови в reply, какие его части книги не покрывают.
 - Одна тема — один урок: одна мысль и 8–30 страниц. Большую главу дели на несколько тем, мелочи объединяй. Обычно выходит от 10 до 30 тем в 3–7 блоках.
 - Чередуй теорию и практику: рядом с тем, почему так устроено, стоит то, где это можно собрать, измерить или решить.
 - Опасное ставь после темы о том, как делать это безопасно.
@@ -374,7 +383,7 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
         ? null
         : [formatSource(draft.source), DRAFT_HINT].join("\n\n");
     },
-    start: async (goal, work) => {
+    start: async ({ words: goal, attached }, work) => {
       if (goal === "")
         throw new Error(
           "напишите, чему хотите научиться и что уже умеете: /course new <цель>",
@@ -383,11 +392,12 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
         throw new Error(
           "программа курса уже есть: /course. Поправить её: /course edit <что поменять>",
         );
-      return discuss(goal, null, goal, work);
+      return discuss(goal, null, `${goal}${attached}`, work);
     },
-    edit: async (wish, work) => {
-      if (wish === "")
+    edit: async ({ words, attached }, work) => {
+      if (words === "")
         throw new Error("напишите, что поменять: /course edit <что поменять>");
+      const wish = `${words}${attached}`;
       const draft = await readDraft();
       if (draft !== null) return discuss(draft.goal, draft, wish, work);
       const source = await readProgramSource(desk.courseDir);

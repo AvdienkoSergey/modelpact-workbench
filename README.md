@@ -148,7 +148,7 @@ A full example is the electronics workshop the core was extracted from.
 
 Any workbench with books in `library/` can teach by a program:
 
-- `/course new <goal>`: Claude reads the tables of contents and proposes a program from simple to complex. Change it in plain words; "да" saves it to `course/program.json`. Code checks the pages against the books.
+- `/course new <goal>`: Claude reads the tables of contents and proposes a program from simple to complex. A ready plan can be attached: drag the file into the window after the command. Change the draft in plain words; "да" saves it to `course/program.json`. Code checks the pages against the books.
 - `/lesson`: the next lesson. If it does not exist yet, Claude writes it from the pages of the topic and the mistakes of past lessons, reviews it in a second pass and puts it into `course/lessons/`. This takes a few minutes.
 - From there it is an ordinary conversation: the teacher explains, asks and discusses the answers, while code keeps the order of steps, the test and the result. Progress is in `progress.json`, lesson notes are in `lesson-journal/`.
 - `/course` shows where you stopped, `/course edit <what>` changes the program. During a course `/help` is short; `/help all` shows every command.
