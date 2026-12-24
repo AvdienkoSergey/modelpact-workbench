@@ -166,10 +166,13 @@ async function loadImage(path: string): Promise<ImageAttachment> {
   };
 }
 
-async function loadDocument(path: string): Promise<DocumentAttachment> {
+async function loadDocument(
+  path: string,
+  maxChars: number,
+): Promise<DocumentAttachment> {
   const pages = await extractPages(path);
   const full = joinPages(pages);
-  const { text, isCut } = truncate(full, config.maxAttachChars);
+  const { text, isCut } = truncate(full, maxChars);
   return {
     kind: "text",
     path,
@@ -178,9 +181,13 @@ async function loadDocument(path: string): Promise<DocumentAttachment> {
   };
 }
 
-export async function loadAttachment(path: string): Promise<Attachment> {
+/** `maxChars` — сколько знаков текста взять: по умолчанию столько, сколько по силам модели чата. */
+export async function loadAttachment(
+  path: string,
+  maxChars: number = config.maxAttachChars,
+): Promise<Attachment> {
   if (isImage(path)) return loadImage(path);
-  if (isReadable(path)) return loadDocument(path);
+  if (isReadable(path)) return loadDocument(path, maxChars);
   throw new Error(
     `не умею читать ${basename(path)}: поддерживаются картинки, PDF и текстовые файлы`,
   );

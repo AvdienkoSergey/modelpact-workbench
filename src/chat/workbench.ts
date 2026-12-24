@@ -38,7 +38,12 @@ import {
 } from "./grade.js";
 import type { Hit, KnowledgeStore } from "../kb/store.js";
 import { CALCULATE_TOOL } from "../tools/calculate.js";
-import { makeToolGroups, makeTools, type ToolContext } from "../tools/index.js";
+import {
+  LOAD_SKILL_TOOL,
+  makeToolGroups,
+  makeTools,
+  type ToolContext,
+} from "../tools/index.js";
 import {
   estimateTokens,
   listSkills,
@@ -810,6 +815,8 @@ export class Workbench {
         required: [
           CALCULATE_TOOL,
           ...(isFileWriteRequest(question) ? FILE_TOOLS : []),
+          // О доступных навыках говорит инструкция: без инструмента их нечем подключить.
+          ...(this.#availableSkills().length > 0 ? [LOAD_SKILL_TOOL] : []),
         ],
         order: this.#makeTools().map((tool) => tool.name),
       });

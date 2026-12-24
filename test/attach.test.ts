@@ -242,6 +242,21 @@ test("from a goal to a lesson: a wrong page is fixed, the draft is discussed, th
   assert.match(await command("lesson", "1 reset"), /лягушки/);
 });
 
+test("a ready plan goes to the author from its file, the goal stays short", async () => {
+  const { prompts, command } = await openWorkshop([
+    plan("Вот.", TWO_TOPICS),
+    plan("Вот.", TWO_TOPICS),
+  ]);
+  const file = join(HOME, "мой план.md");
+  await writeFile(file, `Неделя 1: паяльник${".".repeat(20_000)}конец плана`);
+  await command("course", `new '${file}'`);
+  assert.match(prompts[0]!, /<цель ученика>\nпройти план «мой план\.md»\n</);
+  assert.match(
+    prompts[0]!,
+    /<реплика ученика>[\s\S]*Неделя 1: паяльник[\s\S]*конец плана/,
+  );
+});
+
 test("a program with a written lesson does not lose it when it is changed", async () => {
   const dir = await mkdtemp(join(HOME, "edit-"));
   await mkdir(join(dir, "lessons", "01-tok"), { recursive: true });
