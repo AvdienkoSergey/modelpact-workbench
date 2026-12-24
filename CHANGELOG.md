@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.1.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.0.0...v2.1.0) (2026-12-24)
+
+
+### Features
+
+* a task check has to reject a typical wrong solution ([d0a5c38](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d0a5c385ce7c4f960d0e1116daa6d15b79555ee9))
+* Claude writes lessons with experiments, the program runs them first ([af6a533](https://github.com/AvdienkoSergey/modelpact-workbench/commit/af6a533f73199dc5857a00cb072de8113edda9c4))
+* Claude writes lessons with experiments, the program runs them first ([8be1622](https://github.com/AvdienkoSergey/modelpact-workbench/commit/8be16228dcd2a131572e841f0871b2f13e01286d))
+
+
+### Bug Fixes
+
+* the reviewer reads a corrected lesson again, authors get no teacher rules ([b0bb0e4](https://github.com/AvdienkoSergey/modelpact-workbench/commit/b0bb0e4fecf3027255896acda55bca800fd38db6))
+
+
+### Refactoring
+
+* clean up what the removed commands left behind ([d1c469a](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d1c469aed22e61b6c4a19c29a473a74e71c524b2))
+* clean up what the removed commands left behind ([ec0179b](https://github.com/AvdienkoSergey/modelpact-workbench/commit/ec0179b60ae7d4b16a53e58130b7195be52d5efa))
+
 ## [2.0.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.35.0...v2.0.0) (2026-12-24)
 
 
