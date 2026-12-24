@@ -5,7 +5,8 @@
  * нельзя пройти, остановили бы ученика посреди урока.
  *
  * Как: урок проходится по порядку, как его пройдёт ученик. Проверка задания обязана не засчитать его до
- * решения и засчитать после. К предмету не привязано: что значит «выполнить», знает CourseLab.
+ * решения и засчитать после. Второй раз урок проходит ученик, который решает неверно: его решения проверка
+ * обязана отклонить. К предмету не привязано: что значит «выполнить», знает CourseLab.
  */
 import { describeError } from "../errors.js";
 import type { CourseLab } from "./course.js";
@@ -39,6 +40,7 @@ export interface LessonTrial {
 interface SolvedTask {
   readonly check: TaskCheck;
   readonly solution: string | null;
+  readonly wrong: string | null;
 }
 
 /** Одна проба; `where` — место в уроке, если она упадёт. */
@@ -139,6 +141,20 @@ async function trySolution(
   };
 }
 
+/** Неверное решение не засчитывается, даже если выполнилось без ошибки. */
+async function tryWrong(
+  lab: AuthoringLab,
+  { check, wrong }: SolvedTask,
+  where: string,
+): Promise<LessonTrial> {
+  if (check.kind !== "program" || wrong === null) return NOTHING_FOUND;
+  await lab.authoring.runSolution(wrong).catch(() => undefined);
+  const verdict = await lab.runCheck(check.code, wrong);
+  return verdict.kind === "done"
+    ? makeProblem(`${where}: проверка засчитывает неверное решение:\n${wrong}`)
+    : NOTHING_FOUND;
+}
+
 /** Всё, что в уроке можно выполнить, в том порядке, в каком это встретит ученик. */
 const listTrials = (
   lab: AuthoringLab,
@@ -190,6 +206,45 @@ const runTrial = ({ where, run }: NamedTrial): Promise<LessonTrial> =>
     makeProblem(`${where}: ${describeError(error)}`),
   );
 
+/** Те же опыты, но задания решены неверно. Чужие ошибки здесь не в счёт: опыт мог споткнуться о неверное решение. */
+async function tryMistakes(
+  lab: AuthoringLab,
+  { steps, test }: Lesson,
+  signal: AbortSignal | null,
+): Promise<readonly LessonTrial[]> {
+  const tryTask = (task: SolvedTask, where: string): Promise<LessonTrial> =>
+    runTrial({ where, run: () => tryWrong(lab, task, where) });
+
+  const trials: LessonTrial[] = [];
+  for (const [index, { parts, practice }] of steps.entries()) {
+    signal?.throwIfAborted();
+    for (const part of parts)
+      if (part.kind === "experiment")
+        await lab.runExperiment(part).catch(() => undefined);
+    trials.push(await tryTask(practice, `шаг ${index + 1}, практика`));
+  }
+  for (const [index, task] of test.tasks.entries())
+    trials.push(await tryTask(task, `задание ${index + 1}`));
+  return trials;
+}
+
+const hasMistakes = ({ steps, test }: Lesson): boolean =>
+  [...steps.map(({ practice }) => practice), ...test.tasks].some(
+    ({ wrong }) => wrong !== null,
+  );
+
+async function runAll(
+  trials: readonly NamedTrial[],
+  signal: AbortSignal | null,
+): Promise<readonly LessonTrial[]> {
+  const results: LessonTrial[] = [];
+  for (const trial of trials) {
+    signal?.throwIfAborted();
+    results.push(await runTrial(trial));
+  }
+  return results;
+}
+
 /** Готовит урок с чистого листа и проходит его целиком. Данные прошлого урока при этом заменяются. */
 export async function tryLesson(
   lab: AuthoringLab,
@@ -204,14 +259,15 @@ export async function tryLesson(
       return NOTHING_FOUND;
     },
   });
-  const trials = [prepared];
   // Без подготовки каждый опыт дал бы ту же ошибку ещё раз.
-  const steps = prepared.problems.length === 0 ? listTrials(lab, lesson) : [];
-  for (const step of steps) {
-    signal?.throwIfAborted();
-    trials.push(await runTrial(step));
+  const isPrepared = prepared.problems.length === 0;
+  const right = isPrepared ? await runAll(listTrials(lab, lesson), signal) : [];
+  const mistakes: LessonTrial[] = [];
+  if (isPrepared && hasMistakes(lesson)) {
+    await lab.prepare(lesson);
+    mistakes.push(...(await tryMistakes(lab, lesson, signal)));
   }
-  const trial = joinTrials(trials);
+  const trial = joinTrials([prepared, ...right, ...mistakes]);
   // Сервер мог выключиться посреди пробы: это не ошибка урока, и платить за его правку незачем.
   if (trial.problems.length > 0) await mustBeReady();
   return trial;

@@ -24,6 +24,7 @@ interface DraftTask {
   readonly check: DraftCheck;
   /** null — выполнить может только человек. */
   readonly solution: string | null;
+  readonly wrong: string | null;
 }
 
 interface DraftPitfall {
@@ -81,7 +82,7 @@ function buildLessonSchema(hasLab: boolean): JsonSchema {
   const task = requireAll({
     text: TEXT,
     accept: TEXT,
-    ...(hasLab ? { check: TEXT, solution: TEXT } : {}),
+    ...(hasLab ? { check: TEXT, solution: TEXT, wrong: TEXT } : {}),
   });
   const pitfall = requireAll({
     belief: TEXT,
@@ -166,6 +167,7 @@ function parseTask(value: unknown, where: string): DraftTask {
     text: parseProse(task.text, `${where}.text`),
     check: parseCheck(task, where),
     solution: parseOptional(task.solution, `${where}.solution`),
+    wrong: parseOptional(task.wrong, `${where}.wrong`),
   };
 }
 
@@ -235,12 +237,13 @@ const formatPitfall = ({ belief, fact, proof }: DraftPitfall): string =>
       : [`  Опыт: ${proof.query}`, `  Видно: ${proof.shows}`]),
   ].join("\n");
 
-const formatPractice = ({ text, check, solution }: DraftTask): string =>
+const formatPractice = ({ text, check, solution, wrong }: DraftTask): string =>
   [
     check.kind === "said"
       ? `${text}\n${check.accept}`
       : `${text}\n\n${formatCode(check.code, "check")}`,
     ...(solution === null ? [] : [formatCode(solution, "solution")]),
+    ...(wrong === null ? [] : [formatCode(wrong, "wrong")]),
   ].join("\n\n");
 
 const formatStep = (step: DraftStep, index: number): string =>
@@ -263,10 +266,11 @@ export const formatLessonText = ({
 }: LessonDraft): string =>
   `${[`Цель: ${goal.replace(/^Цель:\s*/i, "")}`, context, ...steps.map(formatStep)].join("\n\n")}\n`;
 
-const formatTask = ({ text, check, solution }: DraftTask): object => ({
+const formatTask = ({ text, check, solution, wrong }: DraftTask): object => ({
   text,
   ...(check.kind === "said" ? { accept: check.accept } : { check: check.code }),
   ...(solution === null ? {} : { solution }),
+  ...(wrong === null ? {} : { wrong }),
 });
 
 /** test.json. */

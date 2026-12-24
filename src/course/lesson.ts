@@ -17,6 +17,8 @@ export interface LessonTask {
   readonly check: TaskCheck;
   /** Решение для пробы урока, ученику не показывается. null — его может выполнить только человек. */
   readonly solution: string | null;
+  /** Типичное неверное решение: проверка обязана его не засчитать. */
+  readonly wrong: string | null;
 }
 
 export interface LessonQuestion {
@@ -54,11 +56,16 @@ function parseTask(value: unknown, where: string): LessonTask {
           parseText(task.accept, `${where}.accept`),
           `${where}.accept`,
         );
-  const solution =
-    task.solution === undefined
+  const parseCode = (field: "solution" | "wrong"): string | null =>
+    task[field] === undefined
       ? null
-      : parseText(task.solution, `${where}.solution`);
-  return { text, check, solution };
+      : parseText(task[field], `${where}.${field}`);
+  return {
+    text,
+    check,
+    solution: parseCode("solution"),
+    wrong: parseCode("wrong"),
+  };
 }
 
 function parseQuestion(

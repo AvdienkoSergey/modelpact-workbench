@@ -162,7 +162,7 @@ A subject that runs experiments and checks tasks itself (databases, code) passes
 - `mustBeReady`: throws with a hint when experiments cannot run now (the server is down), so Claude is not called;
 - `runSolution`: run a solution the way the learner would.
 
-Before a lesson is saved, the program goes through all of it: every experiment has to give what was promised, and a task check has to reject the task before the solution and accept it after. Claude fixes what does not hold, up to three attempts, and the reviewer sees the real results. The trial runs where the lesson does, so it replaces the data of the previous lesson. Without `authoring` lessons are written in advance by hand.
+Before a lesson is saved, the program goes through all of it: every experiment has to give what was promised, and a task check has to reject the task before the solution and with a typical mistake, and accept the right solution. Claude fixes what does not hold, up to three attempts, and the reviewer sees the real results. The trial runs where the lesson does, so it replaces the data of the previous lesson. Without `authoring` lessons are written in advance by hand.
 
 ## Settings files
 

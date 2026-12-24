@@ -59,8 +59,8 @@ const buildLabRules = (labRules: string): string => `
 - setup: код, который до урока создаёт всё, на чём стоят опыты и задания, включая данные для лабораторной. Программа начинает с пустого места, от прошлых уроков ничего не осталось.
 - Опыты стоят прямо в explanation, 1–3 на шаг: блок \`\`\`язык, код, \`\`\`, каждая ограда на своей строке. Программа выполнит опыт и покажет под ним настоящий результат, поэтому сам результат не пиши. Объясни, на что в нём смотреть. Чисел, которых ты не можешь знать до запуска, не называй: результаты тебе пришлют, тогда и сверишь.
 - Опыт, который должен закончиться ошибкой, называет её код: \`\`\`язык error=КОД.
-- check: код проверки задания. До решения он не должен засчитывать, с любым верным решением должен. Проверяй результат, а не то, какими словами он получен, и назови в text все имена, которые проверяешь. solution — одно верное решение, его ученик не видит.
-- Проверяй программой всё, что она может проверить: тогда accept пустой. Иначе check пустой, а accept заполнен; если к такому заданию есть код, дай его в solution, программа покажет тебе результат.
+- check: код проверки задания. До решения он не должен засчитывать, с любым верным решением должен. Проверяй результат, а не то, какими словами он получен, и назови в text все имена, которые проверяешь. solution — одно верное решение. wrong — решение ученика, который упустил именно то, чему учит задание: забыл условие, порядок, один из случаев; оно выполняется без ошибки, но check его не засчитывает. Ни того, ни другого ученик не видит.
+- Проверяй программой всё, что она может проверить: тогда accept пустой. Иначе check пустой, а accept заполнен; если к такому заданию есть код, дай его в solution, программа покажет тебе результат, а wrong оставь пустым.
 - В pitfalls поле experiment — короткий опыт одной строкой, который доказывает fact, а shows — кусочек его результата, буква в букву. Не доказать опытом — оба поля пустые.
 - Программа пройдёт урок по порядку: setup, затем в каждом шаге опыты, подводные камни, практика с решением, в конце лабораторная. Изменения опытов остаются до конца урока. Ученик решит практику по-своему или пропустит её, поэтому следующие шаги на его решение не опираются.
 
@@ -171,15 +171,32 @@ function findPageProblem(pages: string, topic: Topic): readonly string[] {
   ];
 }
 
+/** Проверку, которую не пробовали обмануть, проходит и тот, кто не понял урок. */
+function findUntestedChecks({ steps, tasks }: LessonDraft): readonly string[] {
+  const named = [
+    ...steps.map(({ practice }, index) => ({
+      task: practice,
+      where: `шаг ${index + 1}, практика`,
+    })),
+    ...tasks.map((task, index) => ({ task, where: `задание ${index + 1}` })),
+  ];
+  return named.flatMap(({ task, where }) =>
+    task.check.kind === "program" && task.wrong === null
+      ? [`${where}: к проверке программой нужно неверное решение, wrong`]
+      : [],
+  );
+}
+
 /** Что в уроке не читается программой или ссылается не туда; пусто — годится. */
 function findFormProblems(
   draft: LessonDraft,
   topic: Topic,
   hasLab: boolean,
 ): readonly string[] {
-  const pages = draft.steps.flatMap((step) =>
-    findPageProblem(step.pages, topic),
-  );
+  const fields = [
+    ...draft.steps.flatMap((step) => findPageProblem(step.pages, topic)),
+    ...findUntestedChecks(draft),
+  ];
   try {
     const { steps } = parseLessonText(formatLessonText(draft));
     parseLessonTest(formatLessonTest(draft), steps.length);
@@ -188,9 +205,9 @@ function findFormProblems(
         ? [`шаг «${title}»: блоки \`\`\` в объяснении не нужны`]
         : [],
     );
-    return [...pages, ...experiments];
+    return [...fields, ...experiments];
   } catch (error) {
-    return [...pages, error instanceof Error ? error.message : String(error)];
+    return [...fields, error instanceof Error ? error.message : String(error)];
   }
 }
 

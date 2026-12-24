@@ -307,10 +307,13 @@ test("the subject's own commands and answers come first", async () => {
 
 /** Урок с опытами: язык `set` записывает «имя=значение», проверка спрашивает, есть ли такая запись. */
 const labLesson = (
-  changes: { experiment?: string; solution?: string } = {},
+  changes: { experiment?: string; solution?: string; wrong?: string } = {},
 ) => {
-  const { experiment = "set\n# не заголовок\nток=20", solution = "лампа=да" } =
-    changes;
+  const {
+    experiment = "set\n# не заголовок\nток=20",
+    solution = "лампа=да",
+    wrong = "лампа=тусклая",
+  } = changes;
   const base = lesson("Платт, стр. 10–12");
   return {
     ...base,
@@ -324,6 +327,7 @@ const labLesson = (
           accept: "",
           check: "лампа=да",
           solution,
+          wrong,
         },
         pitfalls: [
           {
@@ -341,12 +345,14 @@ const labLesson = (
         accept: "",
         check: "лампа=нет",
         solution: "лампа=нет",
+        wrong: "лампа=да",
       },
       {
         text: "Расскажите.",
         accept: "Оценить: есть почему.",
         check: "",
         solution: "",
+        wrong: "",
       },
     ],
   };
@@ -433,6 +439,22 @@ test("a lesson with experiments: the program runs it, the author fixes what fail
     await command("next"),
     /# не заголовок\nток=20[\s\S]*записано: ток=20/,
   );
+});
+
+test("a check that accepts a typical mistake goes back to the author", async () => {
+  const { prompts, command } = await openLabWorkshop(
+    [
+      labLesson({ wrong: "" }),
+      labLesson({ wrong: "искра=1\nлампа=да" }),
+      labLesson(),
+      { problems: [] },
+    ],
+    makeLab().lab,
+  );
+  await command("lesson");
+  const [untested, accepted] = prompts.slice(-3);
+  assert.match(untested!, /шаг 1, практика: .* нужно неверное решение/);
+  assert.match(accepted!, /засчитывает неверное решение:[\s\S]*искра/);
 });
 
 test("a lesson that never works is not saved, and an unready lab costs no request", async () => {
