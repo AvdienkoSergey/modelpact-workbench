@@ -209,6 +209,7 @@ test("from a goal to a lesson: a wrong page is fixed, the draft is discussed, th
     lesson("Платт, стр. 10–12"),
     { problems: ["Шаг 1: ток не 20 мА"] },
     lesson("Платт, стр. 10–12"),
+    { problems: [] },
   ]);
 
   const draft = await command("course", "new собрать усилитель, я новичок");

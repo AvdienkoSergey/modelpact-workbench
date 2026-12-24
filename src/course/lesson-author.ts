@@ -6,7 +6,7 @@
  *
  * Как: Claude пишет урок по тексту страниц, код проверяет форму и страницы, а где предмет ставит опыты
  * программой, выполняет их все. Затем Claude в новом разговоре ищет ошибки, как рецензент: он видит
- * настоящие результаты опытов. Урок исправляется один раз. На место урок попадает целиком:
+ * настоящие результаты опытов. Исправленный урок он читает ещё раз. На место урок попадает целиком:
  * прерванная работа не оставит половину.
  */
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
@@ -205,13 +205,16 @@ function parseReview(value: unknown): readonly string[] {
   return problems.map((problem) => parseText(problem, "problems"));
 }
 
-const LAB_REVIEW = `
+const buildLabReview = (labRules: string): string => `
 - Опыты: программа уже выполнила их, настоящие результаты даны. Сходятся ли с ними объяснение, ответы, практика и подводные камни, видно ли в результате то, о чём говорит текст.
-- Проверки: не откажет ли check верному решению, записанному иначе, и названо ли в задании всё, что он требует.`;
+- Проверки: не откажет ли check верному решению, записанному иначе, и названо ли в задании всё, что он требует.
+
+Как устроены опыты и проверки в этом предмете
+${labRules}`;
 
 const buildReviewSystem = (
   subjectRules: string,
-  hasLab: boolean,
+  lab: AuthoringLab | null,
 ): string => `Ты рецензируешь урок до того, как его увидит ученик. Ты его не писал и ищешь только настоящие ошибки.
 
 О предмете
@@ -223,11 +226,12 @@ ${subjectRules}
 - Безопасность: нет ли в практике опасного без предупреждения.
 - Вопросы проверки: верен ли вариант correct и нет ли второго верного.
 - Противоречия: не запрещает ли один шаг то, что разрешает другой, и нельзя ли понять совет неверно.
-- Выполнимость: хватит ли ученику того, что он прочитал и что у него есть.${hasLab ? LAB_REVIEW : ""}
+- Выполнимость: хватит ли ученику того, что он прочитал и что у него есть.${lab === null ? "" : buildLabReview(lab.authoring.rules)}
 
 В problems по одной ошибке в строке: где она, что не так и как правильно. Стиль и вкус не трогай. Ошибок нет — пустой список.`;
 
 const MAX_ATTEMPTS = 3;
+const MAX_REVIEWS = 2;
 
 /** Урок, который читается и проходится, и что вышло в его опытах. */
 interface WorkingLesson {
@@ -244,7 +248,7 @@ export function createLessonAuthor(desk: LessonDesk): WriteLesson {
   const { subjectRules, lab } = desk;
   const hasLab = lab !== null;
   const system = buildSystem(subjectRules, lab);
-  const reviewSystem = buildReviewSystem(subjectRules, hasLab);
+  const reviewSystem = buildReviewSystem(subjectRules, lab);
 
   const askDraft = (
     prompt: string,
@@ -312,6 +316,28 @@ export function createLessonAuthor(desk: LessonDesk): WriteLesson {
       signal,
     );
 
+  /** Исправленное рецензент читает ещё раз: правка могла переписать задание целиком. */
+  const fixUntilApproved = async (
+    prompt: string,
+    first: WorkingLesson,
+    order: LessonOrder,
+    work: Work,
+  ): Promise<WorkingLesson> => {
+    let lesson = first;
+    for (let round = 1; round <= MAX_REVIEWS; round++) {
+      work.say("Claude проверяет урок");
+      const problems = await review(prompt, lesson, work.signal);
+      if (problems.length === 0) break;
+
+      work.say(`Claude исправляет урок, замечаний: ${problems.length}`);
+      const material = prompt + formatOutputs(lesson.outputs);
+      const fixPrompt = buildFixPrompt(material, lesson.draft, problems);
+      const fixed = await askDraft(fixPrompt, work.signal);
+      lesson = await fixUntilWorks(prompt, fixed, order, work);
+    }
+    return lesson;
+  };
+
   const saveLesson = (
     { program, topic }: LessonOrder,
     { draft }: WorkingLesson,
@@ -340,19 +366,10 @@ export function createLessonAuthor(desk: LessonDesk): WriteLesson {
     const written = await askDraft(prompt, signal);
     const working = await fixUntilWorks(prompt, written, order, work);
 
-    say("Claude проверяет урок");
-    const problems = await review(prompt, working, signal);
-    if (problems.length === 0) {
-      await saveLesson(order, working);
-      return;
-    }
-
-    say(`Claude исправляет урок, замечаний: ${problems.length}`);
-    const outputs = formatOutputs(working.outputs);
-    const fixPrompt = buildFixPrompt(prompt + outputs, working.draft, problems);
-    const fixed = await askDraft(fixPrompt, signal);
-    const lesson = await fixUntilWorks(prompt, fixed, order, work);
-    await saveLesson(order, lesson);
+    await saveLesson(
+      order,
+      await fixUntilApproved(prompt, working, order, work),
+    );
   };
 }
 

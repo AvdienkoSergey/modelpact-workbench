@@ -228,7 +228,8 @@ export function attachCourse(
     ask: models.author,
   });
   const writeLesson = createLessonAuthor({
-    subjectRules: teacherRules,
+    // Правила наставника говорят и о его собственных опытах, а они устроены иначе, чем опыты урока.
+    subjectRules: lab === undefined ? teacherRules : buildTeacherRules(subject),
     readPages,
     ask: models.author,
     lab: lab !== undefined && canAuthor(lab) ? lab : null,
