@@ -66,6 +66,8 @@ export interface ProgramDesk {
   /** Текст страниц, не длиннее `maxChars`. */
   readonly readPages: (reading: Reading, maxChars: number) => string;
   readonly ask: AskExpert;
+  /** Убирает прежний курс целиком и говорит куда. */
+  readonly archiveCourse: () => Promise<string>;
 }
 
 interface Exchange {
@@ -77,6 +79,8 @@ interface Draft {
   readonly goal: string;
   readonly talk: readonly Exchange[];
   readonly source: ProgramSource;
+  /** Займёт место прежнего курса, а не правит его. */
+  readonly replaces: boolean;
 }
 
 /** Что ответил составитель: `plan` null — программа не изменилась. */
@@ -121,6 +125,8 @@ function parseDraft(text: string): Draft {
     goal: parseText(draft.goal, "goal"),
     talk: parseList(draft.talk, "talk", parseExchange),
     source: parseProgramSource(draft.source),
+    // В черновиках прежних версий поля нет: тогда новая программа начиналась только на пустом месте.
+    replaces: draft.replaces === true,
   };
 }
 
@@ -259,6 +265,14 @@ const PLAIN_YES = /^(?:да|ок|окей|подходит|хорошо|согл
 const DRAFT_HINT =
   "Программа вам подходит? Напишите «да» или что поменять. Отложить её: `/course drop`.";
 
+const REPLACE_HINT =
+  "Сейчас у вас другая программа. Если напишете «да», она, её уроки и прогресс уйдут в архив, а новая начнётся с первого урока.";
+
+const describeDraft = ({ source, replaces }: Draft): string =>
+  [formatSource(source), ...(replaces ? [REPLACE_HINT] : []), DRAFT_HINT].join(
+    "\n\n",
+  );
+
 export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
   const draftFile = join(desk.courseDir, "draft.json");
 
@@ -335,7 +349,7 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
 
   /** Один обмен репликами: новый черновик сохранён, `text` — что показать. */
   const discuss = async (
-    goal: string,
+    { goal, replaces }: Pick<Draft, "goal" | "replaces">,
     draft: Draft | null,
     message: string,
     work: Work,
@@ -345,9 +359,9 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
       throw new Error(
         "в library/ нет книг с оглавлением, программу составлять не по чему. Добавить книгу: wb add <pdf>",
       );
-    const written = await listWrittenTopics(
-      await readProgramSource(desk.courseDir),
-    );
+    const written = replaces
+      ? []
+      : await listWrittenTopics(await readProgramSource(desk.courseDir));
     work.say("Claude составляет программу по оглавлениям, это несколько минут");
     const prompt = buildPrompt(books, goal, draft, message);
     const answer =
@@ -365,46 +379,45 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
     if (source === undefined)
       throw new Error("программы в ответе нет, повторите");
     const talk = [...(draft?.talk ?? []), { message, reply: answer.reply }];
-    await saveDraft({ goal, talk, source });
-    const shown = answer.plan === null ? [] : [formatSource(source)];
-    return [answer.reply, ...shown, DRAFT_HINT].join("\n\n");
+    const changed: Draft = { goal, talk, source, replaces };
+    await saveDraft(changed);
+    const shown = answer.plan === null ? DRAFT_HINT : describeDraft(changed);
+    return `${answer.reply}\n\n${shown}`;
   };
 
   const acceptDraft = async (draft: Draft): Promise<string> => {
+    const archive = draft.replaces ? await desk.archiveCourse() : null;
     await saveProgramSource(desk.courseDir, draft.source);
     await rm(draftFile, { force: true });
-    return "Программа сохранена, посмотреть её: `/course`. Начать урок: `/lesson`.";
+    const moved = archive === null ? "" : ` Прежний курс лежит в ${archive}.`;
+    return `Программа сохранена, посмотреть её: \`/course\`. Начать урок: \`/lesson\`.${moved}`;
   };
 
   return {
     show: async () => {
       const draft = await readDraft();
-      return draft === null
-        ? null
-        : [formatSource(draft.source), DRAFT_HINT].join("\n\n");
+      return draft === null ? null : describeDraft(draft);
     },
     start: async ({ words: goal, attached }, work) => {
       if (goal === "")
         throw new Error(
           "напишите, чему хотите научиться и что уже умеете: /course new <цель>",
         );
-      if ((await readProgramSource(desk.courseDir)) !== null)
-        throw new Error(
-          "программа курса уже есть: /course. Поправить её: /course edit <что поменять>",
-        );
-      return discuss(goal, null, `${goal}${attached}`, work);
+      const replaces = (await readProgramSource(desk.courseDir)) !== null;
+      return discuss({ goal, replaces }, null, `${goal}${attached}`, work);
     },
     edit: async ({ words, attached }, work) => {
       if (words === "")
         throw new Error("напишите, что поменять: /course edit <что поменять>");
       const wish = `${words}${attached}`;
       const draft = await readDraft();
-      if (draft !== null) return discuss(draft.goal, draft, wish, work);
+      if (draft !== null) return discuss(draft, draft, wish, work);
       const source = await readProgramSource(desk.courseDir);
       if (source === null)
         throw new Error("программы ещё нет. Составить: /course new <цель>");
       const goal = source.goal ?? source.title;
-      return discuss(goal, { goal, talk: [], source }, wish, work);
+      const current: Draft = { goal, talk: [], source, replaces: false };
+      return discuss(current, current, wish, work);
     },
     drop: async () => {
       const draft = await readDraft();
@@ -419,7 +432,7 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
       if (PLAIN_YES.test(message))
         return { text: await acceptDraft(draft), by: "программа" };
       const work: Work = { say: showWaiting, signal };
-      const text = await discuss(draft.goal, draft, message, work);
+      const text = await discuss(draft, draft, message, work);
       return { text, by: "Claude, составитель программы" };
     },
   };
