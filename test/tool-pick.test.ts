@@ -5,7 +5,7 @@
  * хуже, не получит калькулятор, который нужен, и посчитает в уме.
  */
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -138,4 +138,22 @@ test("the chat sends only the tools picked for the question", async () => {
   const nextSent = (next.tools ?? []).map((tool) => tool.function.name);
   assert.ok(nextSent.includes("voltage_divider"), nextSent.join(", "));
   bench.close();
+
+  // Инструкция называет навыки, поэтому подключить их можно в любом ходе.
+  const { SKILLS_DIR } = await import("../src/skills.js");
+  await mkdir(SKILLS_DIR, { recursive: true });
+  await writeFile(
+    join(SKILLS_DIR, "конспекты.md"),
+    "---\nname: конспекты\ndescription: как сжимать\n---\nСожми.\n",
+  );
+  const skilled = new Workbench(
+    { stats: () => ({ chunks: 0 }) } as never,
+    io,
+    subject,
+  );
+  assert.equal(await skilled.start(), null);
+  await skilled.ask("Делитель напряжения?", () => {}, signal);
+  assert.ok(skilled.toolNames().includes("load_skill"));
+  assert.ok(!sent.includes("load_skill"));
+  skilled.close();
 });

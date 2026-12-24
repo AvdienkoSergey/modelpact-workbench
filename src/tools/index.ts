@@ -106,6 +106,9 @@ function pickPageRange(
 
 // ── Инструменты ────────────────────────────────────────────────────────────
 
+/** Инструмент, которым модель подключает навык из списка в инструкции. */
+export const LOAD_SKILL_TOOL = "load_skill";
+
 /** Инструменты ядра (библиотека, проекты) и предмета (калькуляторы и т. п.) порознь. */
 export interface ToolGroups {
   readonly core: Tool[];
@@ -246,7 +249,7 @@ function libraryTools(ctx: ToolContext): ToolSpec[] {
       },
     ),
     tool(
-      "load_skill",
+      LOAD_SKILL_TOOL,
       "Подключить навык (правила человека по теме) из списка навыков в инструкции. Вызывай, когда вопрос по теме навыка, до ответа.",
       schema({ properties: { name: { type: "string" } }, required: ["name"] }),
       (args) => {
