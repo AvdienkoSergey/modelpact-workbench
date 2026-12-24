@@ -327,6 +327,19 @@ function describeTurns(note: Note, path: string): readonly Line[] {
   ];
 }
 
+/** Дописать ли новые ходы в открытый конспект: только по ясному «да». null — ввод закончился, тогда да. */
+export async function askToAppend(
+  ask: ChatContext["screen"]["ask"],
+  turns: number,
+  place: string,
+): Promise<boolean> {
+  const count = plural(turns, ["новый ход", "новых хода", "новых ходов"]);
+  const reply = await ask(
+    warn(`не сохранено: ${count} — дописать в ${place}? [y/N] `),
+  );
+  return reply === null || /^(y|yes|д|да)$/i.test(reply.trim());
+}
+
 /** Разговор начался или сменился: курс решает, продолжается ли в нём урок, и говорит об этом. */
 export async function followTalk(
   { course, screen }: Pick<ChatContext, "course" | "screen">,

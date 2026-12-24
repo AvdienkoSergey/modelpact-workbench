@@ -10,7 +10,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { askNoteTitle } from "../src/commands/chat.js";
+import { askNoteTitle, askToAppend } from "../src/commands/chat.js";
 import {
   backupNote,
   dropBackup,
@@ -301,4 +301,12 @@ test("a note keeps the lesson it was written in, an ordinary note has none", asy
   assert.equal(findNoteLesson(note), "02-diod");
   assert.equal(note.header.match(/wb:lesson/g)?.length, 1);
   assert.equal(note.blocks.length, 4);
+});
+
+test("leaving a chat adds nothing to the open note unless the person says yes or the input is over", async () => {
+  const answers = ["", "n", "нет", "/q", "y", "Да", null];
+  const wanted: boolean[] = [];
+  for (const reply of answers)
+    wanted.push(await askToAppend(async () => reply, 2, "journal/a.md"));
+  assert.deepEqual(wanted, [false, false, false, false, true, true, true]);
 });
