@@ -136,6 +136,17 @@ export type StartTeacher = (
 /** Чем сортировать реплики вне урока; null — все они для наставника. */
 export type StartSorting = ((turn: SubjectTurn) => AskOwn) | null;
 
+/** Открытый конспект: с какого он урока; null — без урока. */
+export interface TalkNote {
+  readonly lesson: string | null;
+}
+
+/** О чём идёт разговор. `undecided` — ещё ничего не сказано: урок, если он открыт, продолжится. */
+type Talk =
+  | { readonly kind: "undecided" }
+  | { readonly kind: "lesson"; readonly id: string }
+  | { readonly kind: "other" };
+
 export interface Course {
   readonly commands: (
     ctx: SubjectCommandContext,
@@ -147,6 +158,13 @@ export interface Course {
     command: string,
     output: string,
   ) => Promise<string | null>;
+  /**
+   * Разговор начался или сменился: новый чат (null) продолжает открытый урок, конспект — только если
+   * он с этого урока, иначе урок на паузе. Возвращает, что сказать ученику; null — урок не открыт.
+   */
+  readonly followTalk: (note: TalkNote | null) => Promise<string | null>;
+  /** id урока, на котором идёт разговор: им помечается конспект. null — разговор не об уроке. */
+  readonly findTalkLesson: () => string | null;
   readonly help: readonly HelpRow[];
 }
 
@@ -171,6 +189,14 @@ export function createCourse(
   startTeacher: StartTeacher,
   startSorting: StartSorting,
 ): Course {
+  let talk: Talk = { kind: "undecided" };
+
+  /** Разговор теперь об уроке, а команды человека работают с его данными. */
+  const enterLesson = (id: string): void => {
+    talk = { kind: "lesson", id };
+    subject.enter();
+  };
+
   const readState = async (): Promise<CourseState> => ({
     program: await readProgram(files.courseDir),
     progress: await readProgress(files.progressFile),
@@ -278,7 +304,7 @@ export function createCourse(
     await ensureWritten(state, topic, work);
     const lesson = await readLesson(state.program.lessonsDir, topic.id);
     await subject.prepare(lesson);
-    subject.enter();
+    enterLesson(topic.id);
     const open: OpenLesson = {
       id: topic.id,
       stage: FIRST_STAGE,
@@ -300,7 +326,7 @@ export function createCourse(
     const active = resumed
       ? await mustFindActive()
       : await openLesson(topic, state, { say: ctx.note, signal: null });
-    subject.enter();
+    enterLesson(topic.id);
     ctx.note(`${introduceLesson(active, resumed)}\n\n${showStage(active)}`);
   };
 
@@ -473,7 +499,7 @@ export function createCourse(
     turn: SubjectTurn,
     message: string,
   ): Promise<SubjectReply> => {
-    subject.enter();
+    enterLesson(opened.topic.id);
     const { active, checks } = await runStageChecks(opened, message);
     const { program, topic, lesson, open } = active;
     const next = isStepStage(open.stage)
@@ -555,6 +581,11 @@ export function createCourse(
     topic: Topic,
     { showWaiting, signal }: SubjectTurn,
   ): Promise<string> => {
+    if (state.progress.open?.id === topic.id) {
+      const paused = await mustFindActive();
+      enterLesson(topic.id);
+      return joinParts(introduceLesson(paused, true), showStage(paused));
+    }
     const work: Work = { say: showWaiting, signal };
     const opened = await openLesson(topic, state, work);
     return joinParts(introduceLesson(opened, false), showStage(opened));
@@ -565,8 +596,7 @@ export function createCourse(
     turn: SubjectTurn,
     message: string,
   ): Promise<SubjectReply | null> => {
-    const { program, progress } = state;
-    const next = findNextTopic(program, progress);
+    const next = findTopicToStudy(state);
     const kind =
       startSorting === null
         ? "hard"
@@ -621,7 +651,8 @@ export function createCourse(
     const message = [turn.question, ...turn.attachments].join("\n\n");
     const state = await readState();
     const active = await findActive(state);
-    if (active === null) return talkBetweenLessons(state, turn, message);
+    if (active === null || talk.kind === "other")
+      return talkBetweenLessons(state, turn, message);
     const answers =
       active.open.stage.kind === "test"
         ? parseAnswers(message, active.lesson.test.questions)
@@ -653,6 +684,7 @@ export function createCourse(
     command: string,
     output: string,
   ): Promise<string | null> => {
+    if (talk.kind === "other") return null;
     const opened = await findActive(await readState());
     if (opened === null) return null;
     await log(opened, { kind: "run", command, output });
@@ -670,9 +702,22 @@ export function createCourse(
     );
   };
 
+  const followTalk = async (note: TalkNote | null): Promise<string | null> => {
+    // Отметка прежнего урока не должна попасть в конспект, который открыли после него.
+    talk = { kind: note === null ? "undecided" : "other" };
+    const active = await findActive(await readState());
+    if (active === null) return null;
+    const { program, topic, lesson, open } = active;
+    const name = `урок ${findNumber(program, topic)} «${topic.title}»`;
+    if (note !== null && note.lesson !== topic.id)
+      return `У этого конспекта нет отметки открытого урока, поэтому ${name} на паузе. Вернуться к нему: /lesson`;
+    enterLesson(topic.id);
+    return `Идёт ${name}. ${describeStage(lesson, open.stage)}. Отвечайте прямо здесь, а задание ещё раз покажет /step`;
+  };
+
   const goNext = async (ctx: SubjectCommandContext): Promise<void> => {
     const active = await mustFindActive();
-    subject.enter();
+    enterLesson(active.topic.id);
     const { stage } = active.open;
     if (!isStepStage(stage))
       throw new Error(
@@ -731,7 +776,7 @@ export function createCourse(
     const active = await mustFindActive();
     if (active.open.stage.kind === "lab")
       throw new Error("вопросы уже сданы, осталась лабораторная: /step");
-    subject.enter();
+    enterLesson(active.topic.id);
     const testing =
       active.open.stage.kind === "test"
         ? active
@@ -748,6 +793,8 @@ export function createCourse(
   return {
     respond,
     recordRun,
+    followTalk,
+    findTalkLesson: () => (talk.kind === "lesson" ? talk.id : null),
     commands: (ctx) => ({
       course: async (arg) => {
         const state = await readState();
@@ -804,6 +851,11 @@ export function createCourse(
     ],
   };
 }
+
+/** Урок на паузе важнее следующего: открыть другой значило бы потерять в нём место. */
+const findTopicToStudy = ({ program, progress }: CourseState): Topic | null =>
+  program.topics.find(({ id }) => id === progress.open?.id) ??
+  findNextTopic(program, progress);
 
 const joinParts = (...parts: readonly string[]): string =>
   parts.filter((part) => part !== "").join("\n\n");

@@ -10,7 +10,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { askNoteTitle } from "../src/commands/chat.js";
+import { askNoteTitle, askToAppend } from "../src/commands/chat.js";
 import {
   backupNote,
   dropBackup,
@@ -23,6 +23,9 @@ import {
   renderNote,
   replaceWithSummary,
   restoreBackup,
+  appendToNote,
+  findNoteLesson,
+  readNote,
   suggestNoteTitle,
   toScreenText,
   formatSpan,
@@ -275,4 +278,35 @@ test("the title of a note is the person's answer, and Enter takes the suggestion
   assert.equal(await answer("  Мой конспект "), "Мой конспект");
   assert.equal(await answer(""), "Закон Ома");
   assert.equal(await answer(null), "Закон Ома");
+});
+
+test("a note keeps the lesson it was written in, an ordinary note has none", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "note-lesson-")), "note.md");
+  await writeFile(path, "# Диод\n\n_создан сегодня_\n");
+  const append = (lesson: string | null) =>
+    appendToNote(
+      path,
+      [{ role: "user", content: "вопрос" }],
+      [],
+      undefined,
+      lesson,
+    );
+
+  await append(null);
+  assert.equal(findNoteLesson(await readNote(path)), null);
+  await append("01-tok");
+  await append("02-diod");
+  await append(null);
+  const note = await readNote(path);
+  assert.equal(findNoteLesson(note), "02-diod");
+  assert.equal(note.header.match(/wb:lesson/g)?.length, 1);
+  assert.equal(note.blocks.length, 4);
+});
+
+test("leaving a chat adds nothing to the open note unless the person says yes or the input is over", async () => {
+  const answers = ["", "n", "нет", "/q", "y", "Да", null];
+  const wanted: boolean[] = [];
+  for (const reply of answers)
+    wanted.push(await askToAppend(async () => reply, 2, "journal/a.md"));
+  assert.deepEqual(wanted, [false, false, false, false, true, true, true]);
 });

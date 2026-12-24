@@ -14,6 +14,8 @@ import { createInterface } from "node:readline";
 
 import {
   askNoteTitle,
+  askToAppend,
+  followTalk,
   createChatCommands,
   type ChatContext,
 } from "../commands/chat.js";
@@ -438,6 +440,7 @@ export async function chat(
         problems.push(...done.problems);
         return done.text;
       },
+      course.findTalkLesson(),
     );
     bench.markSaved(path, added?.turns ?? []);
     for (const problem of problems)
@@ -480,13 +483,19 @@ export async function chat(
     if (hasUnsaved()) await saveUnsaved();
   };
   /**
-   * Перед тем как разговор сменится (/new, /project, /open, выход): с конспектом новые ходы
-   * дописываются, без него — вопрос «сохранить?». Enter и конец ввода — да: потерять дороже, чем лишний файл.
+   * Перед тем как разговор сменится (/new, /project, /open, выход). С конспектом Enter — не дописывать:
+   * конспект человек собирает сам, командой /save. Без конспекта Enter — сохранить: иначе пропадёт весь
+   * разговор. Конец ввода — всегда сохранить: спросить уже некого.
    */
   const keepUnsaved = async (): Promise<void> => {
     const turns = bench.unsavedTurns();
     if (turns === 0) return;
-    if (bench.note !== null) return saveUnsaved();
+    if (bench.note !== null) {
+      const isWanted = await askToAppend(ask, turns, showPath(bench.note.path));
+      if (isWanted) await saveUnsaved();
+      else line(muted("не дописано"));
+      return;
+    }
     const reply = await ask(
       warn(
         `разговор не сохранён (${plural(turns, ["ход", "хода", "ходов"])}) — сохранить в конспект? [Y/n] `,
@@ -1258,7 +1267,10 @@ export async function chat(
   }
 
   if (firstQuestion !== undefined) await turn(firstQuestion);
-  else await status();
+  else {
+    await status();
+    await followTalk(context, null);
+  }
 
   for (;;) {
     rewarm();

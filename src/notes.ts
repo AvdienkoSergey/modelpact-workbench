@@ -282,6 +282,18 @@ export function buildHeaderWithUsedNumbers(note: Note): string {
   return `${header}\n\n${mark}`;
 }
 
+const LESSON_MARK = /<!-- wb:lesson (\S+) -->/;
+
+/** id урока, на котором записан конспект; null — обычный разговор. */
+export const findNoteLesson = ({ header }: Note): string | null =>
+  LESSON_MARK.exec(header)?.[1] ?? null;
+
+/** Конспект помнит последний урок: по нему /open узнаёт, возвращать ли в урок. */
+function buildHeaderWithLesson(header: string, lesson: string): string {
+  const rest = header.replace(LESSON_MARK, "").trim();
+  return `${rest}\n\n<!-- wb:lesson ${lesson} -->`;
+}
+
 /** Последний номер хода в конспекте (с выжимками и удалёнными ходами). */
 export const lastTurn = (note: Note): number =>
   note.blocks.reduce(
@@ -762,6 +774,8 @@ export async function appendToNote(
   times: readonly string[] = [],
   /** Поменять текст хода перед записью — например, положить картинки под схемы. */
   decorate?: DecorateTurn,
+  /** id урока, на котором шёл разговор; null — прежняя отметка остаётся. */
+  lesson: string | null = null,
 ): Promise<AppendedTurns | null> {
   if (messages.length === 0) return null;
   const note = await readNote(path);
@@ -769,8 +783,10 @@ export async function appendToNote(
   const turns = toBlocks(messages, first, times);
   const blocks =
     decorate === undefined ? turns : await decorateTurns(turns, decorate);
+  const header =
+    lesson === null ? note.header : buildHeaderWithLesson(note.header, lesson);
   await writeNote(path, {
-    header: note.header,
+    header,
     blocks: [...note.blocks, ...blocks],
   });
   return {
