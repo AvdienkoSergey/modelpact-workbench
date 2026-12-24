@@ -157,6 +157,7 @@ import type { Conversation } from "./conversation.js";
 import { BackgroundJobs } from "./jobs.js";
 import { requests, withLayer } from "../requests.js";
 import { publishQueue } from "../ui/requests.js";
+import { attachCourse } from "../course/attach.js";
 import type { Subject } from "../subject.js";
 
 /** Строка человека — команда, а не вопрос: `/имя`, но не `//` и не абсолютный путь к файлу. */
@@ -259,9 +260,11 @@ export async function chat(
   store: KnowledgeStore,
   renderer: diagrams.MermaidCliRenderer,
   diagramsDir: string,
-  subject: Subject,
+  baseSubject: Subject,
   firstQuestion?: string,
 ): Promise<void> {
+  const course = attachCourse(baseSubject, store);
+  const { subject } = course;
   const tty = isTerminal(process.stdin);
   // В терминале Shift+Enter и вставка из буфера переносят строку: клавиши идут через декодер.
   const keyboard = tty
@@ -304,6 +307,8 @@ export async function chat(
     openFile: async (path) => {
       await runProgram(diagrams.planOpenFile(os, path));
     },
+    // Записывает курс: он подставляет своё, когда отдаёт контекст командам предмета.
+    recordRun: () => Promise.resolve(null),
   });
 
   // Без поля words в quality.ts проверку запускают слова ядра и слова предмета.
@@ -1413,6 +1418,7 @@ export async function chat(
     ask: turn,
     subjectCommands: subjectCommands ?? {},
     subjectHelp: subject.help === undefined ? [] : [subject.help],
+    course,
   };
   const commands = createChatCommands(context);
 

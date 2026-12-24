@@ -141,7 +141,21 @@ A full example is the electronics workshop the core was extracted from.
 | `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                                                      |
 | `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                                                         |
 | `respond`                                  | Answer a message instead of the chat model, for example as the teacher of an open lesson: it gets the whole conversation, and the answer joins it (memory, `/save`, `/review`). Return `null` to leave the message to the chat model.  |
+| `course`                                   | The course: its own folder, teacher rules, practice hints and `lab`, the experiments and checks a program can run. Optional, see "Course".                                                                                             |
 | `benchSets`                                | More named task sets for `wb bench --set <name>`, such as a control set with questions no rule was written for. Each set is compared only with its own last run.                                                                       |
+
+## Course
+
+Any workbench with books in `library/` can teach by a program:
+
+- `/course new <goal>`: Claude reads the tables of contents and proposes a program from simple to complex. Change it in plain words; "да" saves it to `course/program.json`. Code checks the pages against the books.
+- `/lesson`: the next lesson. If it does not exist yet, Claude writes it from the pages of the topic and the mistakes of past lessons, reviews it in a second pass and puts it into `course/lessons/`. This takes a few minutes.
+- From there it is an ordinary conversation: the teacher explains, asks and discusses the answers, while code keeps the order of steps, the test and the result. Progress is in `progress.json`, lesson notes are in `lesson-journal/`.
+- `/course` shows where you stopped, `/course edit <what>` changes the program. During a course `/help` is short; `/help all` shows every command.
+
+Only Claude (`WB_CLOUD_CHAIN`) writes programs and lessons. Without the cloud the local model stands in for the teacher. Budgets per session: `WB_TEACHER_BUDGET` ($5) for the teacher and `WB_AUTHOR_BUDGET` ($10) for programs and lessons, one author call is capped by `WB_AUTHOR_MAX_USD` ($2). `WB_TEACHER=cloud` keeps simple messages away from the local model.
+
+A subject that runs experiments and checks tasks itself (databases, code) passes them in `course.lab`. Its lessons are written in advance, because their experiments have to be run first.
 
 ## Settings files
 

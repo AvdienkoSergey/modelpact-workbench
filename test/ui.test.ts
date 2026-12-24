@@ -21,6 +21,7 @@ import {
   contextFill,
   fit,
   helpView,
+  studyHelpView,
   notesList,
   parsePanelLayout,
   parseSnapshot,
@@ -316,6 +317,14 @@ test("/help: the command column is aligned, commands are highlighted", () => {
     save?.some((sp) => sp.tone === "accent" && sp.text === "/save"),
     "вторая команда в описании тоже подсвечена",
   );
+});
+
+test("/help during a course: the study commands, a little of the chat and the way to the rest", () => {
+  const course = { title: "Курс", rows: [{ usage: "/lesson", text: "урок" }] };
+  const out = text(studyHelpView([course]));
+  assert.match(out, /Курс\n {2}\/lesson[\s\S]*Чат\n[\s\S]*\/quit/);
+  assert.match(out, /\/help all/);
+  assert.doesNotMatch(out, /\/squeeze|\/graph/);
 });
 
 test("attachment: the caption is built from facts", () => {

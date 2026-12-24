@@ -169,6 +169,17 @@ export const config = {
     openaiUrl: env.WB_OPENAI_URL ?? "https://api.openai.com/v1",
     openaiKey: env.WB_OPENAI_KEY,
   },
+  /** Курс: наставник, программа и уроки (src/course). */
+  course: {
+    /** Простые реплики берёт локальная модель; WB_TEACHER=cloud — на все отвечает облако. */
+    sharesWork: env.WB_TEACHER !== "cloud",
+    /** Сколько наставник может потратить за сессию, в долларах (WB_TEACHER_BUDGET). */
+    teacherBudgetUsd: parsePositive(env.WB_TEACHER_BUDGET, 5),
+    /** Сколько можно потратить за сессию на составление программы и уроков (WB_AUTHOR_BUDGET). */
+    authorBudgetUsd: parsePositive(env.WB_AUTHOR_BUDGET, 10),
+    /** Потолок одного вызова автора: он читает десятки страниц и пишет урок целиком (WB_AUTHOR_MAX_USD). */
+    authorMaxUsdPerCall: parsePositive(env.WB_AUTHOR_MAX_USD, 2),
+  },
   /** Открывать боковую панель при старте чата, где терминал умеет открыть сплит командой; при WB_SIDE=off — только по /side. */
   side: env.WB_SIDE !== "off",
   /** При старте в другом терминале сказать, что Ghostty установлен и /ghostty переедет туда (WB_GHOSTTY_HINT=off — не говорить). */

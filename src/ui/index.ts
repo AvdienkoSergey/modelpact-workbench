@@ -25,7 +25,13 @@ export * from "./requests.js";
 export * from "./panel-config.js";
 export * from "./panel-schema.js";
 export * from "./components.js";
-export { helpView, HELP, type HelpRow, type HelpSection } from "./help.js";
+export {
+  helpView,
+  studyHelpView,
+  HELP,
+  type HelpRow,
+  type HelpSection,
+} from "./help.js";
 export * from "./terminal.js";
 export * from "./image.js";
 export {
