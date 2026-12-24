@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.35.0...v2.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* /notes, /note, /index, /ctx, /search, /drop and /review no longer exist. `modelCheck.reviewerCases`, `reviewAnswer`, `reviewWithModel`, `judgeRecompute`, `replaceFragmentNumbers`, `findFragmentPages`, `isCalculated`, `Workbench.rules()`, `toolNames()`, `toolsEnabled` and `rulesCost()` are removed; `Checker` describes a cloud link only and `fixCitations` returns the text.
+* the modules kb/graph, kb/graph-build, kb/graph-review, review-note, ghostty and platform/ghostty are gone. Tables of contents live in kb/toc-store, slug and norm in kb/slug. SubjectLibrary has no topicExample and goalExample, DocumentAttachment has no origin, the model has no graph_plan tool. WB_REVIEW_MODEL, WB_REVIEW_TIMEOUT and WB_GHOSTTY_HINT are no longer read.
+
+### Features
+
+* drop the chat commands a simple user does not need ([addc949](https://github.com/AvdienkoSergey/modelpact-workbench/commit/addc94949988be3900ad2177fe00f200cd4bb295))
+* drop the commands that lost their purpose ([866bac8](https://github.com/AvdienkoSergey/modelpact-workbench/commit/866bac8e7af2f24787d740eb29479b6d973d1bd3))
+
 ## [1.35.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.34.0...v1.35.0) (2026-12-24)
 
 
