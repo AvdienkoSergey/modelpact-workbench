@@ -10,6 +10,7 @@ import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { askNoteTitle } from "../src/commands/chat.js";
 import {
   backupNote,
   dropBackup,
@@ -22,6 +23,7 @@ import {
   renderNote,
   replaceWithSummary,
   restoreBackup,
+  suggestNoteTitle,
   toScreenText,
   formatSpan,
   toBlocks,
@@ -251,4 +253,26 @@ test("a notes block on screen: the «Расчёты и источники» HTML
     toScreenText(text),
     "Ответ.\n\n_Расчёты и источники:_\n\n- 📚 [1] library/led.md\n",
   );
+});
+
+test("a note is named after the first line that says something, not after «да»", () => {
+  const say = (...lines: string[]) =>
+    suggestNoteTitle(lines.map((content) => ({ role: "user", content })));
+
+  assert.equal(
+    say("да", "почему Seq Scan быстрее индекса на маленькой таблице?"),
+    "почему Seq Scan быстрее индекса на",
+  );
+  assert.equal(say("Да, всё нравится!", "MVCC"), "MVCC");
+  assert.equal(say("да", "ок"), "Разговор");
+  assert.equal(say(), "Разговор");
+});
+
+test("the title of a note is the person's answer, and Enter takes the suggestion", async () => {
+  const answer = (reply: string | null) =>
+    askNoteTitle(async () => reply, "Закон Ома");
+
+  assert.equal(await answer("  Мой конспект "), "Мой конспект");
+  assert.equal(await answer(""), "Закон Ома");
+  assert.equal(await answer(null), "Закон Ома");
 });

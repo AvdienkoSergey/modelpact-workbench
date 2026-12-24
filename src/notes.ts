@@ -869,12 +869,28 @@ async function dropOldBackups(
   for (const name of old) await rm(resolve(dir, name), { force: true });
 }
 
-/** Первые шесть слов первого вопроса без знаков в конце; пусто, если ничего не спрашивали. */
-export function titleFromFirstQuestion(
+/** Слова согласия и вежливости: реплика только из них не говорит, о чём разговор. */
+const FILLER_WORDS = new Set(
+  (
+    "да нет ок окей ага угу хорошо ладно понял поняла понятно ясно спасибо привет " +
+    "дальше давай готово верно согласен согласна начнём начнем продолжим всё все нравится подходит " +
+    "yes no ok okay thanks hi next"
+  ).split(" "),
+);
+
+const saysTopic = (text: string): boolean => {
+  const words = text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  return words.some((word) => word.length > 1 && !FILLER_WORDS.has(word));
+};
+
+/** Имя конспекта, если человек своего не дал: первые шесть слов первой реплики, из которой видна тема. */
+export function suggestNoteTitle(
   history: readonly { readonly role: string; readonly content: string }[],
 ): string {
-  const question = history.find((m) => m.role === "user")?.content ?? "";
-  const words = question.split(/\s+/).slice(0, 6).join(" ");
+  const questions = history.filter(({ role }) => role === "user");
+  const telling = questions.find(({ content }) => saysTopic(content));
+  if (telling === undefined) return "Разговор";
+  const words = telling.content.trim().split(/\s+/).slice(0, 6).join(" ");
   return words.replace(/[,.:;!?]+$/u, "");
 }
 

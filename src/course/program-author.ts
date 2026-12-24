@@ -268,6 +268,9 @@ const DRAFT_HINT =
 const REPLACE_HINT =
   "Сейчас у вас другая программа. Если напишете «да», она, её уроки и прогресс уйдут в архив, а новая начнётся с первого урока.";
 
+const describeArchive = (folder: string): string =>
+  `Прежний курс лежит в ${folder}: программа, уроки, прогресс и записи разговоров на уроках. Конспекты из чата не часть курса, они остались на месте.`;
+
 const describeDraft = ({ source, replaces }: Draft): string =>
   [formatSource(source), ...(replaces ? [REPLACE_HINT] : []), DRAFT_HINT].join(
     "\n\n",
@@ -389,8 +392,9 @@ export function createProgramAuthor(desk: ProgramDesk): ProgramAuthor {
     const archive = draft.replaces ? await desk.archiveCourse() : null;
     await saveProgramSource(desk.courseDir, draft.source);
     await rm(draftFile, { force: true });
-    const moved = archive === null ? "" : ` Прежний курс лежит в ${archive}.`;
-    return `Программа сохранена, посмотреть её: \`/course\`. Начать урок: \`/lesson\`.${moved}`;
+    const saved =
+      "Программа сохранена, посмотреть её: `/course`. Начать урок: `/lesson`.";
+    return archive === null ? saved : `${saved}\n\n${describeArchive(archive)}`;
   };
 
   return {

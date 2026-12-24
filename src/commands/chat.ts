@@ -44,7 +44,7 @@ import {
   restoreBackup,
   type Selection,
   toScreenText,
-  titleFromFirstQuestion,
+  suggestNoteTitle,
   verdictMark,
   toHistory,
   fitNote,
@@ -326,6 +326,21 @@ function describeTurns(note: Note, path: string): readonly Line[] {
   ];
 }
 
+/**
+ * Название нового конспекта: спрашивает человека, а на пустой ответ берёт предложенное. Предлагает его
+ * код, а не модель: granite4:350m давала «Конспект по вида-питанию с помощью терمологии» — с арабской буквой внутри.
+ */
+export async function askNoteTitle(
+  ask: ChatContext["screen"]["ask"],
+  suggested: string,
+): Promise<string> {
+  const reply = await ask(
+    accent(`название конспекта или Enter («${suggested}»): `),
+  );
+  const given = (reply ?? "").trim();
+  return given === "" ? suggested : given;
+}
+
 export function createChatCommands(
   ctx: ChatContext,
 ): Readonly<Record<string, ChatCommand>> {
@@ -335,15 +350,6 @@ export function createChatCommands(
     const snapshot = await ctx.snapshot();
     screen.show(notesList(snapshot, formatWhen));
   };
-  /**
-   * Имя конспекта: заданное человеком, иначе первые слова первого несохранённого вопроса. Не моделью:
-   * granite4:350m давала «Конспект по вида-питанию с помощью терمологии» — с арабской буквой внутри.
-   */
-  const titleOrFirstQuestion = (given: string): string => {
-    if (given !== "") return given;
-    return titleFromFirstQuestion(bench.unsaved().messages) || "Разговор";
-  };
-
   /** /diagram без аргумента: ход «Нужна схема» к последнему ответу — обычный ход рисует и чинит схему. */
   const requestDiagram = async (): Promise<void> => {
     if (bench.lastFacts() === null) {
@@ -359,9 +365,11 @@ export function createChatCommands(
     const notes = await listNotes(bench.project);
     const creating = /^(new|новый)(\s+|$)/i.exec(words);
     if (creating !== null) {
-      const title = titleOrFirstQuestion(
-        words.slice(creating[0].length).trim(),
-      );
+      const given = words.slice(creating[0].length).trim();
+      const title =
+        given === ""
+          ? await askNoteTitle(ask, suggestNoteTitle(bench.unsaved().messages))
+          : given;
       const path = await createNote(bench.project, title);
       bench.linkNote(path);
     } else if (/^\d+$/.test(words)) {
@@ -382,9 +390,10 @@ export function createChatCommands(
       bench.linkNote(path);
     } else if (bench.note === null) {
       if (notes.length > 0) await showNotes();
+      const suggested = suggestNoteTitle(bench.unsaved().messages);
       const reply = await ask(
         accent(
-          "номер конспекта, имя нового или Enter (имя — по первому вопросу): ",
+          `номер конспекта, название нового или Enter (новый «${suggested}»): `,
         ),
       );
       const answer = (reply ?? "").trim();
@@ -396,7 +405,7 @@ export function createChatCommands(
         }
         bench.linkNote(picked.path);
       } else {
-        const title = titleOrFirstQuestion(answer);
+        const title = answer === "" ? suggested : answer;
         const path = await createNote(bench.project, title);
         bench.linkNote(path);
       }
