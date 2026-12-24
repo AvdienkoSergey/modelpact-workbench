@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.34.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.33.0...v1.34.0) (2026-12-24)
+
+
+### Features
+
+* courses for every subject: programs, lessons and a teacher in the chat ([0e81c5c](https://github.com/AvdienkoSergey/modelpact-workbench/commit/0e81c5cbb0ebefa64312c5a5660e66ade23ce7de))
+* courses for every subject: programs, lessons and a teacher in the chat ([45740fd](https://github.com/AvdienkoSergey/modelpact-workbench/commit/45740fdc58edff70fd4623f62153bc89ef5bc123))
+* judge the person's claim first, copy numbers from books literally ([1d86bfb](https://github.com/AvdienkoSergey/modelpact-workbench/commit/1d86bfbd55801f01222457090c2af31cdce39a19))
+
+
+### Bug Fixes
+
+* check a new program against the pages, read PDFs with unmapped glyphs whole ([d9210f0](https://github.com/AvdienkoSergey/modelpact-workbench/commit/d9210f046304b1e9f8b0061ba0c6cbfb35728676))
+* **deps:** take modelpact-orchestrator 1.3.5, long answers survive a dropped connection ([9a6856e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/9a6856eb900026f5321ee6fe03840d1dad5f14b4))
+
 ## [1.33.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v1.32.0...v1.33.0) (2026-12-23)
 
 
