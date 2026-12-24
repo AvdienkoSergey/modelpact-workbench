@@ -84,7 +84,6 @@ const facts: ChatFacts = {
   activeSkills: new Set(["конспекты"]),
   usage: usage(8000, 32000),
   attachments: 1,
-  autoSearch: true,
   think: "off",
 };
 
@@ -324,7 +323,7 @@ test("/help during a course: the study commands, a little of the chat and the wa
   const out = text(studyHelpView([course]));
   assert.match(out, /Курс\n {2}\/lesson[\s\S]*Чат\n[\s\S]*\/quit/);
   assert.match(out, /\/help all/);
-  assert.doesNotMatch(out, /\/squeeze|\/graph/);
+  assert.doesNotMatch(out, /\/squeeze|\/index/);
 });
 
 test("attachment: the caption is built from facts", () => {
@@ -346,7 +345,8 @@ test("attachment: the caption is built from facts", () => {
         kind: "text",
         path: "/tmp/a.pdf",
         text: "",
-        origin: { kind: "file", totalChars: 10, isCut: false },
+        totalChars: 10,
+        isCut: false,
       }),
     ),
     "  + 📄 a.pdf (10 символов)",
@@ -357,21 +357,11 @@ test("attachment: the caption is built from facts", () => {
         kind: "text",
         path: "/tmp/a.pdf",
         text: "",
-        origin: { kind: "file", totalChars: 10, isCut: true },
+        totalChars: 10,
+        isCut: true,
       }),
     ),
     /обрезан/,
-  );
-  assert.equal(
-    text(
-      attachmentLine({
-        kind: "text",
-        path: "ds.pdf, с. 3",
-        text: "",
-        origin: { kind: "hit", n: 2 },
-      }),
-    ),
-    "  + 📚 [2] ds.pdf, с. 3",
   );
 });
 

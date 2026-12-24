@@ -28,14 +28,7 @@ import {
   titleFromFirstQuestion,
 } from "../notes.js";
 import { readOllamaHealth } from "../ollama.js";
-import { shouldSuggestGhostty } from "../platform/ghostty.js";
-import {
-  detectOs,
-  detectTerminal,
-  findProgram,
-  isInsideTmux,
-} from "../platform/system.js";
-import { findGhostty } from "../ghostty.js";
+import { detectOs, findProgram } from "../platform/system.js";
 import { runCommand as runProgram } from "../platform/command.js";
 import { opensByItself } from "../platform/split.js";
 import {
@@ -403,17 +396,6 @@ export async function chat(
   );
   if (pruned.length > 0)
     line(muted(`из индекса убраны удалённые файлы: ${pruned.join(", ")}`));
-  if (
-    config.ghosttyHint &&
-    tty &&
-    firstQuestion === undefined &&
-    shouldSuggestGhostty(detectTerminal(), isInsideTmux(), findGhostty())
-  )
-    line(
-      muted(
-        "Ghostty установлен: /ghostty откроет мастерскую в нём — с картинками и боковой панелью (WB_GHOSTTY_HINT=off — не напоминать)",
-      ),
-    );
   const health = await readOllamaHealth();
   const remembered = await loadCurrentProject();
   const problem =
@@ -448,7 +430,6 @@ export async function chat(
       activeSkills: active,
       usage: bench.usage(),
       attachments: bench.pendingCount(),
-      autoSearch: bench.sourcesOn,
       think: bench.thinkMode,
     };
     return buildSnapshot(facts);

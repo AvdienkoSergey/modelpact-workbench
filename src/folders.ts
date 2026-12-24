@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { HOME } from "./config.js";
-import { tocFile } from "./kb/graph.js";
+import { tocFile } from "./kb/toc-store.js";
 import { array, object, refined, string } from "./ui/decode.js";
 import type { Folder, FolderEntry, FolderView } from "./ui/index.js";
 import { labelOr, parseLabel } from "./ui/refine.js";

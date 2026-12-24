@@ -175,9 +175,3 @@ export function toBlock(parts: readonly Part[]): Block {
   }
   return lines;
 }
-
-/** Куда модули пишут сообщения: `say` принимает строки из кусков, `raw` — готовый чужой вывод (цветной git diff) как есть. */
-export interface Report {
-  readonly say: (...parts: Part[]) => void;
-  readonly raw: (text: string) => void;
-}

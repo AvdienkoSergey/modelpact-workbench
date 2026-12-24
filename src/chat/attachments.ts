@@ -12,7 +12,7 @@
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, posix, resolve, win32 } from "node:path";
+import { basename, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { config } from "../config.js";
@@ -26,21 +26,13 @@ export interface ImageAttachment {
   readonly bytes: number;
 }
 
-/** Откуда текст: файл (`totalChars` — длина до обрезки) или фрагмент №`n` из `/search`. */
-export type DocumentOrigin =
-  | {
-      readonly kind: "file";
-      readonly totalChars: number;
-      readonly isCut: boolean;
-    }
-  | { readonly kind: "hit"; readonly n: number };
-
 export interface DocumentAttachment {
   readonly kind: "text";
-  /** Путь к файлу или, для фрагмента из `/use`, ссылка на источник. */
   readonly path: string;
   readonly text: string;
-  readonly origin: DocumentOrigin;
+  /** Длина до обрезки. */
+  readonly totalChars: number;
+  readonly isCut: boolean;
 }
 
 export type Attachment = ImageAttachment | DocumentAttachment;
@@ -173,12 +165,7 @@ async function loadDocument(
   const pages = await extractPages(path);
   const full = joinPages(pages);
   const { text, isCut } = truncate(full, maxChars);
-  return {
-    kind: "text",
-    path,
-    text,
-    origin: { kind: "file", totalChars: full.length, isCut },
-  };
+  return { kind: "text", path, text, totalChars: full.length, isCut };
 }
 
 /** `maxChars` — сколько знаков текста взять: по умолчанию столько, сколько по силам модели чата. */
@@ -199,6 +186,6 @@ export const inlineDocuments = (attachments: readonly Attachment[]): string =>
     .filter((a) => a.kind === "text")
     .map(
       (a) =>
-        `\n\n<вложение файл="${isAbsolute(a.path) ? basename(a.path) : a.path}">\n${a.text}\n</вложение>`,
+        `\n\n<вложение файл="${basename(a.path)}">\n${a.text}\n</вложение>`,
     )
     .join("");

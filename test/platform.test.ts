@@ -12,7 +12,7 @@ import { describeStartupProblems } from "../src/chat/startup.js";
 import { planOpenFile } from "../src/diagrams/browser.js";
 import { findLocalBrowserPaths } from "../src/diagrams/render.js";
 import { findMissingModels } from "../src/ollama.js";
-import { planCapture } from "../src/platform/capture.js";
+import { planPaste } from "../src/platform/capture.js";
 import {
   parseNodeShim,
   planCommand,
@@ -154,28 +154,12 @@ test("start messages: Ollama is down, or a helper model is missing", () => {
   );
 });
 
-test("planCapture: built-in tools on macOS, the first installed tool on Linux, PowerShell for the clipboard on Windows", () => {
+test("planPaste: built-in osascript on macOS, a hint without a clipboard tool on Linux, PowerShell on Windows", () => {
   const none = (): boolean => false;
-  assert.equal(planCapture("shot", "macos", "/tmp/a.png", none).kind, "ready");
-  const grim = planCapture(
-    "shot",
-    "linux",
-    "/tmp/a b.png",
-    (name) => name === "grim" || name === "slurp",
-  );
-  assert.deepEqual(grim.kind === "ready" ? grim.command.args : [], [
-    "-c",
-    'grim -g "$(slurp)" "$1"',
-    "sh",
-    "/tmp/a b.png",
-  ]);
-  const nothing = planCapture("paste", "linux", "/tmp/a.png", none);
+  assert.equal(planPaste("macos", "/tmp/a.png", none).kind, "ready");
+  const nothing = planPaste("linux", "/tmp/a.png", none);
   assert.match(nothing.kind === "unsupported" ? nothing.hint : "", /wl-paste/);
-  assert.equal(
-    planCapture("shot", "windows", "C:\\a.png", none).kind,
-    "unsupported",
-  );
-  const paste = planCapture("paste", "windows", "C:\\it's.png", none);
+  const paste = planPaste("windows", "C:\\it's.png", none);
   assert.match(
     paste.kind === "ready" ? paste.command.args.join(" ") : "",
     /Save\('C:\\it''s\.png'/,

@@ -15,7 +15,6 @@ import { parseCloudChain, type CloudSettings } from "../cloud.js";
 import { config } from "../config.js";
 import { out } from "../console.js";
 import * as diagrams from "../diagrams/index.js";
-import { findGhostty } from "../ghostty.js";
 import { KnowledgeStore } from "../kb/store.js";
 import * as modelCheck from "../model-check/index.js";
 import { findDigest, readDigests } from "../model-check/probe.js";
@@ -31,7 +30,6 @@ import {
   describeOllamaInstall,
   describeOllamaStart,
 } from "../platform/advice.js";
-import { describeGhosttyInstall } from "../platform/ghostty.js";
 import { describeSplitMethod } from "../platform/split.js";
 import {
   describeOs,
@@ -40,7 +38,6 @@ import {
   findProgram,
   isInsideTmux,
   type Os,
-  type Terminal,
 } from "../platform/system.js";
 import { detectSplitMethod } from "../side.js";
 import type { DoctorLine, Subject } from "../subject.js";
@@ -63,15 +60,6 @@ function describeThinkSetting(think: string | undefined): string {
 /** Чату мешает только отсутствие основной модели; без остальных выключается одна функция. */
 const isBlockingRole = (role: ModelRole): boolean => role === "main";
 
-/** Ghostty в doctor: мы в нём, он установлен (и как переехать) или как его получить. */
-function describeGhosttyState(terminal: Terminal, os: Os): string {
-  if (terminal.kind === "ghostty") return "вы в нём";
-  const install = findGhostty();
-  if (install.kind !== "absent")
-    return `установлен (${install.path}) — wb ghostty откроет мастерскую в нём`;
-  return `не установлен; картинки в терминале и панель удобнее в нём: ${describeGhosttyInstall(os)}`;
-}
-
 const section = (title: string): void => out(strong(title));
 
 function checkSystem(os: Os): boolean {
@@ -86,7 +74,6 @@ function checkSystem(os: Os): boolean {
   const tmux = isInsideTmux() ? " · внутри tmux" : "";
   out(muted(`  терминал: ${terminal.name}${tmux}`));
   out(muted(`  боковая панель: ${describeSplitMethod(detectSplitMethod())}`));
-  out(muted(`  Ghostty: ${describeGhosttyState(terminal, os)}`));
   return nodeOk;
 }
 
@@ -277,30 +264,26 @@ async function checkExtras(
       `  картинки в терминале: ${diagrams.describeImageSupport(diagrams.detectImageSupport())}`,
     ),
   );
-  const claude = findProgram(config.review.bin, os);
-  const claudeJobs = describeClaudeJobs(config.cloud);
+  if (usesClaude(config.cloud)) checkClaude(os);
+}
+
+/** Есть ли программа claude среди облачных звеньев (WB_CLOUD_CHAIN). */
+function usesClaude(cloud: Pick<CloudSettings, "enabled" | "chain">): boolean {
+  const { links } = parseCloudChain(cloud.chain);
+  return cloud.enabled && links.some((link) => link.kind === "claude");
+}
+
+function checkClaude(os: Os): void {
+  const bin = config.cloud.claudeBin;
+  const jobs = "курс, облачная проверка ответов";
+  const claude = findProgram(bin, os);
   if (claude === null)
     out(
       muted(
-        `  · ${config.review.bin} не найден, без него не работают: ${claudeJobs} (нужен Claude Code; WB_CLAUDE_BIN — путь, WB_CLOUD=off — без облака)`,
+        `  · ${bin} не найден, без него не работают: ${jobs} (нужен Claude Code; WB_CLAUDE_BIN — путь, WB_CLOUD=off — без облака)`,
       ),
     );
-  else out(good("✓"), ` Claude Code (${claudeJobs}): ${claude}`);
-  const git = findProgram("git", os);
-  if (git === null)
-    out(muted("  · git не найден: /review-note не покажет правки"));
-}
-
-/** Что делает программа claude при этих настройках: /review-note всегда, проверку ответов — если claude есть в WB_CLOUD_CHAIN. */
-function describeClaudeJobs(
-  cloud: Pick<CloudSettings, "enabled" | "chain">,
-): string {
-  const { links } = parseCloudChain(cloud.chain);
-  const cloudUsesClaude =
-    cloud.enabled && links.some((link) => link.kind === "claude");
-  return cloudUsesClaude
-    ? "/review-note, облачная проверка ответов"
-    : "/review-note";
+  else out(good("✓"), ` Claude Code (${jobs}): ${claude}`);
 }
 
 const DOCTOR_MARK: Readonly<Record<DoctorLine["mark"], Span>> = {

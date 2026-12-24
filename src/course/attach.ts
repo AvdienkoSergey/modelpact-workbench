@@ -16,7 +16,7 @@ import {
 } from "../chat/attachments.js";
 import { createCloud } from "../cloud.js";
 import { cloudSettings, config, HOME } from "../config.js";
-import { loadOrBuildTocs } from "../kb/graph-build.js";
+import { loadOrBuildTocs } from "../kb/toc-store.js";
 import { findKnownBook } from "../kb/catalog.js";
 import type { KnowledgeStore } from "../kb/store.js";
 import {

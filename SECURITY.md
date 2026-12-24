@@ -49,8 +49,8 @@ file turns into an action.
 - **A subject's own tools** — whatever the app built on this core adds. Those
   are the app's to review.
 
-**What it runs.** `git`, the Mermaid CLI and a browser for diagrams, a
-screenshot tool for `/attach`, Ghostty, tmux or another terminal for the side
+**What it runs.** the Mermaid CLI and a browser for diagrams, a
+clipboard tool for `/paste`, Ghostty, tmux or another terminal for the side
 panel, and `claude` for the cloud check. Each is found by name on `PATH` or
 through the `WB_*` variable that names it, and gets its arguments as a list,
 not as a shell line. Two exceptions, both on Windows: a `.cmd` or `.bat`

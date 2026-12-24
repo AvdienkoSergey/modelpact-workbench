@@ -1,5 +1,5 @@
 /**
- * Тесты открытия боковой панели в каждом терминале, `--home` и переезда в Ghostty.
+ * Тесты открытия боковой панели в каждом терминале и `--home`.
  *
  * Зачем: неверный аргумент здесь ничего не откроет или откроет панель с данными чужой мастерской, и
  * видно это только в терминале, который мы руками не проверяем.
@@ -8,12 +8,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { splitHomeOption } from "../src/home-option.js";
-import {
-  buildGhosttyWindowScript,
-  detectGhosttyInstall,
-  planGhosttyLaunch,
-  shouldSuggestGhostty,
-} from "../src/platform/ghostty.js";
 import {
   buildGhosttySplitScript,
   chooseSplitMethod,
@@ -157,84 +151,4 @@ test("splitHomeOption takes --home out of the arguments", () => {
     home: null,
     rest: ["ask", "привет"],
   });
-});
-
-test("detectGhosttyInstall: the app on macOS, the program on Linux, none on Windows", () => {
-  const search = {
-    env: { PATH: "/usr/bin:/opt/ghostty/bin" },
-    homeDir: "/Users/me",
-    isFolder: (p: string) => p === "/Users/me/Applications/Ghostty.app",
-    isFile: (p: string) => p === "/opt/ghostty/bin/ghostty",
-  };
-  assert.deepEqual(detectGhosttyInstall({ ...search, os: "macos" }), {
-    kind: "app",
-    path: "/Users/me/Applications/Ghostty.app",
-  });
-  assert.deepEqual(detectGhosttyInstall({ ...search, os: "linux" }), {
-    kind: "program",
-    path: "/opt/ghostty/bin/ghostty",
-  });
-  assert.deepEqual(detectGhosttyInstall({ ...search, os: "windows" }), {
-    kind: "absent",
-  });
-});
-
-test("Ghostty is offered only outside it and outside tmux", () => {
-  const app = { kind: "app", path: "/Applications/Ghostty.app" } as const;
-  assert.equal(
-    shouldSuggestGhostty(
-      detectTerminal({ TERM_PROGRAM: "Apple_Terminal" }),
-      false,
-      app,
-    ),
-    true,
-  );
-  assert.equal(
-    shouldSuggestGhostty(
-      detectTerminal({ TERM_PROGRAM: "ghostty" }),
-      false,
-      app,
-    ),
-    false,
-  );
-  assert.equal(
-    shouldSuggestGhostty(
-      detectTerminal({ TERM_PROGRAM: "Apple_Terminal" }),
-      true,
-      app,
-    ),
-    false,
-  );
-  assert.equal(
-    shouldSuggestGhostty(detectTerminal({}), false, { kind: "absent" }),
-    false,
-  );
-});
-
-test("planGhosttyLaunch: a new window by AppleScript or ghostty -e", () => {
-  const chat = {
-    nodePath: "/opt/node/bin/node",
-    wbScript: "/lab/bin/wb.js",
-    root: "/lab",
-    home: null,
-    envPath: "/usr/bin",
-  };
-  assert.match(
-    buildGhosttyWindowScript(chat),
-    /new window with configuration cfg/,
-  );
-  assert.deepEqual(
-    planGhosttyLaunch({ kind: "program", path: "/usr/bin/ghostty" }, chat),
-    {
-      program: "/usr/bin/ghostty",
-      args: [
-        "--working-directory=/lab",
-        "-e",
-        "/opt/node/bin/node",
-        "/lab/bin/wb.js",
-      ],
-      verbatim: false,
-    },
-  );
-  assert.equal(planGhosttyLaunch({ kind: "absent" }, chat), null);
 });

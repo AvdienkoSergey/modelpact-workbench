@@ -25,7 +25,7 @@ Built on [modelpact](https://github.com/AvdienkoSergey/modelpact),
 
 - Chat with a local model, with native tool calls, streaming and a context counter.
 - A knowledge base: PDF and text files → chunks → `bge-m3` embeddings → SQLite
-  (`node:sqlite`) → cosine search. Tables of contents and a knowledge graph of the books.
+  (`node:sqlite`) → cosine search. Tables of contents of the books.
 - Notes and projects: `/save`, `/squeeze`, `/del`, a project folder with a README template.
 - A `calculate` tool for any formula, so the model does not count in its head.
 - Answer checks: every number with a unit needs a source and every equality must add up (layer 1, code); a second model
@@ -129,20 +129,20 @@ A full example is the electronics workshop the core was extracted from.
 
 ## Subject
 
-| Field                                      | What it gives the core                                                                                                                                                                                                                 |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                                                                                                                                                               |
-| `rules`                                    | The text of rules.md: model rules that go into the instruction always or into a turn when the question has their signal (a yes/no answer about the question); a rule replaces the core rule of the same name, `/rules` lists them all. |
-| `project`                                  | How a project is named, its README template and sample files.                                                                                                                                                                          |
-| `quantities`                               | Units and known numbers for the answer check.                                                                                                                                                                                          |
-| `reviewer`                                 | The topic and the rules for the second-model review.                                                                                                                                                                                   |
-| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                                                                                                                                                           |
-| `library`                                  | Known books and their roles in the knowledge graph.                                                                                                                                                                                    |
-| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                                                      |
-| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                                                         |
-| `respond`                                  | Answer a message instead of the chat model, for example as the teacher of an open lesson: it gets the whole conversation, and the answer joins it (memory, `/save`, `/review`). Return `null` to leave the message to the chat model.  |
-| `course`                                   | The course: its own folder, teacher rules, practice hints and `lab`, the experiments and checks a program can run. Optional, see "Course".                                                                                             |
-| `benchSets`                                | More named task sets for `wb bench --set <name>`, such as a control set with questions no rule was written for. Each set is compared only with its own last run.                                                                       |
+| Field                                      | What it gives the core                                                                                                                                                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `persona`, `summaryFocus`                  | The subject part of the system prompt and of `/squeeze`.                                                                                                                                                                                     |
+| `rules`                                    | The text of rules.md: model rules that go into the instruction always or into a turn when the question has their signal (a yes/no answer about the question); a rule replaces the core rule of the same name, `/ctx` shows which ones fired. |
+| `project`                                  | How a project is named, its README template and sample files.                                                                                                                                                                                |
+| `quantities`                               | Units and known numbers for the answer check.                                                                                                                                                                                                |
+| `reviewer`                                 | The topic and the rules for the second-model review.                                                                                                                                                                                         |
+| `tools`                                    | Your own tools (calculators); the core adds search, notes and project files.                                                                                                                                                                 |
+| `library`                                  | Known books and their roles in a course program.                                                                                                                                                                                             |
+| `diagramRules`, `reviewWords`              | How to draw the subject's diagrams; words that send an answer to the cloud check.                                                                                                                                                            |
+| `modelCheck`, `commands`, `help`, `doctor` | Reference tasks for `wb doctor --models` and `wb bench` (the chat harness benchmark), slash commands, a `/help` section, `wb doctor` sections.                                                                                               |
+| `respond`                                  | Answer a message instead of the chat model, for example as the teacher of an open lesson: it gets the whole conversation, and the answer joins it (memory, `/save`, `/review`). Return `null` to leave the message to the chat model.        |
+| `course`                                   | The course: its own folder, teacher rules, practice hints and `lab`, the experiments and checks a program can run. Optional, see "Course".                                                                                                   |
+| `benchSets`                                | More named task sets for `wb bench --set <name>`, such as a control set with questions no rule was written for. Each set is compared only with its own last run.                                                                             |
 
 ## Course
 

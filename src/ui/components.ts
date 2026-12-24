@@ -26,9 +26,7 @@ import {
 } from "./panel-config.js";
 import {
   type Columns,
-  type Count,
   type Instant,
-  type Label,
   type NonEmptyArray,
   type Ordinal,
   columnsOr,
@@ -135,14 +133,13 @@ export function statusLine(snap: Snapshot): Block {
           ]
         : []),
     ]);
-  if (!snap.library.autoSearch) parts.push([muted("библиотека: выкл")]);
   if (snap.think !== "off")
     parts.push([extra(`🧠 рассуждения: ${thinkText[snap.think]}`)]);
   const lines: Line[] = [joinWith(dot, parts)];
   if (pressure(snap.context) === "critical")
     lines.push([
       warn(
-        "! контекст почти закончился: /compact сожмёт разговор, /save сохранит его, /new начнёт заново",
+        "! контекст почти закончился: /save и /squeeze сожмут разговор, /new начнёт заново",
       ),
     ]);
   return lines;
@@ -766,59 +763,29 @@ export function notesList(
   ];
 }
 
-export interface SkillRow {
-  readonly name: Label;
-  readonly description: string;
-  readonly tokens: Count;
-  readonly active: boolean;
-}
-
-/** Список навыков для /skill. Принимает только непустой список: «навыков нет» — забота вызывающего. */
-export function skillsList(rows: NonEmptyArray<SkillRow>): Block {
-  return [
-    ...rows.map((sk): Line => [
-      plain("  "),
-      sk.active ? good("●") : muted("○"),
-      plain(" "),
-      strong(sk.name),
-      muted(` — ${sk.description} · ≈${sk.tokens} ток.`),
-    ]),
-    [
-      muted(
-        "/skill <имя> — включить, /skill off <имя> — выключить. Модель включает подходящие навыки и сама.",
-      ),
-    ],
-  ];
-}
-
 export interface HitRow {
   readonly cite: string;
   readonly score: number;
   readonly text: string;
 }
 
-/** Результаты /search: номер, источник, похожесть и начало фрагмента. */
+/** Результаты /search: источник, похожесть и начало фрагмента. */
 export function searchHits(
   hits: NonEmptyArray<HitRow>,
-  numbered: boolean,
   previewChars = 300,
 ): Block {
-  return hits.flatMap((hit, i): Line[] => {
+  return hits.flatMap((hit): Line[] => {
     const flat = hit.text.replace(/\s+/g, " ");
     const preview =
       flat.length > previewChars ? `${flat.slice(0, previewChars)}…` : flat;
     return [
-      [
-        ...(numbered ? [strong(`[${i + 1}] `)] : []),
-        accent(hit.cite),
-        muted(` ${hit.score.toFixed(2)}`),
-      ],
+      [accent(hit.cite), muted(` ${hit.score.toFixed(2)}`)],
       [plain(`  ${preview}`)],
     ];
   });
 }
 
-/** Строка о новом вложении: картинка, файл (с подсказкой, если обрезан) или фрагмент из /search. */
+/** Строка о новом вложении: картинка или файл (с подсказкой, если обрезан). */
 export function attachmentLine(attachment: Attachment): Line {
   if (attachment.kind === "image")
     return [
@@ -826,15 +793,12 @@ export function attachmentLine(attachment: Attachment): Line {
         `  + 🖼  ${basename(attachment.path)} (${Math.round(attachment.bytes / 1024)} КБ)`,
       ),
     ];
-  const { origin } = attachment;
-  if (origin.kind === "hit")
-    return [extra(`  + 📚 [${origin.n}] ${attachment.path}`)];
-  const tip = origin.isCut
+  const tip = attachment.isCut
     ? " — обрезан; положите файл в library/ и выполните /index, чтобы искать по нему целиком"
     : "";
   return [
     extra(
-      `  + 📄 ${basename(attachment.path)} (${origin.totalChars} символов${tip})`,
+      `  + 📄 ${basename(attachment.path)} (${attachment.totalChars} символов${tip})`,
     ),
   ];
 }

@@ -18,9 +18,10 @@ import {
 } from "modelpact-tools/files";
 
 import { config } from "../config.js";
-import { lessonPlan, loadGraph, loadTocs, norm } from "../kb/graph.js";
 import { indexFile, keyFor } from "../kb/ingest.js";
 import { formatHits, searchKnowledge } from "../kb/search.js";
+import { norm } from "../kb/slug.js";
+import { loadTocs } from "../kb/toc-store.js";
 import type { BookToc, TocEntry } from "../kb/toc.js";
 import { createNote } from "../notes.js";
 import type { Subject } from "../subject.js";
@@ -82,7 +83,7 @@ function describeMissingBook(
 ): string {
   const hint =
     tocs === null
-      ? " (оглавления не собраны: /graph toc)"
+      ? " (оглавления не собраны: wb toc)"
       : `. Есть: ${listBookIds(tocs)}`;
   return `Нет книги «${asked}»${hint}`;
 }
@@ -186,7 +187,7 @@ function libraryTools(ctx: ToolContext): ToolSpec[] {
       async (args) => {
         const tocs = await loadTocs();
         if (tocs === null)
-          return "Оглавлений ещё нет. Человек может собрать их командой /graph toc.";
+          return "Оглавлений ещё нет. Человек может собрать их командой wb toc.";
         const book =
           typeof args.book === "string" ? args.book.trim().toLowerCase() : "";
         const stems =
@@ -230,22 +231,6 @@ function libraryTools(ctx: ToolContext): ToolSpec[] {
             `[${toc.id}, стр. ${page}]\n${ctx.store.pageText(toc.file, page) || "(текста нет)"}`,
         );
         return pages.join("\n\n");
-      },
-    ),
-    tool(
-      "graph_plan",
-      "План уроков к цели по графу знаний библиотеки: понятия от простого к сложному, у каждого — что читать по ролям (теория, закрепление, практика) с настоящими страницами и лабораторная. Используй, когда просят план изучения темы.",
-      schema({
-        properties: {
-          goal: { type: "string", description: "цель или тема урока" },
-        },
-        required: ["goal"],
-      }),
-      async (args) => {
-        const graph = await loadGraph();
-        const tocs = await loadTocs();
-        const goal = requireString(args.goal, "goal");
-        return lessonPlan(graph, tocs ?? [], goal);
       },
     ),
     tool(

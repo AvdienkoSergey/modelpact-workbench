@@ -7,16 +7,11 @@
 import { mkdir, rm, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import {
-  type DocumentAttachment,
-  expandPath,
-  splitWords,
-} from "../chat/attachments.js";
 import { type ChatScreen, isYesAnswer } from "../chat/screen.js";
 import type { Workbench } from "../chat/workbench.js";
 import { config, HOME } from "../config.js";
 import type { AttachedCourse } from "../course/attach.js";
-import { paint, preview } from "../console.js";
+import { preview } from "../console.js";
 import {
   applyDeletion,
   type DeletionPlan,
@@ -26,10 +21,9 @@ import {
   planDeletion,
 } from "../delete-turns.js";
 import * as diagrams from "../diagrams/index.js";
-import { describeGhosttyOutcome, openInGhostty } from "../ghostty.js";
 import { indexFile, indexProjectReadme, keyFor } from "../kb/ingest.js";
-import { cite, isNote } from "../kb/search.js";
-import type { Hit, KnowledgeStore } from "../kb/store.js";
+import { isNote } from "../kb/search.js";
+import type { KnowledgeStore } from "../kb/store.js";
 import {
   backupNote,
   blockLabel,
@@ -60,13 +54,8 @@ import {
   writeNote,
 } from "../notes.js";
 import { runCommand } from "../platform/command.js";
-import {
-  type CaptureKind,
-  describeEmptyClipboard,
-  planCapture,
-} from "../platform/capture.js";
+import { describeEmptyClipboard, planPaste } from "../platform/capture.js";
 import { detectOs, findProgram } from "../platform/system.js";
-import { reviewNote } from "../review-note.js";
 import type { BookPages } from "../book-ref.js";
 import { makeCiteFixer } from "../cite-fixer.js";
 import {
@@ -89,28 +78,22 @@ import {
   mergeCitedFiles,
 } from "../summary-facts.js";
 import { describeSplitOutcome, openSplit } from "../side.js";
-import type { Rule } from "../rules.js";
 import { estimateTokens } from "../skills.js";
 import { tokens as contextTokens } from "../ui/context.js";
 import { createProject, listProjects, slugify } from "../tools/workspace.js";
 import {
   accent,
-  attachmentLine,
   bad,
-  clampCount,
   extra,
   good,
   HELP,
   helpView,
   studyHelpView,
   type HelpSection,
-  labelOr,
   muted,
-  nonEmpty,
   notesList,
   plain,
   plural,
-  skillsList,
   strong,
   warn,
   type Part,
@@ -119,13 +102,8 @@ import {
 } from "../ui/index.js";
 import { describeError } from "../errors.js";
 import { withLayer } from "../requests.js";
-import { libraryOf, placeholderGoal } from "../subject.js";
-import {
-  graphCommand,
-  indexLibrary,
-  planCommand,
-  searchLibrary,
-} from "./library.js";
+import { placeholderGoal } from "../subject.js";
+import { indexLibrary, searchLibrary } from "./library.js";
 
 /** Что командам нужно от чата: модель, библиотека, экран и действия чата. */
 export interface ChatContext {
@@ -158,13 +136,6 @@ export interface ChatContext {
 
 export type ChatCommand = (arg: string) => Promise<void> | void;
 
-/** Переключатель из аргумента команды: on/вкл/1/да, off/выкл/0/нет; остальное даёт null. */
-function parseSwitch(word: string): "on" | "off" | null {
-  if (/^(on|вкл|1|да)$/i.test(word)) return "on";
-  if (/^(off|выкл|0|нет)$/i.test(word)) return "off";
-  return null;
-}
-
 /** Текст для одной строки /note: без разметки ** и ### и без пометок вложений. */
 const previewText = (text: string): string =>
   text
@@ -186,37 +157,27 @@ function noteBlockLabel(block: NoteBlock): Line {
   ];
 }
 
-async function captureImage(kind: CaptureKind): Promise<string> {
+async function captureClipboard(): Promise<string> {
   const os = detectOs();
   const dir = resolve(config.paths.data, "shots");
   await mkdir(dir, { recursive: true });
   const file = resolve(
     dir,
-    `${kind}-${new Date().toISOString().replace(/[:.]/g, "-")}.png`,
+    `paste-${new Date().toISOString().replace(/[:.]/g, "-")}.png`,
   );
-  const plan = planCapture(
-    kind,
-    os,
-    file,
-    (name) => findProgram(name, os) !== null,
-  );
+  const plan = planPaste(os, file, (name) => findProgram(name, os) !== null);
   if (plan.kind === "unsupported") throw new Error(plan.hint);
   try {
     await runCommand(plan.command);
   } catch (error) {
-    if (kind === "paste")
-      throw new Error(describeEmptyClipboard(os), { cause: error });
-    throw error;
+    throw new Error(describeEmptyClipboard(os), { cause: error });
   }
-  // Отменённый выбор не оставляет файла (или оставляет пустой): так и говорим, а не прикладываем пустоту.
+  // Пустой буфер может оставить пустой файл: так и говорим, а не прикладываем пустоту.
   const size = await stat(file).then(
     (info) => info.size,
     () => 0,
   );
-  if (size === 0)
-    throw new Error(
-      kind === "paste" ? describeEmptyClipboard(os) : "скриншот отменён",
-    );
+  if (size === 0) throw new Error(describeEmptyClipboard(os));
   return file;
 }
 
@@ -336,16 +297,19 @@ const toBlockRef = (block: NoteBlock): diagrams.NoteBlockRef =>
     ? { kind: "turn", n: block.n }
     : { kind: "summary", id: block.id };
 
-/** Строка /rules: имя, где правило действует и откуда оно; ● — сработало на последний вопрос. */
-function describeRule(rule: Rule, fired: boolean): string {
-  const mark = fired ? "●" : rule.enabled ? "·" : "○";
-  const where =
-    rule.kind === "instruction"
-      ? "инструкция"
-      : `${rule.kind === "turn" ? "ход" : "образец"}, признак: ${rule.signals.join(", ")}`;
-  const origin = rule.origin === "core" ? "ядро" : "предмет";
-  const off = rule.enabled ? "" : ", выключено";
-  return `  ${mark} ${rule.name} — ${where} (${origin}${off})`;
+/** Что управляло последним ответом: признаки вопроса, сработавшие правила, инструменты и ошибки rules.md. */
+function describeLastTurnRules(
+  { fired, signals, problems }: ReturnType<Workbench["rules"]>,
+  tools: readonly string[],
+): Line[] {
+  const listOrNone = (names: readonly string[]): string =>
+    names.length === 0 ? "нет" : names.join(", ");
+  return [
+    [muted(`  признаки последнего вопроса: ${listOrNone(signals)}`)],
+    [muted(`  сработавшие правила: ${listOrNone(fired)}`)],
+    [muted(`  инструменты последнего хода: ${listOrNone(tools)}`)],
+    ...problems.map((problem): Line => [warn(`  ! rules.md: ${problem}`)]),
+  ];
 }
 
 export function createChatCommands(
@@ -353,18 +317,6 @@ export function createChatCommands(
 ): Readonly<Record<string, ChatCommand>> {
   const { bench, store, screen } = ctx;
   const { line, ask } = screen;
-  /** Результаты последнего /search — для /use. */
-  let lastHits: Hit[] = [];
-
-  /** Конспект для /review-note: пусто — текущий, число — номер из /notes, остальное — путь (с ~). */
-  const findReviewPath = async (arg: string): Promise<string | undefined> => {
-    if (arg === "") return bench.note?.path;
-    if (/^\d+$/.test(arg)) {
-      const notes = await listNotes(bench.project);
-      return notes[Number(arg) - 1]?.path;
-    }
-    return resolve(expandPath(arg));
-  };
   const showNotes = async (): Promise<void> => {
     const snapshot = await ctx.snapshot();
     screen.show(notesList(snapshot, formatWhen));
@@ -730,8 +682,6 @@ export function createChatCommands(
     const backup = await backupNote(path);
     await writeNote(path, updated);
     await reindexEditedNote(path);
-    // Среди найденного раньше могут быть удалённые ходы: /use отдал бы их модели.
-    lastHits = [];
 
     const opened = await openNote(path, updated);
     return { original, updated, backup, opened };
@@ -837,12 +787,6 @@ export function createChatCommands(
       const outcome = await openSplit();
       line(...describeSplitOutcome(outcome));
     },
-    ghostty: async () => {
-      const outcome = await openInGhostty();
-      line(
-        ...describeGhosttyOutcome(outcome, "продолжайте там, а здесь /quit"),
-      );
-    },
     ctx: async () => {
       await ctx.status();
       const history = bench.history();
@@ -860,10 +804,12 @@ export function createChatCommands(
       );
       line(
         muted(
-          `  инструменты: ${bench.toolsEnabled ? "включены" : "выключены (модель их не поддерживает)"}; автопоиск по библиотеке: ${bench.sourcesOn ? "вкл" : "выкл"}`,
+          `  инструменты: ${bench.toolsEnabled ? "включены" : "выключены (модель их не поддерживает)"}`,
         ),
       );
       line(muted(`  ${ctx.describeCloud()}`));
+      for (const row of describeLastTurnRules(bench.rules(), bench.toolNames()))
+        line(row);
     },
     new: async () => {
       await ctx.keepUnsaved();
@@ -874,69 +820,6 @@ export function createChatCommands(
           ? good("✓ новый разговор (конспект отвязан)")
           : bad(`✗ ${problem}`),
       );
-    },
-    compact: async () => {
-      // Без конспекта исходные ходы живут только в памяти: сжатие их потеряет.
-      if (bench.note === null && bench.history().length > 0) {
-        const reply = await ask(
-          warn(
-            "разговор не сохранён в конспект — после сжатия исходные ходы пропадут. Сохранить сначала? [Y/n] ",
-          ),
-        );
-        if (!/^(n|no|н|нет)$/i.test((reply ?? "").trim())) await save("");
-      }
-      await ctx.saveIfUnsaved();
-      line(muted("сжимаю разговор в памяти модели…"));
-      const problem = await bench.compact();
-      line(
-        problem === null
-          ? good("✓ контекст освобождён; конспект на диске не изменился")
-          : bad(`✗ ${problem}`),
-      );
-    },
-    skill: async (arg) => {
-      const words = arg.trim().normalize("NFC");
-      const { all, active } = bench.skills();
-      if (words === "") {
-        if (all.length === 0) {
-          line(muted("навыков нет — создайте skills/<имя>.md (см. README)"));
-          return;
-        }
-        const rows = nonEmpty(
-          all.map((sk) => ({
-            name: labelOr(sk.name, "навык"),
-            description: sk.description,
-            tokens: clampCount(estimateTokens(sk.body)),
-            active: active.has(sk.name),
-          })),
-        );
-        if (rows !== null) screen.show(skillsList(rows));
-        return;
-      }
-      const off = /^(off|выкл)\s+/i.exec(words);
-      const name = off === null ? words : words.slice(off[0].length).trim();
-      if (!all.some((s) => s.name === name)) {
-        line(bad(`✗ нет навыка ${name}`), muted(" — /skill покажет список"));
-        return;
-      }
-      const problem = await bench.toggleSkill(name, off === null);
-      line(
-        problem === null
-          ? good(`✓ навык «${name}» ${off === null ? "включён" : "выключен"}`)
-          : bad(`✗ ${problem}`),
-      );
-    },
-    rules: () => {
-      const { all, problems, fired, signals } = bench.rules();
-      const signalList = signals.length === 0 ? "нет" : signals.join(", ");
-      line(muted(`признаки последнего вопроса: ${signalList}`));
-      line(muted("правила модели (● — сработало на последний вопрос):"));
-      for (const rule of all)
-        line(describeRule(rule, fired.includes(rule.name)));
-      for (const problem of problems) line(warn(`  ! rules.md: ${problem}`));
-      const tools = bench.toolNames();
-      const toolList = tools.length === 0 ? "нет" : tools.join(", ");
-      line(muted(`инструменты последнего хода: ${toolList}`));
     },
     notes: showNotes,
     save: (arg) => save(arg),
@@ -1076,26 +959,10 @@ export function createChatCommands(
       await showDeleted(arg, path, deleted);
       await settleDeletion(path, deleted);
     },
-    attach: async (arg) => {
-      const paths = splitWords(arg).map((p) => resolve(expandPath(p)));
-      if (paths.length === 0) {
-        line(muted("укажите путь: /attach ~/Desktop/схема.png"));
-        return;
-      }
-      await ctx.attach(paths);
-    },
-    shot: async () => {
-      line(muted("выделите область экрана (Esc — отмена)…"));
-      try {
-        const file = await captureImage("shot");
-        await ctx.attach([file]);
-      } catch (error) {
-        line(bad(`✗ ${describeError(error)}`));
-      }
-    },
     paste: async () => {
       try {
-        await ctx.attach([await captureImage("paste")]);
+        const image = await captureClipboard();
+        await ctx.attach([image]);
       } catch (error) {
         line(bad(`✗ ${describeError(error)}`));
       }
@@ -1107,18 +974,6 @@ export function createChatCommands(
     index: async () => {
       await indexLibrary(store);
     },
-    library: () => {
-      const docs = store.docs();
-      if (docs.length === 0) {
-        line(
-          muted(
-            "библиотека пуста: положите PDF/MD/TXT в library/ и выполните /index",
-          ),
-        );
-        return;
-      }
-      for (const doc of docs) line(`  ${doc.path} `, muted(`(${doc.chunks})`));
-    },
     search: async (arg) => {
       if (arg.trim() === "") {
         line(
@@ -1128,97 +983,9 @@ export function createChatCommands(
         );
         return;
       }
-      lastHits = await searchLibrary(store, arg, true);
-      if (lastHits.length > 0)
-        line(
-          muted(
-            "отправить модели вместе со следующим вопросом: /use 1 3 (номера) или /use (все)",
-          ),
-        );
+      await searchLibrary(store, arg);
     },
-    use: (arg) => {
-      if (lastHits.length === 0) {
-        line(muted("сначала найдите что-нибудь: /search <запрос>"));
-        return;
-      }
-      const numbers =
-        arg.trim() === ""
-          ? lastHits.map((_, i) => i + 1)
-          : arg
-              .split(/[\s,]+/)
-              .filter(Boolean)
-              .map(Number);
-      for (const n of numbers) {
-        const hit = lastHits[n - 1];
-        if (!Number.isInteger(n) || hit === undefined) {
-          line(
-            bad(`  ✗ нет результата №${n}`),
-            muted(` (есть 1–${lastHits.length})`),
-          );
-          continue;
-        }
-        const fragment: DocumentAttachment = {
-          kind: "text",
-          path: cite(hit),
-          text: hit.text,
-          origin: { kind: "hit", n },
-        };
-        bench.attach(fragment);
-        line(attachmentLine(fragment));
-      }
-      line(muted("теперь задайте вопрос — фрагменты уйдут вместе с ним"));
-    },
-    think: (arg) => {
-      const word = arg.trim().toLowerCase();
-      const mode = /^(auto|авто)$/.test(word) ? "auto" : parseSwitch(word);
-      if (mode !== null) bench.thinkMode = mode;
-      else if (word !== "") {
-        line(muted("/think on | off | auto"));
-        return;
-      }
-      const what = {
-        on: "на каждом ходе (медленнее, для сложной отладки)",
-        off: "только по «Подумай» в вопросе",
-        auto: "по «Подумай», ключевым словам (не работает, греется, что выбрать…) и длинным вопросам",
-      };
-      line(muted(`рассуждения: ${what[bench.thinkMode]}`));
-    },
-    "review-note": async (arg) => {
-      const path = await findReviewPath(arg.trim());
-      if (path === undefined) {
-        line(
-          muted(
-            "/review-note [номер из /notes | путь] — без аргумента проверяется текущий конспект",
-          ),
-        );
-        return;
-      }
-      if (bench.note?.path === path) await ctx.saveIfUnsaved();
-      const fixed = await reviewNote(path, {
-        ...screen.report,
-        color: paint.color,
-        store,
-        reviewer: bench.subject.reviewer,
-      });
-      if (fixed > 0 && bench.note?.path === path)
-        line(
-          muted(
-            "этот конспект открыт: /open, чтобы продолжить разговор с исправленным текстом",
-          ),
-        );
-    },
-    graph: async (arg) =>
-      graphCommand(arg, store, screen.report, libraryOf(bench.subject)),
-    plan: async (arg) => planCommand(arg, line, libraryOf(bench.subject)),
     review: (arg) => ctx.review(arg),
-    sources: (arg) => {
-      const word = arg.trim();
-      bench.sourcesOn =
-        word === "" ? !bench.sourcesOn : parseSwitch(word) === "on";
-      line(
-        muted(`автопоиск по библиотеке: ${bench.sourcesOn ? "вкл" : "выкл"}`),
-      );
-    },
     project: async (arg) => {
       const projects = await listProjects();
       const trimmed = arg.trim();

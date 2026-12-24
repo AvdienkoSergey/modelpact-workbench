@@ -272,10 +272,6 @@ export const pickExamples = (
   signals: readonly QuestionSignal[],
 ): Rule[] => pickFiredRules(rules, signals, "example");
 
-/** Нужны ли вообще признаки: есть включённые правила хода или образцы. */
-export const hasSignalRules = (rules: readonly Rule[]): boolean =>
-  rules.some((rule) => rule.enabled && rule.kind !== "instruction");
-
 export const TURN_RULES_TAG = /\n*<правила хода>[\s\S]*?<\/правила хода>/g;
 
 /** Блок правил для сообщения хода; без правил — пустая строка. */

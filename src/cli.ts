@@ -12,18 +12,15 @@ import { benchCommand, parseBenchOptions } from "./commands/bench.js";
 import { doctor } from "./commands/doctor.js";
 import {
   addBookCommand,
-  graphCommand,
   indexLibrary,
-  planCommand,
   searchLibrary,
+  tocCommand,
 } from "./commands/library.js";
 import { config, isCloudModel, ROOT } from "./config.js";
-import { out, paint, plainReport, show } from "./console.js";
+import { out, show } from "./console.js";
 import * as diagrams from "./diagrams/index.js";
 import { describeError } from "./errors.js";
-import { describeGhosttyOutcome, openInGhostty } from "./ghostty.js";
 import { KnowledgeStore } from "./kb/store.js";
-import { reviewNote } from "./review-note.js";
 import { describeSplitOutcome, openSplit, side } from "./side.js";
 import { libraryOf, type Subject } from "./subject.js";
 import {
@@ -195,10 +192,7 @@ const CLI_USAGE = [
   "wb index      проиндексировать library/ и journal/",
   "wb add <pdf> [имя]  добавить книгу: копия в library/ под латинским именем, OCR скана, индекс и оглавление",
   "wb search <запрос>  (wb search notes <запрос> — в конспектах)",
-  "wb review-note <конспект.md>  проверить конспект облачной моделью (claude -p): правки — в файл, отбор — git",
   "wb toc        собрать оглавления книг library/ → knowledge/",
-  "wb graph [build <тема> | review [тема] | verify <тема|понятие> | render]  граф знаний",
-  "wb plan <цель>  план уроков к цели по графу",
   "wb doctor     проверить Node, Ollama, модели, терминал и что ещё нужно",
   "wb doctor --models  замерить, годятся ли выбранные модели: скорость, длинный разговор, калькуляторы, знания (пара минут)",
   "wb bench [--runs N] [--no-cache]  замерить чат на эталонных заданиях: калькулятор, верность, время, кэш Ollama → data/harness-bench.jsonl",
@@ -206,7 +200,6 @@ const CLI_USAGE = [
   "wb bench --cites                 замерить проверку ссылок по страницам библиотеки: старый вопрос «да/нет» против JSON-схемы с цитатой → data/cites-bench.jsonl",
   "wb tune       подобрать окно контекста под этот компьютер",
   "wb side       боковая панель: проект, конспекты, навыки, контекст",
-  "wb ghostty    открыть мастерскую в новом окне Ghostty (картинки и боковая панель)",
   "wb split      открыть боковую панель справа (tmux, Ghostty на macOS, WezTerm, kitty, Windows Terminal)",
 ].join("\n");
 
@@ -245,29 +238,8 @@ async function runWithStore(
       return await exitCodeOf(() =>
         benchCommand(store, subject, parseBenchOptions(rest)),
       );
-    else if (command === "review-note") {
-      if (rest.length === 0) {
-        out(muted("wb review-note <путь к конспекту.md>"));
-        return 1;
-      }
-      return await exitCodeOf(async () => {
-        await reviewNote(resolve(args), {
-          ...plainReport,
-          color: paint.color,
-          store,
-          reviewer: subject.reviewer,
-        });
-      });
-    } else if (command === "plan")
-      return await exitCodeOf(() => planCommand(args, out, libraryOf(subject)));
     else if (command === "toc")
-      return await exitCodeOf(() =>
-        graphCommand("toc", store, plainReport, libraryOf(subject)),
-      );
-    else if (command === "graph")
-      return await exitCodeOf(() =>
-        graphCommand(args, store, plainReport, libraryOf(subject)),
-      );
+      return await exitCodeOf(() => tocCommand(libraryOf(subject)));
     else if (command === "ask")
       await chat(store, renderer, DIAGRAMS_DIR, subject, args);
     else if (command === undefined)
@@ -300,11 +272,6 @@ export async function main(argv: string[], subject: Subject): Promise<number> {
     const outcome = await openSplit();
     out(...describeSplitOutcome(outcome));
     return outcome.kind === "opened" ? 0 : 1;
-  }
-  if (command === "ghostty") {
-    const outcome = await openInGhostty();
-    out(...describeGhosttyOutcome(outcome, "это окно можно закрыть"));
-    return outcome.kind === "failed" ? 1 : 0;
   }
   if (isHelpCommand(command)) {
     out(CLI_USAGE);

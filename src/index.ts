@@ -41,7 +41,7 @@ export { defineSubject } from "./subject.js";
 export interface WorkbenchLaunch {
   /** Папка приложения: package.json, node_modules и по умолчанию library/, journal/, projects/. */
   readonly root: string;
-  /** Скрипт запуска (`bin/wb.js`): им открываются боковая панель и окно Ghostty. */
+  /** Скрипт запуска (`bin/wb.js`): им открывается боковая панель. */
   readonly entry: string;
   /** Загружает предмет. Функция, а не значение: предмет читает настройки, их можно грузить только после env. */
   readonly subject: () => Promise<Subject>;
