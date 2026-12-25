@@ -7,6 +7,7 @@
 import type { JsonSchema } from "modelpact";
 
 import type { Cloud } from "../cloud.js";
+import { describeError } from "../errors.js";
 
 /** Что видно человеку, пока модель работает, и как её остановить. */
 export interface Work {
@@ -28,32 +29,70 @@ export type AskExpert = <T>(
   signal: AbortSignal | null,
 ) => Promise<T>;
 
-function canParse<T>(
-  answer: string,
+/** Ответ пришёл, но прочитать его нельзя; `reason` называет место и что ждали. */
+interface Rejection {
+  readonly text: string;
+  readonly reason: string;
+}
+
+function findRejection<T>(
+  text: string,
   parse: ExpertRequest<T>["parse"],
-): boolean {
+): Rejection | null {
   try {
-    parse(JSON.parse(answer));
-    return true;
-  } catch {
-    return false;
+    parse(JSON.parse(text));
+    return null;
+  } catch (error) {
+    return { text, reason: describeError(error) };
   }
 }
+
+/** Ответ на несколько минут работы не выбрасывается: модель правит в нём одно место. */
+const buildRepairPrompt = (
+  prompt: string,
+  { text, reason }: Rejection,
+): string => `${prompt}
+
+<прошлый ответ>
+${text}
+</прошлый ответ>
+
+Программа не смогла прочитать прошлый ответ: ${reason}
+Исправь это место и такие же ошибки в других местах, остальное не меняй. Верни ответ целиком.`;
+
+const MAX_ATTEMPTS = 3;
 
 export const createAskExpert =
   (cloud: Pick<Cloud, "ask">): AskExpert =>
   async ({ system, prompt, schema, parse }, signal) => {
-    const answer = await cloud.ask({
-      system,
-      prompt,
-      schema,
-      accept: (text) => canParse(text, parse),
-      ...(signal === null ? {} : { signal }),
-    });
-    signal?.throwIfAborted();
-    if (answer.kind === "unavailable")
-      throw new Error(
-        `для этого нужен Claude, а он недоступен: ${answer.reason}`,
-      );
-    return parse(JSON.parse(answer.text));
+    let request = prompt;
+    let reason = "";
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const rejections: Rejection[] = [];
+      const accept = (text: string): boolean => {
+        const rejection = findRejection(text, parse);
+        if (rejection !== null) rejections.push(rejection);
+        return rejection === null;
+      };
+      const answer = await cloud.ask({
+        system,
+        prompt: request,
+        schema,
+        accept,
+        ...(signal === null ? {} : { signal }),
+      });
+      signal?.throwIfAborted();
+      if (answer.kind === "answered") return parse(JSON.parse(answer.text));
+
+      const last = rejections.at(-1);
+      if (last === undefined)
+        throw new Error(
+          `для этого нужен Claude, а он недоступен: ${answer.reason}`,
+        );
+      reason = last.reason;
+      request = buildRepairPrompt(prompt, last);
+    }
+    throw new Error(
+      `Claude ответил, но программа не смогла прочитать ответ, попыток: ${MAX_ATTEMPTS}. ${reason}. Повторите команду`,
+    );
   };
