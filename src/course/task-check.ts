@@ -51,7 +51,7 @@ export function parseTaskCheck(line: string, where: string): TaskCheck {
   const review = REVIEW.exec(line.trim());
   if (review !== null) return { kind: "review", criteria: review[1]! };
   throw new Error(
-    `${where}: не сказано, как проверить. Нужен блок \`\`\`check, «Сверить: 3.3 ± 0.1 В» или «Оценить: …»`,
+    `${where}: не сказано, как проверить: «${line.trim()}». Нужен блок \`\`\`check, «Сверить: 3.3 ± 0.1 В» или «Оценить: …»`,
   );
 }
 
