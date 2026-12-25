@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.4.0...v2.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* one unreadable line no longer throws away a whole lesson ([132071e](https://github.com/AvdienkoSergey/modelpact-workbench/commit/132071eed6a9d89e4429441ba0c4266806b0bc55))
+* one unreadable line no longer throws away a whole lesson ([76b4f9c](https://github.com/AvdienkoSergey/modelpact-workbench/commit/76b4f9c800ed2c3efaee7e60912c2f5b5d5bb11d))
+
 ## [2.4.0](https://github.com/AvdienkoSergey/modelpact-workbench/compare/v2.3.0...v2.4.0) (2026-12-24)
 
 
